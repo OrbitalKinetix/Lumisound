@@ -21,6 +21,7 @@ lumisound-media = { path = "../media" }
 uniffi = { version = "=0.28.3" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+qrcode = { version = "0.14", default-features = false }
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "fs", "io-util"] }
 futures-util = "0.3"

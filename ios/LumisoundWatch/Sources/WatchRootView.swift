@@ -13,6 +13,8 @@ struct WatchRootView: View {
                 .tag(0)
             WatchLibraryView()
                 .tag(1)
+            WatchCommunityView()
+                .tag(2)
         }
     }
 }

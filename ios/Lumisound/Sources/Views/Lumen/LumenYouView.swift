@@ -36,6 +36,8 @@ struct LumenYouView: View {
 
                 if account.isLoggedIn { socialCard }
 
+                CommunityCard()
+
                 insights
 
                 VStack(spacing: 0) {

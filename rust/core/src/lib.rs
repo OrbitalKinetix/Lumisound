@@ -6,6 +6,7 @@
 uniffi::setup_scaffolding!();
 
 pub mod aidj;
+pub mod community;
 pub mod aria_lyrics;
 pub mod blend;
 pub mod analysis;

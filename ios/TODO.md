@@ -1,5 +1,14 @@
 # ios — to do
 
+
+## 2026-11-29 — Discord community card
+- [x] Core `rust/core/src/community.rs`: `community_info`, `community_refresh` (async, 5 min cache),
+      `community_invite_url`, `community_invite_qr` (qrcode crate), `community_count_label`
+- [x] iPhone `Views/Community/CommunityCard.swift`: Settings home (Classic/Strata, after Quick switches) and Lumen's You
+- [x] Apple TV `TVCommunityCard.swift` (QR of the invite) at the end of Home
+- [x] Watch `WatchCommunityView.swift`: third page with the counts and a QR to scan with a phone
+- [ ] Release (Build iOS auto-tags), check the TV/watch releases pick it up
+
 Full history and decisions: [`../RUST-PORT.md`](../RUST-PORT.md). Swift is views + app shell only.
 
 ## Done (2026-11-23) — Aria Lyrics revamp + artwork/URL encoding

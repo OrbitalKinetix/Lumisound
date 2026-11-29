@@ -157,6 +157,7 @@ extension SettingsView {
                         }
                         accountCard
                         quickSwitches
+                        CommunityCard()
                         LKSectionTitle("Rooms")
                         LKGrid {
                             ForEach(SettingsPage.allCases) { page in

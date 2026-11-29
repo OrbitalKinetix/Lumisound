@@ -36,6 +36,9 @@ struct TVHomeView: View {
                 masthead
                 nowShowing
                 guide
+                TVCommunityCard()
+                    .padding(.horizontal, TVMetrics.margin)
+                    .focusSection()
             }
             .padding(.bottom, 80)
         }
