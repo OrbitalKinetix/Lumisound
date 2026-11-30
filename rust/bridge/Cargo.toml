@@ -43,8 +43,10 @@ sha1 = "0.10"
 base32 = "0.5"
 base64 = "0.22"
 rustfft = "6"
-# Aria Lyrics vocal separation (MDX-Net ONNX model). Prebuilt ONNX Runtime, statically linked.
-ort = "=2.0.0-rc.15"
+# Aria Lyrics vocal separation (MDX-Net ONNX model). ONNX Runtime is loaded at
+# run time (ORT_DYLIB_PATH, the pip onnxruntime wheel in the image): ort's
+# prebuilt static library needs glibc 2.38, the image is Debian 12 (2.36).
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "api-20"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 crc32fast = "1"
 libc = "0.2"

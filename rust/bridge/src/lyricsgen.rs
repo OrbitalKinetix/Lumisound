@@ -724,8 +724,9 @@ pub fn sep_model_path() -> PathBuf {
 /// else Demucs. Reports progress per 6 s chunk.
 async fn separate_vocals(st: &crate::state::AppState, audio: &Path, work: &Path, progress: &Progress, cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<Vec<f32>, String> {
     let model = sep_model_path();
-    if !model.is_file() {
-        tracing::warn!("aria lyrics: {} missing; using Demucs", model.display());
+    let ort_lib = std::env::var("ORT_DYLIB_PATH").map(PathBuf::from).unwrap_or_default();
+    if !model.is_file() || !ort_lib.is_file() {
+        tracing::warn!("aria lyrics: {} or ONNX Runtime ({}) missing; using Demucs", model.display(), ort_lib.display());
         let input = work.join("input.wav");
         run_cmd(st, "ffmpeg", &["-v", "error", "-y", "-i", &audio.to_string_lossy(), "-ac", "2", "-ar", "44100", &input.to_string_lossy()].map(String::from), 180).await?;
         let vocals_wav = crate::routes::stems::vocals_only(st, &input, work).await?;

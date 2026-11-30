@@ -231,7 +231,15 @@ impl Ytdlp {
     }
 
     pub fn new(cfg: &Config, db: PgPool) -> Self {
-        let mut network_args: Vec<String> = ["-4", "--socket-timeout", "10"].iter().map(|s| s.to_string()).collect();
+        // YouTube limits an IPv4 address and an IPv6 one separately; from
+        // 2026-11-25 it showed every IPv4 request from this host its bot check
+        // while IPv6 played. `YTDLP_IP_FAMILY` = "6" (default), "4" or "any".
+        let fam = match std::env::var("YTDLP_IP_FAMILY").unwrap_or_default().trim() {
+            "4" => Some("-4"),
+            "any" => None,
+            _ => Some("-6"),
+        };
+        let mut network_args: Vec<String> = fam.into_iter().chain(["--socket-timeout", "10"]).map(|s| s.to_string()).collect();
         if let Some(pot) = &cfg.ytdlp_pot_provider_url {
             network_args.push("--extractor-args".into());
             network_args.push(format!("youtubepot-bgutilhttp:base_url={pot}"));

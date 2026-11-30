@@ -46,6 +46,12 @@ RUN mkdir -p /app/models && curl -fsSL -o /app/models/ggml-small-q5_1.bin \
 RUN curl -fsSL -o /app/models/UVR-MDX-NET-Voc_FT.onnx \
       https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx \
     && echo "534b2070fcc7df514b13ef660dc8cbb328679c2374d04354a5c42bb14ecce111  /app/models/UVR-MDX-NET-Voc_FT.onnx" | sha256sum -c -
+# ONNX Runtime for that model, loaded by the bridge at run time (the pip wheel
+# is built for old glibc; ort's own prebuilt library needs glibc 2.38).
+RUN pip install --no-cache-dir "onnxruntime>=1.20" \
+    && ln -s "$(python -c 'import glob, os, onnxruntime; print(sorted(glob.glob(os.path.join(os.path.dirname(onnxruntime.__file__), "capi", "libonnxruntime.so*")))[0])')" /usr/local/lib/libonnxruntime.so \
+    && test -e /usr/local/lib/libonnxruntime.so
+ENV ORT_DYLIB_PATH=/usr/local/lib/libonnxruntime.so
 WORKDIR /app
 COPY --from=build /lumisound-bridge /usr/local/bin/lumisound-bridge
 COPY bridge/schema.sql /app/schema.sql
