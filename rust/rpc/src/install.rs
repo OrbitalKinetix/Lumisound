@@ -19,7 +19,8 @@ const LAUNCH_LABEL: &str = "com.lumisound.discord-rpc";
 #[cfg(windows)]
 const TASK_NAME: &str = "LumisoundDiscordRPC";
 
-pub const HELP: &str = "lumisound-discord-rpc install [--config-only] [--force] [--bridge-url URL] [--token TOKEN] [--identifier EMAIL_OR_USERNAME]\n\
+pub const HELP: &str = "lumisound-discord-rpc setup            (what double-clicking it does: sign in with a code, install, start)\n\
+     lumisound-discord-rpc install [--config-only] [--force] [--bridge-url URL] [--code CODE] [--token TOKEN] [--identifier EMAIL_OR_USERNAME]\n\
      lumisound-discord-rpc uninstall";
 
 struct Opts {
@@ -35,7 +36,7 @@ fn parse(args: &[String]) -> Result<Opts, String> {
         match a.as_str() {
             "--force" => o.force = true,
             "--config-only" => o.config_only = true,
-            "--bridge-url" | "--token" | "--identifier" => {
+            "--bridge-url" | "--token" | "--identifier" | "--code" => {
                 let v = it.next().ok_or_else(|| format!("{a} needs a value."))?;
                 o.login_args.push(a.clone());
                 o.login_args.push(v.clone());
@@ -63,7 +64,6 @@ fn run(cmd: &mut Command) -> Result<(), String> {
 
 pub fn install(args: &[String]) -> Result<(), String> {
     let o = parse(args)?;
-    let bin = this_binary()?;
     preflight(&o)?;
     crate::login::main(&o.login_args)?;
     if o.config_only {
@@ -71,7 +71,95 @@ pub fn install(args: &[String]) -> Result<(), String> {
         println!("If the service is already installed, restart it to pick up the new token.");
         return Ok(());
     }
+    let bin = install_copy()?;
     register(&bin)
+}
+
+/// Where the program lives once set up (a zip's folder, or Windows' temp
+/// copy of a zip opened in Explorer, can disappear; the autostart entry must
+/// point somewhere permanent).
+fn install_dir() -> PathBuf {
+    if cfg!(windows) {
+        let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| home().join("AppData").join("Local"));
+        base.join("Programs").join("Lumisound RPC")
+    } else {
+        home().join(".local").join("bin")
+    }
+}
+
+/// Copies this program (and on Windows its window-less background twin,
+/// `lumisound-discord-rpc-bg.exe`, from the same folder) to [`install_dir`].
+/// Returns the program the autostart entry should run.
+pub fn install_copy() -> Result<PathBuf, String> {
+    let me = this_binary()?;
+    let dir = install_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
+    let name = if cfg!(windows) { "lumisound-discord-rpc.exe" } else { "lumisound-discord-rpc" };
+    let dest = dir.join(name);
+    if me != dest {
+        // A running copy (an older install) can't be overwritten on Windows: stop it first.
+        let _ = unregister_quiet();
+        std::fs::copy(&me, &dest).map_err(|e| format!("Couldn't copy to {}: {e}", dest.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755));
+        }
+        println!("Installed to {}", dest.display());
+    }
+    if cfg!(windows) {
+        let bg = me.with_file_name("lumisound-discord-rpc-bg.exe");
+        let bg_dest = dir.join("lumisound-discord-rpc-bg.exe");
+        if bg.exists() && bg != bg_dest {
+            std::fs::copy(&bg, &bg_dest).map_err(|e| format!("Couldn't copy to {}: {e}", bg_dest.display()))?;
+        }
+        if bg_dest.exists() {
+            return Ok(bg_dest);
+        }
+    }
+    Ok(dest)
+}
+
+/// `setup`: what double-clicking the program does when it isn't signed in
+/// yet. Sign in with a code from the app, install, start, and keep the
+/// window open long enough to read the result.
+pub fn setup(args: &[String]) -> Result<(), String> {
+    println!("Lumisound Discord Rich Presence {} -- setup\n", crate::VERSION);
+    let r = (|| {
+        let o = parse(args)?;
+        preflight(&o)?;
+        crate::login::main(&o.login_args)?;
+        let bin = install_copy()?;
+        register(&bin)
+    })();
+    match &r {
+        Ok(()) => println!(
+            "\nAll set. Lumisound now shows on your Discord profile while you listen, and starts by itself when you sign in to this computer.\n\
+             Keep the Discord desktop app open (Settings > Activity Privacy > \"Share your detected activities\" on)."
+        ),
+        Err(e) => println!("\nSetup didn't finish: {e}"),
+    }
+    if std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        println!("\nPress Enter to close this window.");
+        let mut s = String::new();
+        let _ = std::io::stdin().read_line(&mut s);
+    }
+    r
+}
+
+/// Stops a previous install so its files can be replaced (no output).
+fn unregister_quiet() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let _ = Command::new("schtasks").args(["/End", "/TN", TASK_NAME]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        // The task's program may outlive /End by a moment.
+        std::thread::sleep(std::time::Duration::from_millis(800));
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = Command::new("systemctl").args(["--user", "stop", UNIT_NAME]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+    }
+    Ok(())
 }
 
 pub fn uninstall(args: &[String]) -> Result<(), String> {
@@ -250,8 +338,9 @@ fn preflight(_o: &Opts) -> Result<(), String> {
     Ok(())
 }
 
-/// Task Scheduler XML: at log-on, hidden, no time limit, restart every
-/// minute on failure (what the PowerShell script registered).
+/// Task Scheduler XML: at log-on, no time limit, restart every minute on
+/// failure. `bin` is the window-less `lumisound-discord-rpc-bg.exe` when it's
+/// installed (a console program would open a window at every log-on).
 #[cfg(windows)]
 fn task_xml(bin: &Path) -> String {
     let b = bin.to_string_lossy().replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");

@@ -3,10 +3,10 @@
 //! (named pipe on Windows). `lumisound-discord-rpc login` performs the
 //! one-time sign-in and stores a long-lived Rich Presence token.
 
-mod ipc;
-mod live;
-mod install;
-mod login;
+pub(crate) mod ipc;
+pub(crate) mod live;
+pub(crate) mod install;
+pub(crate) mod login;
 
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -22,7 +22,20 @@ const LIVE_POLL_SECS: u64 = 30;
 const RELEASES_API: &str = "https://api.github.com/repos/OrbitalKinetix/Lumisound/releases?per_page=50";
 
 pub fn log(msg: &str) {
-    println!("{}  {msg}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
+    let line = format!("{}  {msg}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
+    if LOG_TO_FILE.load(std::sync::atomic::Ordering::Relaxed) {
+        use std::io::Write;
+        let p = default_config_path().with_file_name("rpc.log");
+        // Kept small: start over past 1 MB.
+        if std::fs::metadata(&p).is_ok_and(|m| m.len() > 1_000_000) {
+            let _ = std::fs::rename(&p, p.with_extension("log.old"));
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+            let _ = writeln!(f, "{line}");
+        }
+    } else {
+        println!("{line}");
+    }
 }
 
 /// Same lookup order as the Python daemon so existing installs keep working.
@@ -427,12 +440,33 @@ fn run() -> Result<(), String> {
     }
 }
 
+/// config.json exists and holds a token.
+fn signed_in() -> bool {
+    std::fs::read_to_string(default_config_path()).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).is_some_and(|v| v["access_token"].as_str().is_some_and(|t| !t.is_empty()))
+}
+
+/// The window-less background program (`lumisound-discord-rpc-bg`, Windows'
+/// autostart task): no console, so the log goes to a file next to config.json.
+pub fn run_background() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    LOG_TO_FILE.store(true, std::sync::atomic::Ordering::Relaxed);
+    if let Err(e) = run() {
+        log(&format!("Error: {e}"));
+        std::process::exit(1);
+    }
+}
+
+static LOG_TO_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn main() {
     // rustls (live socket) needs a process-wide crypto provider; reqwest
     // already links ring, so use that one.
     let _ = rustls::crypto::ring::default_provider().install_default();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let r = match args.first().map(String::as_str) {
+        Some("setup") => install::setup(&args[1..]),
+        // Double-clicked (or run with no arguments) before signing in: guided setup.
+        None if !signed_in() => install::setup(&[]),
         Some("login") => login::main(&args[1..]),
         Some("install") => install::install(&args[1..]),
         Some("uninstall") => install::uninstall(&args[1..]),

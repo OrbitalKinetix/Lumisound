@@ -1,7 +1,7 @@
 # Lumisound bridge (Rust). The runtime image carries only the external CLIs the
 # server drives as child processes: yt-dlp (+ deno for YouTube's JS challenge,
 # the bgutil PO-token plugin and aria2c), ffmpeg/ffprobe, AtomicParsley and
-# fpcalc, plus Demucs (htdemucs) for stem separation and the whisper model
+# fpcalc, plus Demucs (htdemucs) for stem separation and the whisper + MDX vocal models
 # Aria Lyrics runs (whisper.cpp itself is linked into the bridge binary). No Python application
 # code runs in it; the bridge only spawns these tools.
 FROM rust:1-bookworm AS build
@@ -40,6 +40,12 @@ RUN pip install --no-cache-dir "yt-dlp[default]" yt-dlp-ejs bgutil-ytdlp-pot-pro
 RUN mkdir -p /app/models && curl -fsSL -o /app/models/ggml-small-q5_1.bin \
       https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin \
     && test "$(stat -c %s /app/models/ggml-small-q5_1.bin)" -gt 150000000
+# Aria Lyrics vocal separation: MDX-Net "Voc_FT" (UVR), run in-process by the
+# bridge through ONNX Runtime (bridge/src/vocalsep.rs). Demucs stays for the
+# Stems feature and as the fallback if this file is missing.
+RUN curl -fsSL -o /app/models/UVR-MDX-NET-Voc_FT.onnx \
+      https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx \
+    && echo "534b2070fcc7df514b13ef660dc8cbb328679c2374d04354a5c42bb14ecce111  /app/models/UVR-MDX-NET-Voc_FT.onnx" | sha256sum -c -
 WORKDIR /app
 COPY --from=build /lumisound-bridge /usr/local/bin/lumisound-bridge
 COPY bridge/schema.sql /app/schema.sql

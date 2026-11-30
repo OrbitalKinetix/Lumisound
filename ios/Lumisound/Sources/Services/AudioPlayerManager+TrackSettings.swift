@@ -18,19 +18,13 @@ extension AudioPlayerManager {
         }
 
         isSwitchingTrack = true
-        if let id = currentSong?.id, let saved = perTrackAudioSettings[id] {
-            // A specific track's own override always wins over whatever
-            // playlist it happens to be playing from.
-            isUsingTrackAudioSettings = true
-            audioSettings = saved
-        } else if let playlistID = currentPlaylistID,
-                  let playlistOverride = libraryManager?.playlists.first(where: { $0.id == playlistID })?.audioSettingsOverride {
-            isUsingTrackAudioSettings = false
-            audioSettings = playlistOverride
-        } else {
-            isUsingTrackAudioSettings = false
-            audioSettings = defaultAudioSettings
-        }
+        // Which settings apply (track override > playlist override > default,
+        // and whose speed/pitch) is decided in the Rust core.
+        let track = currentSong.flatMap { perTrackAudioSettings[$0.id] }
+        let playlist = currentPlaylistID.flatMap { pid in libraryManager?.playlists.first(where: { $0.id == pid })?.audioSettingsOverride }
+        let resolved = resolveTrackAudio(defaultJson: defaultAudioSettings.coreJSON, trackOverrideJson: track?.coreJSON, playlistOverrideJson: playlist?.coreJSON)
+        isUsingTrackAudioSettings = resolved.source == "track"
+        audioSettings = AudioSettings.fromCore(resolved.settingsJson) ?? defaultAudioSettings
         isSwitchingTrack = false
     }
 
@@ -87,5 +81,16 @@ extension AudioPlayerManager {
             audioSettings = saved
             isSwitchingTrack = false
         }
+    }
+}
+
+extension AudioSettings {
+    /// This value as the JSON the Rust core reads (its Codable keys).
+    var coreJSON: String {
+        (try? JSONEncoder().encode(self)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+
+    static func fromCore(_ json: String) -> AudioSettings? {
+        try? JSONDecoder().decode(AudioSettings.self, from: Data(json.utf8))
     }
 }

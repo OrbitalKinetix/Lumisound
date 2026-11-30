@@ -43,6 +43,8 @@ sha1 = "0.10"
 base32 = "0.5"
 base64 = "0.22"
 rustfft = "6"
+# Aria Lyrics vocal separation (MDX-Net ONNX model). Prebuilt ONNX Runtime, statically linked.
+ort = "=2.0.0-rc.15"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 crc32fast = "1"
 libc = "0.2"

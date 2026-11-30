@@ -62,6 +62,9 @@ pub fn routes() -> Router<AppState> {
         .route("/user/webhooks/{id}", delete(delete_webhook))
         .route("/user/discord-webhook", get(get_discord_webhook).put(put_discord_webhook).delete(delete_discord_webhook))
         .route("/user/rpc-token", post(rpc_token))
+        .route("/user/rpc/setup-code", post(rpc_setup_code))
+        .route("/rpc/setup/redeem", post(rpc_setup_redeem))
+        .route("/rpc/latest", get(rpc_latest))
         .route("/user/discord-rpc-config", get(get_rpc).put(put_rpc).delete(delete_rpc))
         .route("/user/youtube-api-key", get(get_yt_key).put(put_yt_key).delete(delete_yt_key))
         .route("/user/acoustid-api-key", get(get_aid_key).put(put_aid_key).delete(delete_aid_key))
@@ -1331,28 +1334,108 @@ struct RpcTokenBody {
 async fn rpc_token(State(st): State<AppState>, u: User, body: axum::body::Bytes) -> ApiResult<Json<Value>> {
     let b: RpcTokenBody = if body.is_empty() { RpcTokenBody::default() } else { serde_json::from_slice(&body).unwrap_or_default() };
     let device = b.device_name.as_deref().map(str::trim).filter(|d| !d.is_empty()).map(|d| d.chars().take(200).collect::<String>()).unwrap_or_else(|| "Discord RPC Bridge".into());
-    let cur = u.token_id.clone().unwrap_or_default();
+    issue_rpc_token(&st, &u.id, &device, &u.token_id.clone().unwrap_or_default()).await.map(Json)
+}
+
+/// A 365-day Rich Presence session for `device` (replacing that device's
+/// older one); `cur` is the caller's own session, which is never removed.
+async fn issue_rpc_token(st: &AppState, user_id: &str, device: &str, cur: &str) -> ApiResult<Value> {
+    let device = device.to_string();
+    let cur = cur.to_string();
     let mut tx = st.db.begin().await?;
-    let expired = sqlx::query("DELETE FROM ios_user_sessions WHERE user_id = $1 AND expires_at <= NOW()").bind(&u.id).execute(&mut *tx).await?.rows_affected();
+    let expired = sqlx::query("DELETE FROM ios_user_sessions WHERE user_id = $1 AND expires_at <= NOW()").bind(user_id).execute(&mut *tx).await?.rows_affected();
     let stale = sqlx::query(
         "DELETE FROM ios_user_sessions WHERE user_id = $1 AND device_name LIKE '%(setup)' AND created_at < NOW() - (15 * INTERVAL '1 minute') AND token_id <> $2",
     )
-    .bind(&u.id)
+    .bind(user_id)
     .bind(&cur)
     .execute(&mut *tx)
     .await?
     .rows_affected();
-    let superseded = sqlx::query("DELETE FROM ios_user_sessions WHERE user_id = $1 AND device_name = $2 AND token_id <> $3").bind(&u.id).bind(&device).bind(&cur).execute(&mut *tx).await?.rows_affected();
+    let superseded = sqlx::query("DELETE FROM ios_user_sessions WHERE user_id = $1 AND device_name = $2 AND token_id <> $3").bind(user_id).bind(&device).bind(&cur).execute(&mut *tx).await?.rows_affected();
     let tid = uuid::Uuid::new_v4().to_string();
     let expires = Utc::now().naive_utc() + CDuration::days(365);
-    sqlx::query("INSERT INTO ios_user_sessions (token_id, user_id, expires_at, device_name) VALUES ($1, $2, $3, $4)").bind(&tid).bind(&u.id).bind(expires).bind(&device).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO ios_user_sessions (token_id, user_id, expires_at, device_name) VALUES ($1, $2, $3, $4)").bind(&tid).bind(user_id).bind(expires).bind(&device).execute(&mut *tx).await?;
     tx.commit().await?;
     if expired + stale + superseded > 0 {
         st.session_cache.clear();
-        tracing::info!("rpc-token housekeeping for user {}: {expired} expired, {stale} stale setup, {superseded} superseded ({device:?})", u.id);
+        tracing::info!("rpc-token housekeeping for user {}: {expired} expired, {stale} stale setup, {superseded} superseded ({device:?})", user_id);
     }
-    Ok(Json(json!({"token": st.keys.create_token(&u.id, &tid, 365), "expires_at": format!("{}+00:00", crate::db::py_iso(&expires)), "device_name": device,
-        "cleaned_up": {"expired": expired, "stale_setup": stale, "superseded": superseded}})))
+    Ok(json!({"token": st.keys.create_token(user_id, &tid, 365), "expires_at": format!("{}+00:00", crate::db::py_iso(&expires)), "device_name": device,
+        "cleaned_up": {"expired": expired, "stale_setup": stale, "superseded": superseded}}))
+}
+
+// ---- desktop companion setup (2026-11-30) -------------------------------------------------
+
+/// Letters and digits that can't be misread (no 0/O, 1/I/L).
+const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+fn hash_code(code: &str) -> String {
+    use sha2::Digest;
+    let norm: String = code.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase();
+    hex::encode(sha2::Sha256::digest(norm.as_bytes()))
+}
+
+/// POST /user/rpc/setup-code: a one-time code (15 min) the desktop
+/// companion trades for its Rich Presence token. A new code replaces the
+/// account's previous one.
+async fn rpc_setup_code(State(st): State<AppState>, u: User) -> ApiResult<Json<Value>> {
+    if !st.rate_allow(&format!("rpc-code:{}", u.id), 10, Duration::from_secs(600)) {
+        return Err(AppError::new(429, "Too many codes -- wait a few minutes."));
+    }
+    let raw: String = (0..8).map(|_| CODE_ALPHABET[rand::random_range(0..CODE_ALPHABET.len())] as char).collect();
+    let code = format!("{}-{}", &raw[..4], &raw[4..]);
+    let expires = Utc::now().naive_utc() + CDuration::minutes(15);
+    sqlx::query("DELETE FROM ios_rpc_setup_codes WHERE user_id = $1 OR expires_at <= NOW()").bind(&u.id).execute(&st.db).await?;
+    sqlx::query("INSERT INTO ios_rpc_setup_codes (code_hash, user_id, expires_at) VALUES ($1, $2, $3)").bind(hash_code(&code)).bind(&u.id).bind(expires).execute(&st.db).await?;
+    Ok(Json(json!({"code": code, "expires_in": 900})))
+}
+
+#[derive(Deserialize, Default)]
+struct RedeemBody {
+    code: Option<String>,
+    device_name: Option<String>,
+}
+
+/// POST /rpc/setup/redeem {"code", "device_name"}: the desktop companion's
+/// sign-in. Single use; a wrong code costs nothing but is rate-limited.
+async fn rpc_setup_redeem(State(st): State<AppState>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> ApiResult<Json<Value>> {
+    let ip = headers.get("cf-connecting-ip").or_else(|| headers.get("x-forwarded-for")).and_then(|v| v.to_str().ok()).unwrap_or("?").split(',').next().unwrap_or("?").trim().to_string();
+    if !st.rate_allow(&format!("rpc-redeem:{ip}"), 10, Duration::from_secs(600)) {
+        return Err(AppError::new(429, "Too many attempts -- wait a few minutes and get a new code from the app."));
+    }
+    let b: RedeemBody = serde_json::from_slice(&body).unwrap_or_default();
+    let code = b.code.unwrap_or_default();
+    if code.chars().filter(|c| c.is_ascii_alphanumeric()).count() != 8 {
+        return Err(AppError::bad_request("Enter the 8-character code from Lumisound (Settings > Discord on your computer)."));
+    }
+    let row: Option<(String,)> = sqlx::query_as("DELETE FROM ios_rpc_setup_codes WHERE code_hash = $1 AND expires_at > NOW() RETURNING user_id").bind(hash_code(&code)).fetch_optional(&st.db).await?;
+    let Some((user_id,)) = row else {
+        return Err(AppError::new(401, "That code is wrong or expired. Get a new one in the app (Settings > Discord on your computer)."));
+    };
+    let device = b.device_name.as_deref().map(str::trim).filter(|d| !d.is_empty()).map(|d| d.chars().take(200).collect::<String>()).unwrap_or_else(|| "Discord RPC Bridge".into());
+    let v = issue_rpc_token(&st, &user_id, &device, "").await?;
+    tracing::info!("rpc setup code redeemed for user {user_id} ({device:?})");
+    Ok(Json(v))
+}
+
+/// GET /rpc/latest: the newest desktop companion release and its downloads
+/// (zips with the program and a README; bare binaries for older installs).
+async fn rpc_latest(State(st): State<AppState>) -> Json<Value> {
+    let releases = crate::routes::account::fetch_releases(&st).await;
+    let rel = releases.as_array().and_then(|l| l.iter().find(|r| r["tag_name"].as_str().is_some_and(|t| t.starts_with("rpc/v")) && r["draft"].as_bool() != Some(true) && r["prerelease"].as_bool() != Some(true)));
+    let Some(rel) = rel else { return Json(json!({"available": false})) };
+    let asset = |name: &str| rel["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(name))).and_then(|x| x["browser_download_url"].as_str()).map(str::to_string);
+    let version = rel["tag_name"].as_str().unwrap_or("").trim_start_matches("rpc/v").to_string();
+    Json(json!({
+        "available": true,
+        "version": version,
+        "published_at": rel["published_at"],
+        "windows_url": asset("Lumisound-RPC-Windows.zip").or_else(|| asset("lumisound-discord-rpc-windows-x86_64.exe")),
+        "linux_url": asset("Lumisound-RPC-Linux.zip").or_else(|| asset("lumisound-discord-rpc-linux-x86_64")),
+        "macos_url": asset("Lumisound-RPC-macOS.zip").or_else(|| asset("lumisound-discord-rpc-macos-arm64")),
+        "notes": rel["body"].as_str().map(|b| b.chars().take(1500).collect::<String>()),
+    }))
 }
 
 async fn get_rpc(State(st): State<AppState>, u: User) -> ApiResult<Json<Value>> {

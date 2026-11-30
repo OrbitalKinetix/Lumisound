@@ -1,6 +1,18 @@
 # ios — to do
 
 
+## Done (2026-11-30) — pitch/speed jumps, Auto EQ, Discord on your computer
+- [x] Pitch/speed "randomly" changing between songs (tempo_changed source=track_switch, 2.0.0.66-70): a
+      playlist's audio override leaked into the global default on any edit, and overrides froze the tempo of
+      the moment. Now decided in the core (`audiosettings.rs`: `resolve_track_audio`, `merge_audio_edit`)
+- [x] Auto EQ: one core decision (`eq_auto_pick`): measured spectrum first (new `spectral_profile_cached` on
+      every local file; default target learned from 484 tracks when there's no library target), then a real
+      genre (YouTube categories like "Music"/"Gaming" ignored), title words, tempo last. 30 days of logs
+      had 0 measured picks; 1,201 "genre" picks were really tempo guesses
+- [x] Settings > Discord on your computer (`Views/Settings/DiscordDesktopView.swift`, core `rpc.rs`):
+      Windows/Linux zips + setup code with countdown
+- [ ] Release on the new OrbitalKinetix repo; check on device
+
 ## 2026-11-29 — Discord community card
 - [x] Core `rust/core/src/community.rs`: `community_info`, `community_refresh` (async, 5 min cache),
       `community_invite_url`, `community_invite_qr` (qrcode crate), `community_count_label`

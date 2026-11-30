@@ -2,6 +2,15 @@
 
 Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 
+## Done (2026-11-30) — Aria Lyrics, RPC setup codes
+- [x] Aria Lyrics never got past "Separating the vocals": Demucs ran ~1.2x a song's length on 3 pinned cores
+      and anything over ~8 min hit its 10-min timeout. Now (`vocalsep.rs`): with known lyrics, a Rust
+      voice-band pass first (then a centre-weighted one if < 85 % of lines align); separation only below 45 %
+      or without lyrics, via MDX-Net Voc_FT in ONNX Runtime (`ort`), 2 threads, nice 10 + SCHED_IDLE, progress
+      per 6 s chunk. Measured: "Strategy" 97 % lines / 0.16 s median error in 306 s (was MDX 95 % / 0.19 s in
+      427 s); Demucs only as fallback (timeout 30 min). Model fetched + sha256-checked in the Dockerfile
+- [x] `POST /user/rpc/setup-code`, `POST /rpc/setup/redeem`, `GET /rpc/latest` (migration 0008)
+
 ## Done (2026-11-23) — upgrade pass (15 items)
 - Streaming outage (2026-11-20 → 23: 70 failed / 3 ok): the shared jar was flagged stale on 11-19 and the
   refresher was never installed. Installed `lumisound-refresh-cookies` + the user units (timer + path), env in

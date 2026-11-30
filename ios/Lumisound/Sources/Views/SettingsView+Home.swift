@@ -8,7 +8,7 @@ import SwiftUI
 // name or by what it does and jumps straight to its page.
 
 enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
-    case sound, library, downloads, look, notifications, sleep, devices, privacy, about
+    case sound, library, downloads, look, notifications, sleep, devices, discord, privacy, about
 
     var id: String { rawValue }
 
@@ -21,6 +21,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .notifications: return "Notifications"
         case .sleep: return "Sleep & Wake"
         case .devices: return "Lock Screen & Car"
+        case .discord: return "Discord on your computer"
         case .privacy: return "Privacy & Security"
         case .about: return "Help & About"
         }
@@ -35,6 +36,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .notifications: return "bell.badge.fill"
         case .sleep: return "moon.stars.fill"
         case .devices: return "car.fill"
+        case .discord: return "desktopcomputer"
         case .privacy: return "lock.shield.fill"
         case .about: return "questionmark.circle.fill"
         }
@@ -49,6 +51,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .notifications: return .orange
         case .sleep: return .indigo
         case .devices: return .green
+        case .discord: return Color(red: 0.35, green: 0.40, blue: 0.95)
         case .privacy: return .red
         case .about: return .gray
         }
@@ -63,6 +66,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .notifications: return "What Lumisound may tell you about."
         case .sleep: return "Fall asleep to music, wake up to it."
         case .devices: return "The Lock Screen player, car mode and accessories."
+        case .discord: return "Show what you're playing on your Discord profile, from your Windows or Linux PC."
         case .privacy: return "App lock and your account's security."
         case .about: return "Updates, help and reporting problems."
         }
@@ -82,6 +86,7 @@ extension SettingsView {
     static let settingsIndex: [SettingsIndexEntry] = {
         func e(_ t: String, _ k: String, _ p: SettingsPage) -> SettingsIndexEntry { SettingsIndexEntry(title: t, keywords: k, page: p) }
         return [
+            e("Discord on your computer", "discord rich presence rpc pc windows linux desktop status listening", .discord),
             e("Smart Shuffle", "shuffle random", .sound),
             e("Crossfade", "fade transition blend", .sound),
             e("Smart Auto Crossfade", "dj beatmatch blend bpm", .sound),
@@ -365,6 +370,8 @@ extension SettingsView {
             return sleepTimer.isActive ? "Sleep timer running" : "Timer & alarm"
         case .devices:
             return "\(AudioPlayerManager.lockScreenPlayer.title)\(carModeEnabled ? " · Car Mode" : "")"
+        case .discord:
+            return "Windows & Linux · Rich Presence"
         case .privacy:
             return appLock.isEnabled ? "\(appLock.biometryTypeName) lock on" : "App lock off"
         case .about:
@@ -393,6 +400,7 @@ extension SettingsView {
         case .notifications: NotificationsSettingsView()
         case .sleep: sleepPage
         case .devices: devicesPage
+        case .discord: page(.discord) { DiscordDesktopView().environmentObject(account) }
         case .privacy: privacyPage
         case .about: aboutPage
         }

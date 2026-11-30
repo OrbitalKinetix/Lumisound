@@ -137,6 +137,28 @@ pub fn transition_profile(path: String, cache_dir: String) -> Option<TransitionI
     })
 }
 
+const SPECTRAL_CACHE: &str = "spectral_profile";
+
+/// [`spectral_profile`], cached per file name/size/mtime (Auto EQ measures
+/// every playable file; ~0.3 s of decoding the first time). Call off the
+/// main thread.
+#[uniffi::export]
+pub fn spectral_profile_cached(path: String, cache_dir: String) -> Option<Vec<f64>> {
+    let key = norm_key(&path);
+    if let Some(v) = store::load_shared::<HashMap<String, Vec<f64>>>(SPECTRAL_CACHE).get(&key) {
+        return (v.len() == 10).then(|| v.clone());
+    }
+    let v = spectral_profile(path, cache_dir)?;
+    let _g = LOCK.lock().unwrap();
+    let mut m: HashMap<String, Vec<f64>> = store::load(SPECTRAL_CACHE);
+    if m.len() > 4000 {
+        m.clear();
+    }
+    m.insert(key, v.clone());
+    store::save(SPECTRAL_CACHE, &m);
+    Some(v)
+}
+
 /// Per-EQ-band (32 Hz…16 kHz) energy vs the track mean, in dB.
 #[uniffi::export]
 pub fn spectral_profile(path: String, cache_dir: String) -> Option<Vec<f64>> {

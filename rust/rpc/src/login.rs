@@ -1,5 +1,5 @@
-//! `lumisound-discord-rpc login`: exchanges email/username + password (+2FA)
-//! for a 365-day Rich Presence token and stores only the token.
+//! `lumisound-discord-rpc login`: a setup code from the app (or email/username
+//! + password + 2FA) for a 365-day Rich Presence token; only the token is stored.
 
 use serde_json::{Value, json};
 
@@ -43,7 +43,41 @@ fn prompt(label: &str) -> String {
     s.trim().to_string()
 }
 
+/// Trades a setup code from the app (Settings > Discord on your computer)
+/// for this device's Rich Presence token. No password involved.
+pub fn redeem(base: &str, code: &str) -> Result<String, String> {
+    let http = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
+    let r = post(&http, base, "/rpc/setup/redeem", &json!({"code": code.trim(), "device_name": device_name()}), None)?;
+    let token = r["token"].as_str().ok_or("The bridge returned no Rich Presence token.")?.to_string();
+    println!("Signed in. This computer is now \"{}\" in Lumisound's Account > Sessions.", r["device_name"].as_str().map(str::to_string).unwrap_or_else(device_name));
+    Ok(token)
+}
+
+/// 8 letters/digits, with or without the dash ("K7QM-4XPA").
+pub fn looks_like_code(s: &str) -> bool {
+    let t: String = s.chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
+    t.len() == 8 && t.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
 fn interactive(base: &str, identifier: Option<String>) -> Result<String, String> {
+    if identifier.is_none() {
+        println!("In the Lumisound app open Settings > Discord on your computer and tap \"Get a setup code\".");
+        let first = prompt("Setup code (or press Enter to sign in with your password instead): ");
+        if looks_like_code(&first) {
+            return redeem(base, &first);
+        }
+        if !first.is_empty() && !first.contains('@') {
+            // Not a code: treat it as the username.
+            return password_login(base, Some(first));
+        }
+        if first.contains('@') {
+            return password_login(base, Some(first));
+        }
+    }
+    password_login(base, identifier)
+}
+
+fn password_login(base: &str, identifier: Option<String>) -> Result<String, String> {
     let http = reqwest::blocking::Client::builder().timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
     let id = identifier.filter(|s| !s.is_empty()).unwrap_or_else(|| prompt("Lumisound email or username: "));
     if id.is_empty() {
@@ -79,19 +113,22 @@ pub fn main(args: &[String]) -> Result<(), String> {
     let mut bridge_url = None;
     let mut token = None;
     let mut identifier = None;
+    let mut code = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--bridge-url" => bridge_url = it.next().cloned(),
             "--token" => token = it.next().map(|t| t.trim().to_string()),
             "--identifier" => identifier = it.next().cloned(),
+            "--code" => code = it.next().cloned(),
             other => return Err(format!("unknown argument {other}")),
         }
     }
     let base = bridge_url.clone().unwrap_or_else(|| crate::DEFAULT_BRIDGE_URL.into());
-    let token = match token {
-        Some(t) => t,
-        None => interactive(&base, identifier)?,
+    let token = match (token, code) {
+        (Some(t), _) => t,
+        (None, Some(c)) => redeem(&base, &c)?,
+        (None, None) => interactive(&base, identifier)?,
     };
     let path = crate::default_config_path();
     let mut config: Value = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str(&s).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));

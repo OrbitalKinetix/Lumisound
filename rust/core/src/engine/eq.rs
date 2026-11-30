@@ -351,6 +351,112 @@ pub fn eq_auto_preset(bpm: Option<f64>, genre: Option<String>) -> Option<String>
     )
 }
 
+// ---- Auto EQ: one decision (2026-11-30) ----------------------------------------------------------
+
+/// The ten-band tonal shape Auto EQ corrects toward when the listener has no
+/// analysed cloud library yet: the median `spectral_profile` of 484 real
+/// tracks (pop, hip-hop, rock, game/film scores, lo-fi, K-pop, ambient;
+/// `tests/eq_train.rs`, 2026-11-30). Before this, Auto EQ had no target for
+/// streamed songs and never measured anything (0 measured picks in 30 days of
+/// telemetry): every pick was a tempo guess.
+pub const DEFAULT_TARGET: [f64; 10] = [11.3, 18.9, 14.7, 10.3, 7.3, 3.3, -2.0, -8.0, -14.6, -24.2];
+
+/// YouTube's video *categories* arrive in the genre field for streamed
+/// songs ("Music", "Gaming", "Film & Animation"...). They say nothing about
+/// how a song sounds, so they don't count as a genre.
+const NOT_GENRES: &[&str] = &[
+    "music", "gaming", "film & animation", "film and animation", "entertainment", "people & blogs", "people and blogs", "comedy",
+    "education", "howto & style", "news & politics", "nonprofits & activism", "science & technology", "sports", "travel & events",
+    "pets & animals", "autos & vehicles", "shows", "trailers", "unknown", "other", "none",
+];
+
+pub fn real_genre(g: Option<&str>) -> Option<String> {
+    let g = g?.trim().to_lowercase();
+    (!g.is_empty() && !NOT_GENRES.contains(&g.as_str())).then_some(g)
+}
+
+/// Words in a title/artist that say what kind of track it is.
+fn title_hint(title: &str, artist: &str) -> Option<&'static str> {
+    let t = format!(" {} {} ", title.to_lowercase(), artist.to_lowercase());
+    let has = |w: &[&str]| w.iter().any(|x| t.contains(x));
+    if has(&["podcast", "audiobook", "episode ", " interview", "sermon"]) {
+        return Some("podcast_clarity");
+    }
+    if has(&["lofi", "lo-fi", "lo fi", "chillhop", "study beats", "vaporwave"]) {
+        return Some("warm_tape");
+    }
+    if has(&["phonk", "nightcore", "edm", " remix", "techno", " house", "dubstep", "drum and bass", "dnb", "hardstyle"]) {
+        return Some("pulse_club");
+    }
+    if has(&[" type beat", "freestyle", " rap", "drill", " trap", "808"]) {
+        return Some("808_engine");
+    }
+    if has(&["piano", "orchestra", "symphony", " ost", "ost ", "soundtrack", " bgm", "score)", "theme)", " theme"]) {
+        return Some("concert_hall");
+    }
+    if has(&["acoustic", "unplugged", " live at", "guitar cover"]) {
+        return Some("woodgrain");
+    }
+    if has(&["acapella", "a cappella", "vocals only", "choir"]) {
+        return Some("vocal_spotlight");
+    }
+    if has(&[" jazz", "blues", "bossa", "lounge"]) {
+        return Some("late_lounge");
+    }
+    if has(&[" metal", " rock", "punk"]) {
+        return Some("arena_rock");
+    }
+    None
+}
+
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct EqAutoPick {
+    pub preset_id: String,
+    /// "measured", "genre", "title", "tempo" or "none" (keep the current preset).
+    pub method: String,
+    /// Shown in the equalizer as "why this pick".
+    pub reason: String,
+    pub improvement: f64,
+}
+
+/// Auto EQ in one call, best evidence first:
+/// 1. the track's measured spectrum against the library target (or
+///    [`DEFAULT_TARGET`]): how this recording actually sounds;
+/// 2. a real genre tag (not a YouTube category);
+/// 3. words in the title/artist ("lofi", "OST", "type beat", "acoustic"...);
+/// 4. tempo, as the last resort.
+#[uniffi::export]
+pub fn eq_auto_pick(spectrum: Option<Vec<f64>>, target: Option<Vec<f64>>, genre: Option<String>, title: Option<String>, artist: Option<String>, bpm: Option<f64>) -> EqAutoPick {
+    let name = |id: &str| PRESETS.iter().find(|p| p.0 == id).map(|p| p.1).unwrap_or("Reference").to_string();
+    if let Some(sp) = spectrum.filter(|s| s.len() == 10 && s.iter().all(|x| x.is_finite())) {
+        let (t, own) = match target.filter(|t| t.len() == 10 && t.iter().all(|x| x.is_finite())) {
+            Some(t) => (t, true),
+            None => (DEFAULT_TARGET.to_vec(), false),
+        };
+        let m = eq_spectral_match(sp, t);
+        let whose = if own { "your library's typical tone" } else { "a typical well-mastered track" };
+        let reason = if m.preset_id == "flat" {
+            format!("Measured from this track's own mix: it already sits close to {whose}")
+        } else {
+            format!("Measured from this track's own mix: {} gets it {:.0}% closer to {whose}", name(&m.preset_id), m.improvement * 100.0)
+        };
+        return EqAutoPick { preset_id: m.preset_id, method: "measured".into(), reason, improvement: m.improvement };
+    }
+    let g = real_genre(genre.as_deref());
+    if let Some(g) = &g {
+        if let Some(id) = eq_auto_preset(None, Some(g.clone())) {
+            return EqAutoPick { reason: format!("Picked for this track's genre ({g})"), preset_id: id, method: "genre".into(), improvement: 0.0 };
+        }
+    }
+    if let Some(id) = title_hint(title.as_deref().unwrap_or(""), artist.as_deref().unwrap_or("")) {
+        return EqAutoPick { preset_id: id.into(), method: "title".into(), reason: format!("Picked from the track's title ({})", name(id)), improvement: 0.0 };
+    }
+    match eq_auto_preset(bpm, None) {
+        Some(id) => EqAutoPick { reason: format!("Picked from this track's tempo (~{} BPM); it hasn't been measured yet", bpm.unwrap_or(0.0).round()), preset_id: id, method: "tempo".into(), improvement: 0.0 },
+        None => EqAutoPick { preset_id: String::new(), method: "none".into(), reason: String::new(), improvement: 0.0 },
+    }
+}
+
 /// The curve `gains` produces, in dB at `points` log-spaced frequencies from
 /// 20 Hz to 20 kHz (for drawing). Includes the level the engine applies.
 #[uniffi::export]
@@ -368,6 +474,27 @@ pub fn eq_response_curve(gains: Vec<f32>, points: u32, loudness_match: bool) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn auto_pick_prefers_measurement_and_ignores_youtube_categories() {
+        // A measured track always uses the measurement (default target).
+        let mut thin = super::DEFAULT_TARGET.to_vec();
+        for v in thin.iter_mut().take(3) {
+            *v -= 6.0;
+        }
+        let p = super::eq_auto_pick(Some(thin), None, Some("Music".into()), None, None, Some(140.0));
+        assert_eq!(p.method, "measured");
+        assert_ne!(p.preset_id, "flat");
+        // "Music"/"Gaming" are YouTube categories, not genres.
+        assert_eq!(super::real_genre(Some("Gaming")), None);
+        let p = super::eq_auto_pick(None, None, Some("Gaming".into()), Some("Zelda Main Theme (OST)".into()), None, Some(150.0));
+        assert_eq!((p.method.as_str(), p.preset_id.as_str()), ("title", "concert_hall"));
+        let p = super::eq_auto_pick(None, None, Some("Hip-Hop/Rap".into()), Some("x".into()), None, None);
+        assert_eq!((p.method.as_str(), p.preset_id.as_str()), ("genre", "808_engine"));
+        let p = super::eq_auto_pick(None, None, Some("Music".into()), Some("Untitled".into()), None, Some(90.0));
+        assert_eq!(p.method, "tempo");
+        assert_eq!(super::eq_auto_pick(None, None, None, None, None, None).method, "none");
+    }
+
     #[test]
     fn spectral_match_picks_the_closest_sound_preset() {
         let target = vec![0.0; 10];

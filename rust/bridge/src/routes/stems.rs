@@ -17,7 +17,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const JOB_MAX_AGE: Duration = Duration::from_secs(900);
-const SEPARATION_TIMEOUT: Duration = Duration::from_secs(600);
+// Demucs runs ~1.2x a song's length on this CPU: 30 min covers a 20+ min track.
+const SEPARATION_TIMEOUT: Duration = Duration::from_secs(1800);
 
 pub struct StemJob {
     created: Instant,

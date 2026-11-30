@@ -1,8 +1,10 @@
 name: Discord RPC daemon
 
-# Builds the Rust Rich Presence daemon (rust/rpc) for Linux, macOS and
-# Windows. Pushes upload the binaries as artifacts; an `rpc/v*` tag also
-# attaches them to a GitHub release.
+# Builds the Rust Rich Presence companion (rust/rpc) for Windows, Linux and
+# macOS, tests it on each, and packs a zip per platform (program + README).
+# The app's Settings > "Discord on your computer" downloads these zips
+# (bridge GET /rpc/latest). Pushes upload them as artifacts; an `rpc/v*` tag
+# also attaches them to a GitHub release.
 on:
   push:
     branches: [ main ]
@@ -22,28 +24,74 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            bin: lumisound-discord-rpc
-            asset: lumisound-discord-rpc-linux-x86_64
-          - os: macos-latest
-            bin: lumisound-discord-rpc
-            asset: lumisound-discord-rpc-macos-arm64
           - os: windows-latest
-            bin: lumisound-discord-rpc.exe
-            asset: lumisound-discord-rpc-windows-x86_64.exe
+            zip: Lumisound-RPC-Windows.zip
+            readme: README-Windows.txt
+            bins: lumisound-discord-rpc.exe lumisound-discord-rpc-bg.exe
+            legacy_src: lumisound-discord-rpc.exe
+            legacy: lumisound-discord-rpc-windows-x86_64.exe
+          - os: ubuntu-latest
+            zip: Lumisound-RPC-Linux.zip
+            readme: README-Linux.txt
+            bins: lumisound-discord-rpc
+            legacy_src: lumisound-discord-rpc
+            legacy: lumisound-discord-rpc-linux-x86_64
+          - os: macos-latest
+            zip: Lumisound-RPC-macOS.zip
+            readme: README-Linux.txt
+            bins: lumisound-discord-rpc
+            legacy_src: lumisound-discord-rpc
+            legacy: lumisound-discord-rpc-macos-arm64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Test
+        id: test
+        continue-on-error: true
+        working-directory: rust
+        run: cargo test --no-fail-fast -p lumisound-rpc
       - name: Build
         working-directory: rust
         run: cargo build --release -p lumisound-rpc
-      - name: Stage
+      - name: Smoke test (runs, prints its version and help)
+        id: smoke
+        continue-on-error: true
         shell: bash
-        run: cp "rust/target/release/${{ matrix.bin }}" "${{ matrix.asset }}"
+        run: |
+          set -e
+          b="rust/target/release/${{ matrix.legacy_src }}"
+          "$b" --version
+          "$b" --help >/dev/null
+      - name: Windows -- background program has no console window
+        id: gui
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $b = [System.IO.File]::ReadAllBytes("rust/target/release/lumisound-discord-rpc-bg.exe")
+          $pe = [BitConverter]::ToInt32($b, 0x3C)
+          $sub = [BitConverter]::ToUInt16($b, $pe + 24 + 68)
+          if ($sub -ne 2) { throw "lumisound-discord-rpc-bg.exe subsystem is $sub, expected 2 (GUI, no console)" }
+          "ok: GUI subsystem"
+      - name: Pack
+        shell: bash
+        run: |
+          mkdir -p pack
+          for b in ${{ matrix.bins }}; do cp "rust/target/release/$b" pack/; done
+          cp "rust/rpc/dist/${{ matrix.readme }}" pack/README.txt
+          cp "rust/target/release/${{ matrix.legacy_src }}" "${{ matrix.legacy }}"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            (cd pack && 7z a -tzip "../${{ matrix.zip }}" . >/dev/null)
+          else
+            (cd pack && zip -q -r "../${{ matrix.zip }}" .)
+          fi
+          ls -la "${{ matrix.zip }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.asset }}
-          path: ${{ matrix.asset }}
+          name: ${{ matrix.zip }}
+          path: |
+            ${{ matrix.zip }}
+            ${{ matrix.legacy }}
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/rpc/v')
         shell: bash
@@ -51,5 +99,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 \
-            || gh release create "${GITHUB_REF_NAME}" --title "Discord RPC ${GITHUB_REF_NAME#rpc/}" --notes "Lumisound Discord Rich Presence daemon (Rust)."
-          gh release upload "${GITHUB_REF_NAME}" "${{ matrix.asset }}" --clobber
+            || gh release create "${GITHUB_REF_NAME}" --title "Lumisound on Discord ${GITHUB_REF_NAME#rpc/}" --notes "Shows what you're playing in Lumisound on Discord. Download the zip for your computer; set up with a code from the app (Settings > Discord on your computer)."
+          # The older bare binaries stay for installs that update themselves by name.
+          gh release upload "${GITHUB_REF_NAME}" "${{ matrix.zip }}" "${{ matrix.legacy }}" --clobber
+      - name: Fail if any check failed
+        if: always()
+        shell: bash
+        run: |
+          bad=0
+          [ "${{ steps.test.outcome }}" = "failure" ] && { echo "tests failed"; bad=1; }
+          [ "${{ steps.smoke.outcome }}" = "failure" ] && { echo "smoke test failed"; bad=1; }
+          [ "${{ steps.gui.outcome }}" = "failure" ] && { echo "background program has a console"; bad=1; }
+          exit $bad

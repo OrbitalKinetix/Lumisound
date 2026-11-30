@@ -6,6 +6,7 @@
 uniffi::setup_scaffolding!();
 
 pub mod aidj;
+pub mod audiosettings;
 pub mod community;
 pub mod aria_lyrics;
 pub mod blend;
@@ -45,6 +46,7 @@ pub mod quality;
 pub mod radio;
 pub mod error;
 pub mod retry;
+pub mod rpc;
 pub mod shuffle;
 pub mod strata;
 pub mod search;

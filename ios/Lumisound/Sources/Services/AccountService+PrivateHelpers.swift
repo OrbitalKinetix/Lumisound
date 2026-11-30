@@ -92,6 +92,13 @@ extension AccountService {
     /// a long tail of "request timed out" on that one endpoint.
     /// `maxAttempts` > 1 retries with backoff — only for idempotent writes
     /// (the default retries GETs only; a retried write could double-apply).
+    /// The Rust core's bridge client, pointed at this account (for core
+    /// calls that take the client, e.g. `rpcSetupCode`).
+    func coreClient() -> ApiClient {
+        Core.prepare(baseURL: bridgeURL, token: token)
+        return Core.api
+    }
+
     func _makeRequest(_ path: String, method: String, bodyData: Data?,
                       timeout: TimeInterval? = nil, maxAttempts: UInt32? = nil) async throws -> Data {
         // Transport, retries (idempotent GETs only — a retried write could

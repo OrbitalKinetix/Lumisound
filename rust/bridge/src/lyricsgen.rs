@@ -1,8 +1,14 @@
 //! Aria Lyrics: the "Generate with Aria" lyrics engine, run entirely on the
 //! bridge (no cloud AI).
 //!
-//! 1. Vocals: Demucs (htdemucs, already in the image) splits the singing
-//!    from the music, so recognition hears the voice, not the drums.
+//! 1. Vocals: when the lyrics text is known, a cheap Rust "vocal focus" stem
+//!    (the mix's voice band, `vocalsep::focus`) is enough to time known
+//!    words; otherwise, or when that aligns badly, the MDX-Net vocal model
+//!    (`vocalsep::Mdx`, ONNX Runtime, idle CPU priority) splits the singing
+//!    from the music. Demucs (Python) is only the fallback when the model file
+//!    is missing. Before 2026-11-30 every job ran Demucs: ~1.2x the song's
+//!    length on 3 pinned cores, and songs over ~8 min hit its 10-min timeout
+//!    (the job sat at "Separating the vocals").
 //! 2. Phrases: voice-activity detection on the vocal stem (20 ms frames,
 //!    level relative to the stem's own floor and peak, 60 ms to start,
 //!    300 ms to end) finds where the singer actually sings. A stem with no
@@ -645,37 +651,139 @@ const P_SEPARATE: f64 = 0.03;
 const P_LISTEN: f64 = 0.45;
 const P_ALIGN: f64 = 0.96;
 
+/// A quick pass that aligns at least this share of lines is kept as it is.
+const FOCUS_GOOD: f64 = 0.85;
+/// Below this (after both quick passes) the vocals are really separated.
+const FOCUS_MIN_ALIGNED: f64 = 0.45;
+
 #[allow(clippy::too_many_arguments)]
 async fn generate_in(st: &crate::state::AppState, audio: &Path, work: &Path, title: &str, artist: &str, reference: Option<&str>, progress: Progress, cancel: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<Outcome, String> {
+    let known = reference.filter(|r| r.lines().filter_map(lyric_line).count() >= 3);
+    if known.is_none() || std::env::var("ARIA_LYRICS_FOCUS").is_ok_and(|v| v == "0") {
+        return pass(st, audio, work, title, artist, reference, progress, cancel, Vocals::Separate).await;
+    }
+    let score = |o: &Outcome| o.aligned.unwrap_or(0.0);
+    let stopped = || cancel.load(std::sync::atomic::Ordering::Relaxed);
+    let mut best = pass(st, audio, work, title, artist, reference, progress.clone(), cancel.clone(), Vocals::Focus(0.0)).await?;
+    let mut stages = best.stages.clone();
+    for (min, how) in [(FOCUS_GOOD, Vocals::Focus(2.0)), (FOCUS_MIN_ALIGNED, Vocals::Separate)] {
+        if score(&best) >= min || stopped() {
+            break;
+        }
+        tracing::info!("aria lyrics: {:.0}% of lines aligned; another pass ({how:?})", score(&best) * 100.0);
+        let next = pass(st, audio, work, title, artist, reference, progress.clone(), cancel.clone(), how).await?;
+        stages.extend(next.stages.iter().cloned());
+        if score(&next) > score(&best) {
+            best = next;
+        }
+    }
+    best.stages = stages;
+    Ok(best)
+}
+
+/// Which audio recognition listens to.
+#[derive(Clone, Copy, Debug)]
+enum Vocals {
+    /// `vocalsep::focus` with this centre-mask power (lyrics known).
+    Focus(f32),
+    /// Separated vocals (MDX, cached per audio content).
+    Separate,
+}
+
+/// Stereo f32 at `sr` (ffmpeg decode).
+async fn stereo(st: &crate::state::AppState, input: &Path, out: &Path, sr: usize) -> Result<(Vec<f32>, Vec<f32>), String> {
+    let a: Vec<String> = vec!["-v".into(), "error".into(), "-y".into(), "-i".into(), input.to_string_lossy().into_owned(), "-ac".into(), "2".into(), "-ar".into(), sr.to_string(), "-f".into(), "f32le".into(), out.to_string_lossy().into_owned()];
+    run_cmd(st, "ffmpeg", &a, 180).await?;
+    let b = tokio::fs::read(out).await.map_err(|e| e.to_string())?;
+    let _ = tokio::fs::remove_file(out).await;
+    let s: Vec<f32> = b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    Ok((s.iter().step_by(2).copied().collect(), s.iter().skip(1).step_by(2).copied().collect()))
+}
+
+/// Mono 44.1 kHz f32 -> 16 kHz (ffmpeg's resampler).
+async fn to16k(st: &crate::state::AppState, mono: &[f32], work: &Path) -> Result<Vec<f32>, String> {
+    let raw = work.join("vocals44.f32");
+    let bytes: Vec<u8> = mono.iter().flat_map(|v| v.to_le_bytes()).collect();
+    tokio::fs::write(&raw, bytes).await.map_err(|e| e.to_string())?;
+    let out = work.join("vocals16.raw");
+    let a: Vec<String> = ["-v", "error", "-y", "-f", "f32le", "-ar", "44100", "-ac", "1", "-i"].map(String::from).into_iter()
+        .chain([raw.to_string_lossy().into_owned(), "-ar".into(), SR.to_string(), "-f".into(), "s16le".into(), out.to_string_lossy().into_owned()])
+        .collect();
+    run_cmd(st, "ffmpeg", &a, 180).await?;
+    let _ = tokio::fs::remove_file(&raw).await;
+    let b = tokio::fs::read(&out).await.map_err(|e| e.to_string())?;
+    let _ = tokio::fs::remove_file(&out).await;
+    Ok(b.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect())
+}
+
+pub fn sep_model_path() -> PathBuf {
+    std::env::var("ARIA_LYRICS_SEP_MODEL").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("/app/models/UVR-MDX-NET-Voc_FT.onnx"))
+}
+
+/// Separated vocals (16 kHz mono): MDX-Net in Rust when the model is there,
+/// else Demucs. Reports progress per 6 s chunk.
+async fn separate_vocals(st: &crate::state::AppState, audio: &Path, work: &Path, progress: &Progress, cancel: &std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<Vec<f32>, String> {
+    let model = sep_model_path();
+    if !model.is_file() {
+        tracing::warn!("aria lyrics: {} missing; using Demucs", model.display());
+        let input = work.join("input.wav");
+        run_cmd(st, "ffmpeg", &["-v", "error", "-y", "-i", &audio.to_string_lossy(), "-ac", "2", "-ar", "44100", &input.to_string_lossy()].map(String::from), 180).await?;
+        let vocals_wav = crate::routes::stems::vocals_only(st, &input, work).await?;
+        return pcm16k(st, &vocals_wav, &work.join("vocals.raw")).await;
+    }
+    let (l, r) = stereo(st, audio, &work.join("mix44.f32"), crate::vocalsep::MDX_SR).await?;
+    let threads = std::env::var("ARIA_LYRICS_SEP_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
+    let started = Instant::now();
+    let (prog, cancel2) = (progress.clone(), cancel.clone());
+    let v = crate::vocalsep::run_low(10, true, move || -> Result<Vec<f32>, String> {
+        let mut m = crate::vocalsep::Mdx::load(&model, threads)?;
+        let [vl, vr] = m.vocals(&l, &r, &|done, total| prog("separating", P_SEPARATE + (P_LISTEN - P_SEPARATE) * done as f64 / total.max(1) as f64, None), &|| cancel2.load(std::sync::atomic::Ordering::Relaxed))?;
+        Ok(vl.iter().zip(&vr).map(|(a, b)| 0.5 * (a + b)).collect())
+    })
+    .await??;
+    tracing::info!("aria lyrics: vocals separated (MDX) in {:.1}s", started.elapsed().as_secs_f64());
+    to16k(st, &v, work).await
+}
+
+/// One recognition pass over `how`'s audio.
+#[allow(clippy::too_many_arguments)]
+async fn pass(st: &crate::state::AppState, audio: &Path, work: &Path, title: &str, artist: &str, reference: Option<&str>, progress: Progress, cancel: std::sync::Arc<std::sync::atomic::AtomicBool>, how: Vocals) -> Result<Outcome, String> {
+    let separate = matches!(how, Vocals::Separate);
     let mut stages = Vec::new();
     let t = Instant::now();
     progress("separating", P_SEPARATE, None);
     let mix = pcm16k(st, audio, &work.join("mix.raw")).await?;
     let duration = mix.len() as f64 / SR as f64;
-    // Separation dominates the run (Demucs on 3 CPUs): its vocals are kept
-    // per audio content, so a re-run (aligned after ASR, a retry, another
-    // user with the same track) skips straight to recognition.
-    let key = audio_key(&mix);
-    let vocals = match read_cached_vocals(st, &key).await {
-        Some(v) => {
-            stages.push(("separate_cached".into(), t.elapsed().as_secs_f64()));
-            v
+    let vocals = if separate {
+        // Separation dominates the run: its vocals are kept per audio content,
+        // so a re-run (a retry, another user with the same track) skips it.
+        let key = audio_key(&mix);
+        match read_cached_vocals(st, &key).await {
+            Some(v) => {
+                stages.push(("separate_cached".into(), t.elapsed().as_secs_f64()));
+                v
+            }
+            None => {
+                let v = separate_vocals(st, audio, work, &progress, &cancel).await?;
+                write_cached_vocals(st, &key, &v).await;
+                stages.push(("separate".into(), t.elapsed().as_secs_f64()));
+                v
+            }
         }
-        None => {
-            let input = work.join("input.wav");
-            run_cmd(st, "ffmpeg", &["-v", "error", "-y", "-i", &audio.to_string_lossy(), "-ac", "2", "-ar", "44100", &input.to_string_lossy()].map(String::from), 180).await?;
-            let vocals_wav = crate::routes::stems::vocals_only(st, &input, work).await?;
-            let v = pcm16k(st, &vocals_wav, &work.join("vocals.raw")).await?;
-            write_cached_vocals(st, &key, &v).await;
-            stages.push(("separate".into(), t.elapsed().as_secs_f64()));
-            v
-        }
+    } else {
+        let pow = if let Vocals::Focus(p) = how { p } else { 0.0 };
+        let (l, r) = stereo(st, audio, &work.join("mix16s.f32"), SR).await?;
+        let v = tokio::task::spawn_blocking(move || crate::vocalsep::focus(&l, &r, SR, pow)).await.map_err(|e| e.to_string())?;
+        stages.push((format!("focus{pow:.0}"), t.elapsed().as_secs_f64()));
+        v
     };
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
         return Err(CANCELLED.into());
     }
     let segs = voice_segments(&vocals);
-    if is_instrumental(&vocals, &mix, &segs, duration) {
+    // The focus stem still carries centred instruments, so its level says
+    // nothing about singing; it only runs when lyrics are known anyway.
+    if separate && is_instrumental(&vocals, &mix, &segs, duration) {
         return Ok(Outcome { lines: vec![], instrumental: true, language: None, aligned: None, mean_p: 0.0, confidence: "high", stages });
     }
     progress("listening", P_LISTEN, None);
@@ -685,19 +793,18 @@ async fn generate_in(st: &crate::state::AppState, audio: &Path, work: &Path, tit
     // echoed back as an invented closing line ("The Jackson 5 song is about...").
     let prompt: String = reference.map(|r| r.lines().filter_map(lyric_line).collect::<Vec<_>>().join(" ").chars().take(220).collect()).unwrap_or_default();
     let _ = (title, artist);
-    // The container gets 3 CPUs: whisper takes two, leaving room for requests.
+    // The container gets 3 CPUs: whisper takes two, at a lower priority than requests.
     let threads = std::env::var("ARIA_LYRICS_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
     let vocals2 = vocals.clone();
     let (prog2, cancel2) = (progress.clone(), cancel.clone());
-    let asr = tokio::task::spawn_blocking(move || {
+    let asr = crate::vocalsep::run_low(5, false, move || {
         recognize(&vocals2, &wins, &prompt, threads, &cancel2, &|done, total, heard| {
             let text = heard.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
             let heard = (!text.trim().is_empty()).then(|| text.chars().take(160).collect::<String>());
             prog2("listening", P_LISTEN + (P_ALIGN - P_LISTEN) * done as f64 / total.max(1) as f64, heard);
         })
     })
-    .await
-    .map_err(|e| e.to_string())??;
+    .await??;
     stages.push(("recognize".into(), t.elapsed().as_secs_f64()));
     let words = clean_words(asr.words, &segs);
     let mean_p = if words.is_empty() { 0.0 } else { words.iter().map(|w| w.p as f64).sum::<f64>() / words.len() as f64 };

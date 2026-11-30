@@ -405,51 +405,44 @@ extension AudioPlayerManager {
             appLog("applyAutoEQIfNeeded: Auto EQ disabled, skipping", category: "audio")
             return
         }
-        // Measurement first, tags only as a fallback.
-        //
-        // The old path chose from the genre STRING, falling back to a tempo
-        // band. Neither describes how a track sounds: a genre tag is frequently
-        // missing or wrong on a downloaded track, two songs sharing one are
-        // routinely mastered nothing alike, and tempo is a rate rather than a
-        // tonal balance. So the curve had no relationship to whether the track
-        // was already bass-heavy — where a bass boost only makes it muddy — or
-        // genuinely thin. Matching runs in the core (`eq_spectral_match`).
-        if let spectrum = currentSong?.spectralProfile,
-           let target = AudioSettings.libraryEQTarget {
-            let match = eqSpectralMatch(spectrum: spectrum, target: target)
-            let matched = EQPreset(rawValue: match.presetId) ?? .flat
-            let gain = match.improvement
-            appLog(String(format: "applyAutoEQIfNeeded: measured -> %@ (%.0f%% closer to library target) for \"%@\"",
-                          matched.displayName, gain * 100, currentSong?.title ?? "?"),
-                   category: "audio")
-            // "Why this pick" (see NowPlayingView+Equalizer's reason row) —
-            // this gain% was already being computed for the log line above;
-            // just not thrown away before now.
-            autoEQReason = String(format: "Measured from this track's own mix — %@ gets it %.0f%% closer to your library's typical tone", matched.displayName, gain * 100)
-            if audioSettings.eqPreset != matched {
-                applyEQPreset(matched)
-            }
-            return
-        }
-
-        let genre = currentSong?.genre
-        guard let preset = EQPreset.auto(forBPM: bpm, genre: genre) else {
-            appLog("applyAutoEQIfNeeded: no usable genre/BPM for \"\(currentSong?.title ?? "?")\" (genre=\(genre ?? "nil"), bpm=\(bpm.map { String($0) } ?? "nil")) — skipping", category: "audio")
+        // One decision in the Rust core (`eq_auto_pick`): the track's measured
+        // spectrum first (against the library's tone, or a default learned
+        // from 484 real tracks), then a real genre tag (YouTube categories
+        // like "Music"/"Gaming" don't count), then title words, then tempo.
+        let song = currentSong
+        let spectrum = song?.spectralProfile ?? song.flatMap { spectrumCache[$0.id] }
+        let pick = eqAutoPick(spectrum: spectrum, target: AudioSettings.libraryEQTarget, genre: song?.genre, title: song?.title, artist: song?.artist, bpm: bpm)
+        appLog("applyAutoEQIfNeeded: \(pick.method) -> \(pick.presetId.isEmpty ? "keep" : pick.presetId) for \"\(song?.title ?? "?")\" (genre=\(song?.genre ?? "nil"), bpm=\(bpm.map { String($0) } ?? "nil"))", category: "audio")
+        if spectrum == nil { prewarmSpectrum(for: song) }
+        guard !pick.presetId.isEmpty, let preset = EQPreset(rawValue: pick.presetId) else {
             autoEQReason = nil
             return
         }
-        appLog("applyAutoEQIfNeeded: preset \(audioSettings.eqPreset) -> \(preset) for \"\(currentSong?.title ?? "?")\" (genre=\(genre ?? "nil"), bpm=\(bpm.map { String($0) } ?? "nil"))", category: "audio")
-        if let genre, !genre.isEmpty {
-            autoEQReason = "Picked for this track's genre (\(genre))"
-        } else if let bpm {
-            autoEQReason = "Picked from this track's tempo (~\(Int(bpm)) BPM) — no genre tag to go on"
-        } else {
-            autoEQReason = nil
-        }
+        autoEQReason = pick.reason
         if audioSettings.eqPreset != preset {
             applyEQPreset(preset)
         }
-        scheduleAnalyzerEQCorrection()
+        // A measured pick already accounts for this mix's balance.
+        if pick.method != "measured" {
+            scheduleAnalyzerEQCorrection()
+        }
+    }
+
+    /// Measures a local file's spectrum in the background (Rust core, cached
+    /// per file), then re-runs Auto EQ with the measurement.
+    func prewarmSpectrum(for song: Song?) {
+        guard let song, spectrumCache[song.id] == nil, let url = song.url, url.isFileURL else { return }
+        let path = url.path
+        Task.detached(priority: .utility) { [weak self] in
+            guard let v = spectralProfileCached(path: path, cacheDir: CoreAudio.unlockDir), v.count == 10 else { return }
+            await MainActor.run {
+                guard let self else { return }
+                self.spectrumCache[song.id] = v
+                if self.currentSong?.id == song.id {
+                    self.applyAutoEQIfNeeded(bpm: self.bpmCache[song.id] ?? song.bpm)
+                }
+            }
+        }
     }
 
     /// Genre/BPM alone can't see how THIS specific recording actually

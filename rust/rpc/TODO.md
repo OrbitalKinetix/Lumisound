@@ -2,6 +2,19 @@
 
 Discord Rich Presence daemon (`lumisound-discord-rpc`). History: [`RUST-PORT.md`](../../RUST-PORT.md).
 
+## Done (2026-11-30) — v2.3.0: zips, setup code, Windows without a console
+- [x] Setup by code: the app (Settings > Discord on your computer) shows an 8-character code (bridge
+      `POST /user/rpc/setup-code`, 15 min, single use); the program trades it at `POST /rpc/setup/redeem` for
+      its 365-day token. Password sign-in still works (Enter at the code prompt); `login --code CODE`
+- [x] Double-clicking it (no config yet) runs `setup`: code, copy itself to a permanent place
+      (`%LOCALAPPDATA%\Programs\Lumisound RPC` / `~/.local/bin`; a zip opened in Explorer runs from a temp
+      dir), register autostart, start, "press Enter to close"
+- [x] Windows: autostart runs `lumisound-discord-rpc-bg.exe` (GUI subsystem, src/bg.rs, same code): no
+      console window at every log-on any more; logs to `%APPDATA%\lumisound-discord-rpc\rpc.log`
+- [x] CI (release-rpc.yml): tests + smoke test on Windows/Linux/macOS, checks the bg exe's PE subsystem,
+      zips `Lumisound-RPC-Windows.zip` / `-Linux.zip` / `-macOS.zip` with a README; old bare binaries kept
+- [ ] Tag rpc/v2.3.0 once Actions are on for OrbitalKinetix/Lumisound; try the zip on a real Windows PC
+
 ## Done (2026-11-16) — v2.2.0
 - Live updates: `src/live.rs` listens on the bridge's `/ws/live` (same session token) for
   `playback_state` events, which the bridge sends when the phone's state visibly changes (track,

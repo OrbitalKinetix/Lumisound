@@ -1,12 +1,17 @@
 [package]
 name = "lumisound-rpc"
-version = "2.2.0"
+version = "2.3.0"
 edition.workspace = true
 description = "Lumisound Discord Rich Presence daemon (shows what you're playing in Lumisound on Discord)"
 
 [[bin]]
 name = "lumisound-discord-rpc"
 path = "src/main.rs"
+
+# Window-less twin for Windows' autostart (same code; see src/bg.rs).
+[[bin]]
+name = "lumisound-discord-rpc-bg"
+path = "src/bg.rs"
 
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }

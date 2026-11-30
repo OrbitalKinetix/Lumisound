@@ -24,6 +24,7 @@ mod lock;
 mod notify;
 mod perf;
 mod lyricsgen;
+mod vocalsep;
 mod realness;
 mod titlefix;
 mod probe;

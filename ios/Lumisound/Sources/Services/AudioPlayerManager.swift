@@ -165,7 +165,9 @@ final class AudioPlayerManager: ObservableObject {
                 PersistenceService.shared.saveTrackAudioSettings(perTrackAudioSettings)
                 onTrackAudioSettingsChanged?()
             } else {
-                defaultAudioSettings = audioSettings
+                // Only what was edited becomes the default (Rust core): a
+                // playlist's override that's playing never does.
+                defaultAudioSettings = AudioSettings.fromCore(mergeAudioEdit(defaultJson: defaultAudioSettings.coreJSON, oldJson: oldValue.coreJSON, newJson: audioSettings.coreJSON)) ?? audioSettings
             }
         }
     }
@@ -488,6 +490,8 @@ final class AudioPlayerManager: ObservableObject {
     /// Populated ahead of time by `prewarmBPM` so `beginCrossfade` can read a
     /// tempo synchronously without blocking the fade on analysis.
     var bpmCache: [String: Double] = [:]
+    /// Measured ten-band spectra (Rust core, cached on disk there) by song id, for Auto EQ.
+    var spectrumCache: [String: [Double]] = [:]
 
     // Gapless: the next file pre-loaded and scheduled on the active node.
     var gaplessScheduled = false
