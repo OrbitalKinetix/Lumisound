@@ -232,6 +232,19 @@ struct LoginView: View {
                             .disabled(isDiscordLoggingIn || isLoading)
                             .opacity((isDiscordLoggingIn || isLoading) ? 0.6 : 1.0)
 
+                            // Forgot the password? A passkey gets you in.
+                            Button {
+                                passkeySignInTapped()
+                            } label: {
+                                Label("Sign in with a passkey", systemImage: "person.badge.key.fill")
+                                    .font(.headline)
+                                    .frame(maxWidth: .infinity, minHeight: 50)
+                                    .background(RoundedRectangle(cornerRadius: 12).fill(AppTheme.textSecondary.opacity(0.15)))
+                                    .foregroundStyle(AppTheme.textPrimary)
+                            }
+                            .disabled(isDiscordLoggingIn || isLoading)
+                            .accessibilityHint("Opens Lumisound's sign-in page, where you can use a passkey or your password.")
+
                             HStack(spacing: 10) {
                                 Rectangle().fill(AppTheme.textSecondary.opacity(0.25)).frame(height: 1)
                                 Text("or")
@@ -455,6 +468,17 @@ struct LoginView: View {
             } else {
                 await account.login(username: trimmedUsername, password: password)
             }
+            await completePostLoginSyncIfNeeded()
+        }
+    }
+
+    private func passkeySignInTapped() {
+        localError = nil
+        account.errorMessage = nil
+        isDiscordLoggingIn = true
+        Task {
+            defer { isDiscordLoggingIn = false }
+            await account.loginWithPasskey(createPasskey: false, presentationContext: discordPresentationContext)
             await completePostLoginSyncIfNeeded()
         }
     }

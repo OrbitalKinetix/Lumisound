@@ -65,7 +65,7 @@ pub const USER_JSON_SQL: &str = "SELECT json_build_object('id', id, 'username', 
      'share_listening_activity', COALESCE(share_listening_activity, false), \
      'ai_assisted_suggestions', COALESCE(ai_assisted_suggestions, false)) FROM ios_users WHERE id = $1";
 
-async fn user_json(st: &AppState, user_id: &str, active_only: bool) -> ApiResult<Option<Value>> {
+pub(crate) async fn user_json(st: &AppState, user_id: &str, active_only: bool) -> ApiResult<Option<Value>> {
     let sql = if active_only { format!("{USER_JSON_SQL} AND is_active = TRUE") } else { USER_JSON_SQL.to_string() };
     Ok(sqlx::query_scalar(&sql).bind(user_id).fetch_optional(&st.db).await?)
 }
@@ -103,7 +103,7 @@ async fn log(st: &AppState, cat: &str, ev: &str, user: Option<&str>, level: &str
 }
 
 /// New session row + signed token.
-async fn new_session(st: &AppState, user_id: &str, device: &str) -> ApiResult<String> {
+pub(crate) async fn new_session(st: &AppState, user_id: &str, device: &str) -> ApiResult<String> {
     let token_id = uuid::Uuid::new_v4().to_string();
     let expires = Utc::now().naive_utc() + CDuration::days(30);
     sqlx::query("INSERT INTO ios_user_sessions (token_id, user_id, expires_at, device_name) VALUES ($1, $2, $3, $4)")
@@ -235,7 +235,7 @@ async fn record_login_failure(st: &AppState, user_id: &str) -> ApiResult<()> {
 
 /// `_note_device_and_alert_if_new`: security notification for a device name
 /// this account has never signed in from (not on the very first sign-in).
-async fn note_device(st: &AppState, user_id: &str, device: &str) -> ApiResult<()> {
+pub(crate) async fn note_device(st: &AppState, user_id: &str, device: &str) -> ApiResult<()> {
     use sha2::{Digest, Sha256};
     let hash = hex::encode(Sha256::digest(format!("{user_id}|{}", device.trim().to_lowercase()).as_bytes()));
     let known: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ios_known_devices WHERE user_id = $1").bind(user_id).fetch_one(&st.db).await?;

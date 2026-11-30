@@ -1,6 +1,10 @@
 # ios — to do
 
 
+## Done (2026-11-30) — passkeys, Discord desktop tab fix
+- `AccountService+PasskeyLogin.swift` (sign-in sheet to the bridge's /app-auth, core does PKCE), Login "Sign in with a passkey", Account > Security "Set Up a Passkey".
+- Settings > Discord on your computer: build fix (the `page(.discord)` call clashed in the switch; now `discordPage`).
+
 ## Done (2026-11-30) — pitch/speed jumps, Auto EQ, Discord on your computer
 - [x] Pitch/speed "randomly" changing between songs (tempo_changed source=track_switch, 2.0.0.66-70): a
       playlist's audio override leaked into the global default on any edit, and overrides froze the tempo of

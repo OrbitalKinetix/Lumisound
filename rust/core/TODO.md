@@ -2,6 +2,9 @@
 
 Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 
+## Done (2026-11-30) — passkey sign-in
+- `src/signin.rs`: `app_signin_start(base_url, create_passkey)` / `app_signin_finish(base_url, callback_url, device_name)`; state + PKCE verifier kept in core.
+
 ## Done (2026-11-23) — upgrade pass
 - `streamcache.rs`: played-stream cache by source id (`stream_source_key` drops the ticket), shared
   downloads, Content-Type naming, `.lms` kept for locked bytes, LRU cap; `stream_cache_prefetch`.

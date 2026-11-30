@@ -400,7 +400,7 @@ extension SettingsView {
         case .notifications: NotificationsSettingsView()
         case .sleep: sleepPage
         case .devices: devicesPage
-        case .discord: page(.discord) { DiscordDesktopView().environmentObject(account) }
+        case .discord: discordPage
         case .privacy: privacyPage
         case .about: aboutPage
         }
@@ -411,6 +411,14 @@ extension SettingsView {
             content()
         }
         .safeAreaInset(edge: .bottom) { Color.clear.frame(height: CustomTabBar.totalHeight) }
+    }
+
+    // MARK: Discord on your computer
+
+    private var discordPage: some View {
+        page(.discord) {
+            DiscordDesktopView().environmentObject(account)
+        }
     }
 
     // MARK: Sound

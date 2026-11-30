@@ -34,6 +34,8 @@ urlencoding = "2"
 async-stream = "0.3"
 regex = "1"
 url = "2"
+# Passkeys (src/routes/passkeys.rs).
+webauthn-rs = { version = "0.5", features = ["conditional-ui"] }
 flate2 = "1"
 hickory-resolver = "0.24"
 idna = "1"

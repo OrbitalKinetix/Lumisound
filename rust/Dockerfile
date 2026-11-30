@@ -13,6 +13,7 @@ COPY bridge bridge
 COPY core core
 COPY media media
 COPY rpc rpc
+COPY authweb authweb
 COPY tools tools
 COPY vendor vendor
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \

@@ -29,6 +29,7 @@ struct AccountView: View {
     private let discordPresentationContext = DiscordAuthPresentationContext()
 
     @State private var showLogoutConfirm = false
+    private let passkeyPresentationContext = DiscordAuthPresentationContext()
     @State private var showDiscordUnlinkConfirm = false
     @State private var isEditingDisplayName = false
     @State private var draftDisplayName = ""
@@ -771,8 +772,18 @@ struct AccountView: View {
                         Label("Change Password", systemImage: "key")
                             .foregroundStyle(AppTheme.textPrimary)
                     }
+                    // A passkey (iCloud Keychain) signs you in without the password,
+                    // also after forgetting it.
+                    Button {
+                        Task { await account.loginWithPasskey(createPasskey: true, presentationContext: passkeyPresentationContext) }
+                    } label: {
+                        Label("Set Up a Passkey", systemImage: "person.badge.key.fill")
+                            .foregroundStyle(AppTheme.textPrimary)
+                    }
                 } header: {
                     sectionHeader("Security")
+                } footer: {
+                    Text("Passkeys use Face ID or Touch ID instead of your password and sync with iCloud Keychain.")
                 }
                 .listRowBackground(tintedRowBackground(.blue))
                 .task { await account.refreshTOTPStatus() }

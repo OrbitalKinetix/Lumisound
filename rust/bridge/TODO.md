@@ -2,6 +2,11 @@
 
 Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 
+## Done (2026-11-30) — passkeys
+- `routes/passkeys.rs` (webauthn-rs 0.5, migration 0009 `ios_passkeys`, RP = BRIDGE_PUBLIC_URL host): `/auth/passkeys*` (list/add/remove/sign-in), `/app-auth` page (own CSP: self + wasm-unsafe-eval + init-script hash), `/auth/app-handoff`, `/auth/app-code` (PKCE). Redirect allowlist: `lumisound://auth`.
+- Page behaviour is the `rust/authweb` crate (Rust/WASM, `authweb/build.sh` -> `bridge/static/authweb/`, embedded with include_bytes): passkey sign-in, or password (+2FA) then "Make a passkey".
+- To do: no passkey list in the app yet (add/remove is on the page; deleting needs a bridge call from Settings).
+
 ## Done (2026-11-30) — Aria Lyrics, RPC setup codes
 - [x] Aria Lyrics never got past "Separating the vocals": Demucs ran ~1.2x a song's length on 3 pinned cores
       and anything over ~8 min hit its 10-min timeout. Now (`vocalsep.rs`): with known lyrics, a Rust
