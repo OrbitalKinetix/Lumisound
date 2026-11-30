@@ -14,7 +14,7 @@ use std::sync::{LazyLock, RwLock};
 use std::time::{Duration, Instant};
 
 /// The invite every app opens.
-pub const INVITE_CODE: &str = "X9vEvgcqpF";
+pub const INVITE_CODE: &str = "6Q7K7qSwkp";
 const FRESH: Duration = Duration::from_secs(300);
 
 /// The card's content. `members`/`online` are None until Discord answered.
@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn reads_discords_invite_reply() {
         let v: Value = serde_json::from_str(
-            r#"{"code":"X9vEvgcqpF","guild":{"id":"1574955719332200588","name":"Midnight Gravity Observatory","icon":"f59370f415f7369db2eeb755e2af4485",
+            r#"{"code":"6Q7K7qSwkp","guild":{"id":"1574955719332200588","name":"Midnight Gravity Observatory","icon":"f59370f415f7369db2eeb755e2af4485",
             "description":"Make yourself at home.Chat, chill."},"approximate_member_count":16,"approximate_presence_count":15}"#,
         )
         .unwrap();
@@ -186,7 +186,7 @@ mod tests {
         assert_eq!(c.icon_url.as_deref(), Some("https://cdn.discordapp.com/icons/1574955719332200588/f59370f415f7369db2eeb755e2af4485.png?size=128"));
         assert_eq!((c.online_label.as_str(), c.members_label.as_str()), ("15 online", "16 members"));
         assert_eq!(c.initials, "MG");
-        assert_eq!(c.invite_url, "https://discord.gg/X9vEvgcqpF");
+        assert_eq!(c.invite_url, "https://discord.gg/6Q7K7qSwkp");
     }
 
     #[test]
@@ -195,7 +195,7 @@ mod tests {
         assert_eq!(count_label(12_000), "12k");
         assert_eq!(count_label(2_500_000), "2.5M");
         assert_eq!(fallback().members_label, "");
-        assert_eq!(community_info().invite_url, "https://discord.gg/X9vEvgcqpF");
+        assert_eq!(community_info().invite_url, "https://discord.gg/6Q7K7qSwkp");
         let qr = community_invite_qr().unwrap();
         assert!(qr.size >= 21 && qr.dark.len() == (qr.size * qr.size) as usize && qr.dark[0]);
     }
