@@ -19,7 +19,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// While live pushes flow, a slow poll still refreshes `updated_at` (so a
 /// long track isn't judged stale) and catches anything a push missed.
 const LIVE_POLL_SECS: u64 = 30;
-const RELEASES_API: &str = "https://api.github.com/repos/VoxeliseStudios/Lumisound/releases?per_page=50";
+const RELEASES_API: &str = "https://api.github.com/repos/OrbitalKinetix/Lumisound/releases?per_page=50";
 
 pub fn log(msg: &str) {
     println!("{}  {msg}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
@@ -271,7 +271,7 @@ fn newer_release() -> Option<String> {
 fn spawn_update_check() {
     let _ = std::thread::Builder::new().name("lumisound-update-check".into()).spawn(|| loop {
         if let Some(tag) = newer_release() {
-            log(&format!("Update available: {} (you have v{VERSION}) — https://github.com/VoxeliseStudios/Lumisound/releases/tag/{tag}", tag.trim_start_matches("rpc/")));
+            log(&format!("Update available: {} (you have v{VERSION}) — https://github.com/OrbitalKinetix/Lumisound/releases/tag/{tag}", tag.trim_start_matches("rpc/")));
         }
         std::thread::sleep(Duration::from_secs(24 * 3600));
     });

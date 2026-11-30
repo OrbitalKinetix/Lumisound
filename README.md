@@ -18,11 +18,11 @@ Lumisound is installed with **AltStore** or **SideStore** (or any tool that read
 1. In AltStore / SideStore, open **Sources** → **Add Source**.
 2. Paste:
    ```
-   https://raw.githubusercontent.com/VoxeliseStudios/Lumisound/main/ios/altstore-source.json
+   https://raw.githubusercontent.com/OrbitalKinetix/Lumisound/main/ios/altstore-source.json
    ```
 3. Install **Lumisound**. Updates appear in the same place.
 
-You can also download the latest `.ipa` from [Releases](https://github.com/VoxeliseStudios/Lumisound/releases/latest)
+You can also download the latest `.ipa` from [Releases](https://github.com/OrbitalKinetix/Lumisound/releases/latest)
 and install it with Sideloadly or a similar tool.
 
 A free account (made in the app) syncs your favorites, playlists, settings and listening history and
