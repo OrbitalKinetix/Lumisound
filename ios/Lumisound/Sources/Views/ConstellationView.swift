@@ -107,10 +107,12 @@ struct ConstellationView: View {
     private func spiralPosition(index: Int, total: Int, in size: CGSize) -> CGPoint {
         let goldenAngle = 137.5077640500378 * .pi / 180
         let angle = Double(index) * goldenAngle
-        let maxRadius = min(size.width, size.height) / 2 - 40
-        let radius = maxRadius * sqrt(Double(index) / Double(max(1, total)))
-        let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        return CGPoint(x: center.x + radius * cos(angle), y: center.y + radius * sin(angle))
+        // Plain Double math, one conversion: older Swift (Xcode 26.3) finds the
+        // CGFloat/Double mix ambiguous.
+        let maxRadius: Double = Double(min(size.width, size.height)) / 2 - 40
+        let radius: Double = maxRadius * sqrt(Double(index) / Double(max(1, total)))
+        let cx = Double(size.width) / 2, cy = Double(size.height) / 2
+        return CGPoint(x: cx + radius * cos(angle), y: cy + radius * sin(angle))
     }
 
     private func sizeFraction(_ songCount: Int) -> Double {

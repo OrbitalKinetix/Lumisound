@@ -272,23 +272,27 @@ struct CircuitPulseArtworkView: View {
         StyleStage(song: song, isPlaying: isPlaying) { t, c1, c2 in
             ZStack {
                 Canvas { ctx, size in
-                    let c = CGPoint(x: size.width / 2, y: size.height / 2)
+                    // Double math, explicit conversions: older Swift (Xcode 26.3)
+                    // can't resolve the implicit CGFloat/Double mix here.
+                    let cx = Double(size.width) / 2, cy = Double(size.height) / 2
                     for i in 0..<16 {
-                        let a = Double(i) / 16 * 2 * .pi
-                        let bend = CGFloat(30 + (i * 13 % 25))
-                        let start = CGPoint(x: c.x + cos(a) * 150, y: c.y + sin(a) * 150)
-                        let elbow = CGPoint(x: c.x + cos(a) * (95 + bend * 0.3), y: start.y)
-                        let end = CGPoint(x: c.x + cos(a) * 90, y: c.y + sin(a) * 90)
+                        let a: Double = Double(i) / 16 * 2 * .pi
+                        let bend = Double(30 + (i * 13 % 25))
+                        let ca = cos(a), sa = sin(a)
+                        let start = CGPoint(x: cx + ca * 150, y: cy + sa * 150)
+                        let elbow = CGPoint(x: cx + ca * (95 + bend * 0.3), y: cy + sa * 150)
+                        let end = CGPoint(x: cx + ca * 90, y: cy + sa * 90)
                         var p = Path()
                         p.move(to: start)
                         p.addLine(to: elbow)
                         p.addLine(to: end)
                         ctx.stroke(p, with: .color(c2.opacity(0.25)), lineWidth: 1.5)
                         // Pulse
-                        let f = (t * 0.6 + Double(i) * 0.37).truncatingRemainder(dividingBy: 1)
-                        let pt = f < 0.5
-                            ? CGPoint(x: start.x + (elbow.x - start.x) * f * 2, y: start.y)
-                            : CGPoint(x: elbow.x + (end.x - elbow.x) * (f - 0.5) * 2, y: elbow.y + (end.y - elbow.y) * (f - 0.5) * 2)
+                        let f: Double = (t * 0.6 + Double(i) * 0.37).truncatingRemainder(dividingBy: 1)
+                        let g = CGFloat(f)
+                        let pt: CGPoint = f < 0.5
+                            ? CGPoint(x: start.x + (elbow.x - start.x) * g * 2, y: start.y)
+                            : CGPoint(x: elbow.x + (end.x - elbow.x) * (g - 0.5) * 2, y: elbow.y + (end.y - elbow.y) * (g - 0.5) * 2)
                         ctx.fill(Path(ellipseIn: CGRect(x: pt.x - 2.5, y: pt.y - 2.5, width: 5, height: 5)), with: .color(c1))
                         ctx.fill(Path(ellipseIn: CGRect(x: start.x - 3, y: start.y - 3, width: 6, height: 6)), with: .color(c2.opacity(0.5)))
                     }
@@ -460,15 +464,17 @@ struct CometOrbitArtworkView: View {
             ZStack {
                 Cover(song: song, size: 150, radius: 75, glow: c1)
                 ForEach(0..<3, id: \.self) { i in
-                    let tilt = Double(i) * 55 - 20
-                    let a = t * (0.6 + Double(i) * 0.35) + Double(i)
+                    let tilt: Double = Double(i) * 55 - 20
+                    let a: Double = t * (0.6 + Double(i) * 0.35) + Double(i)
+                    let ox: CGFloat = CGFloat(cos(a)) * (135 - CGFloat(i) * 15)
+                    let oy: CGFloat = CGFloat(sin(a)) * (45 - CGFloat(i) * 5)
                     ZStack {
                         Ellipse().stroke(c2.opacity(0.35), lineWidth: 1).frame(width: 270 - CGFloat(i) * 30, height: 90 - CGFloat(i) * 10)
                         Circle()
                             .fill(i == 0 ? c1 : (i == 1 ? c2 : .white))
                             .frame(width: 10, height: 10)
                             .shadow(color: .white, radius: 4)
-                            .offset(x: cos(a) * (135 - CGFloat(i) * 15), y: sin(a) * (45 - CGFloat(i) * 5))
+                            .offset(x: ox, y: oy)
                             .zIndex(sin(a) > 0 ? 1 : -1)
                     }
                     .rotationEffect(.degrees(tilt))
@@ -698,13 +704,15 @@ struct LiveSpectrumArtworkView: View {
                 let bars = n * 2
                 for i in 0..<bars {
                     let m = CGFloat(mags[i < n ? i : bars - 1 - i])
-                    let a = Double(i) / Double(bars) * 2 * .pi - .pi / 2
+                    let a: Double = Double(i) / Double(bars) * 2 * .pi - .pi / 2
+                    let ca = CGFloat(cos(a)), sa = CGFloat(sin(a))
                     let inner: CGFloat = 104
-                    let outer = inner + 6 + m * 42
+                    let outer: CGFloat = inner + 6 + m * 42
+                    let tip = CGPoint(x: c.x + ca * outer, y: c.y + sa * outer)
                     var p = Path()
-                    p.move(to: CGPoint(x: c.x + cos(a) * inner, y: c.y + sin(a) * inner))
-                    p.addLine(to: CGPoint(x: c.x + cos(a) * outer, y: c.y + sin(a) * outer))
-                    ctx.stroke(p, with: .linearGradient(Gradient(colors: colors), startPoint: c, endPoint: CGPoint(x: c.x + cos(a) * outer, y: c.y + sin(a) * outer)),
+                    p.move(to: CGPoint(x: c.x + ca * inner, y: c.y + sa * inner))
+                    p.addLine(to: tip)
+                    ctx.stroke(p, with: .linearGradient(Gradient(colors: colors), startPoint: c, endPoint: tip),
                                style: StrokeStyle(lineWidth: 4, lineCap: .round))
                 }
             }
@@ -804,15 +812,19 @@ struct AuroraVeilArtworkView: View {
                 Canvas { ctx, size in
                     for i in 0..<40 {
                         let x = CGFloat((i * 71) % 300), y = CGFloat((i * 43) % 300)
-                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.5, height: 1.5)), with: .color(.white.opacity(0.3 + 0.5 * osc(t, 3, Double(i)))))
+                        let alpha: Double = 0.3 + 0.5 * osc(t, 3, Double(i))
+                        ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.5, height: 1.5)), with: .color(.white.opacity(alpha)))
                     }
                     for k in 0..<3 {
                         var x: CGFloat = 0
                         while x < size.width {
-                            let top = CGFloat(40 + 30 * sin(Double(x) / 40 + t * 0.7 + Double(k)))
-                            let h = CGFloat(90 + 40 * sin(Double(x) / 23 - t * 1.1 + Double(k) * 2))
+                            let xd = Double(x), kd = Double(k)
+                            let topD: Double = 40 + 30 * sin(xd / 40 + t * 0.7 + kd)
+                            let hD: Double = 90 + 40 * sin(xd / 23 - t * 1.1 + kd * 2)
+                            let top = CGFloat(topD), h = CGFloat(hD)
+                            let tone: Color = k == 1 ? c2 : c1
                             ctx.fill(Path(CGRect(x: x, y: top, width: 5, height: h)),
-                                     with: .linearGradient(Gradient(colors: [(k == 1 ? c2 : c1).opacity(0.0), (k == 1 ? c2 : c1).opacity(0.45), .clear]),
+                                     with: .linearGradient(Gradient(colors: [tone.opacity(0.0), tone.opacity(0.45), .clear]),
                                                            startPoint: CGPoint(x: x, y: top), endPoint: CGPoint(x: x, y: top + h)))
                             x += 5
                         }

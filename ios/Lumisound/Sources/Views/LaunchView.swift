@@ -417,24 +417,29 @@ private struct LaunchDial: View {
             TimelineView(.animation(minimumInterval: LumiMotion.frame, paused: !animate)) { tl in
                 let t = tl.date.timeIntervalSinceReferenceDate
                 Canvas { ctx, size in
-                    let c = CGPoint(x: size.width / 2, y: size.height / 2)
-                    let r = min(size.width, size.height) / 2
+                    // All Double math (one conversion each way) so older Swift
+                    // type-checks this quickly.
+                    let cx = Double(size.width) / 2, cy = Double(size.height) / 2
+                    let r: Double = Double(min(size.width, size.height)) / 2
                     // Spectrum: 72 bars between the inner ring and the mark, a
                     // travelling wave so it reads as "listening".
                     let bars = 72
                     for i in 0..<bars {
-                        let a = Double(i) / Double(bars) * .pi * 2 + t * 0.35
-                        let wave = 0.5 + 0.5 * sin(Double(i) * 0.55 + t * 3.1) * cos(Double(i) * 0.21 - t * 1.7)
-                        let inner = r * 0.47
-                        let outer = inner + r * (0.04 + 0.13 * wave)
+                        let a: Double = Double(i) / Double(bars) * .pi * 2 + t * 0.35
+                        let s1: Double = sin(Double(i) * 0.55 + t * 3.1)
+                        let s2: Double = cos(Double(i) * 0.21 - t * 1.7)
+                        let wave: Double = 0.5 + 0.5 * s1 * s2
+                        let inner: Double = r * 0.47
+                        let outer: Double = inner + r * (0.04 + 0.13 * wave)
+                        let ca = cos(a), sa = sin(a)
                         var p = Path()
-                        p.move(to: CGPoint(x: c.x + cos(a) * inner, y: c.y + sin(a) * inner))
-                        p.addLine(to: CGPoint(x: c.x + cos(a) * outer, y: c.y + sin(a) * outer))
+                        p.move(to: CGPoint(x: cx + ca * inner, y: cy + sa * inner))
+                        p.addLine(to: CGPoint(x: cx + ca * outer, y: cy + sa * outer))
                         ctx.stroke(p, with: .color(AppTheme.dynamicAccent.opacity(0.25 + 0.55 * wave)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
                     }
                     // A glint orbiting the outer ring.
-                    let ga = t * 0.9
-                    let gp = CGPoint(x: c.x + cos(ga) * (r - 4), y: c.y + sin(ga) * (r - 4))
+                    let ga: Double = t * 0.9
+                    let gp = CGPoint(x: cx + cos(ga) * (r - 4), y: cy + sin(ga) * (r - 4))
                     ctx.fill(Path(ellipseIn: CGRect(x: gp.x - 3, y: gp.y - 3, width: 6, height: 6)), with: .color(.white.opacity(0.8)))
                 }
             }
