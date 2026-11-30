@@ -30,7 +30,7 @@ env:
 jobs:
   build:
     name: Build & export IPA
-    runs-on: macos-latest
+    runs-on: ${{ fromJSON(github.run_attempt) > 2 && 'macos-15-intel' || 'macos-latest' }}
 
     steps:
       - name: Checkout
