@@ -1,0 +1,88 @@
+name: Auto release
+
+# Releases the Apple TV and Apple Watch apps after a green "Build Platform
+# Ports" run on main, and the desktop Discord companion when its version in
+# rust/rpc/Cargo.toml changes. (The iPhone app tags itself in build-ios.yml.)
+on:
+  workflow_run:
+    workflows: [ "Build Platform Ports" ]
+    types: [ completed ]
+    branches: [ main ]
+  push:
+    branches: [ main ]
+    paths: [ 'rust/rpc/Cargo.toml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  ports:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - prefix: tvos/v
+            release: Release tvOS IPA
+            label: Lumisound tvOS
+          - prefix: watch/v
+            release: Release watchOS IPA
+            label: Lumisound watchOS
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+      - name: Tag the next ${{ matrix.label }} release
+        id: tag
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          V=$(bash .github/scripts/next-version.sh "${{ matrix.prefix }}" "$SHA" "")
+          if [ -z "$V" ]; then echo "created=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          TAG="${{ matrix.prefix }}$V"
+          git config user.name "GitHub Actions"; git config user.email "actions@github.com"
+          git tag -a "$TAG" -m "Release ${{ matrix.label }} v$V" "$SHA"
+          git push origin "$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"; echo "created=true" >> "$GITHUB_OUTPUT"
+      # Tags pushed with GITHUB_TOKEN start no workflows (GitHub's loop guard), so
+      # the release is dispatched explicitly. RELEASE_TOKEN (optional secret, a
+      # token with the workflow scope) is used for the push when set: GITHUB_TOKEN
+      # can't push a tag whose commit changed .github/workflows since the last one.
+      - name: Start the release
+        if: steps.tag.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run "${{ matrix.release }}" --repo "$GITHUB_REPOSITORY" --ref "${{ steps.tag.outputs.tag }}"
+
+  rpc:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+      - name: Tag the desktop companion's new version
+        id: tag
+        run: |
+          set -euo pipefail
+          SRC=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/rpc/Cargo.toml | head -1)
+          V=$(bash .github/scripts/next-version.sh rpc/v "$GITHUB_SHA" "$SRC" source)
+          if [ -z "$V" ]; then echo "created=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git config user.name "GitHub Actions"; git config user.email "actions@github.com"
+          git tag -a "rpc/v$V" -m "Lumisound Discord RPC v$V" "$GITHUB_SHA"
+          git push origin "rpc/v$V"
+          echo "tag=rpc/v$V" >> "$GITHUB_OUTPUT"; echo "created=true" >> "$GITHUB_OUTPUT"
+      - name: Start the release
+        if: steps.tag.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run "Discord RPC daemon" --repo "$GITHUB_REPOSITORY" --ref "${{ steps.tag.outputs.tag }}"
