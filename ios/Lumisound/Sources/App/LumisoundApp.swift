@@ -152,12 +152,16 @@ struct LumisoundApp: App {
                 } else if phase == .active {
                     isSnapshotBlurred = false
                     Task { await account.refreshMeIfStale() }
+                    // Friends Listening widget data (at most every 5 min).
+                    FriendsWidgetService.shared.refreshIfNeeded()
                 }
                 if phase == .background {
                     appLock.lock()
                     // Core stores write to disk on a background thread; make
                     // sure nothing is pending if iOS suspends or ends us now.
                     coreFlush()
+                    // Smart offline: warm likely-next songs while on Wi-Fi.
+                    SoundLabService.shared.runSmartOffline(onWiFi: !NetworkPathMonitor.shared.isCellularOnly)
                     // Skips from this session reach the account's other devices.
                     Task { await account.syncSkipHistory() }
                     // Do not start full-library tagging or audio conversion

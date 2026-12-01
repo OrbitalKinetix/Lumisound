@@ -280,6 +280,7 @@ struct LumisoundWidgetBundle: WidgetBundle {
     var body: some Widget {
         LumisoundWidget()
         UpNextWidget()
+        FriendsListeningWidget()
         LumisoundLiveActivity()
         LumisoundPlayPauseControl()
         LumisoundNextControl()

@@ -167,7 +167,7 @@
     <!-- Required by AVAudioRecorder (Hum to Search) — omitting this crashes
          the app the first time recording is attempted. -->
     <key>NSMicrophoneUsageDescription</key>
-    <string>Lumisound records a short hum to find a matching song already in your library.</string>
+    <string>Lumisound listens to a short hum to find a matching song, and to your singing in Sing mode to show how close you are to the melody. Nothing is recorded or sent anywhere.</string>
     <!-- Required by HKHealthStore.requestAuthorization — read-only, never
          written. Headphone audio exposure powers Hearing Health (Settings →
          Account → Hearing Health); sleep analysis powers the Adaptive Sleep

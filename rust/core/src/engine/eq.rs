@@ -129,10 +129,24 @@ impl LumiEq {
     }
 
     pub fn set_gains(&mut self, gains: &[f32]) {
+        self.set_gains_over(gains, GLIDE_SECS);
+    }
+
+    /// Glide to `gains` over `secs` (60 ms for a slider; ~1.5 s when the
+    /// next track's automatic EQ differs, so the change is never heard as a
+    /// jump at the track boundary).
+    pub fn set_gains_over(&mut self, gains: &[f32], secs: f32) {
+        // Same curve again (the app re-sends settings often): keep any glide
+        // in progress instead of restarting it at slider speed.
+        if (0..10).all(|i| (gains.get(i).copied().unwrap_or(0.0).clamp(-EQ_MAX_DB, EQ_MAX_DB) - self.target[i]).abs() < 1e-4) {
+            let (head, loud) = level_plan(&self.target, self.rate);
+            self.pre_target = if self.loudness_match { head.min(loud) } else { head };
+            return;
+        }
         for i in 0..10 {
             self.target[i] = gains.get(i).copied().unwrap_or(0.0).clamp(-EQ_MAX_DB, EQ_MAX_DB);
         }
-        let blocks = ((GLIDE_SECS * self.rate) as u32 / GLIDE_BLOCK).max(1);
+        let blocks = ((secs.clamp(0.01, 5.0) * self.rate) as u32 / GLIDE_BLOCK).max(1);
         for i in 0..10 {
             self.step[i] = (self.target[i] - self.now[i]) / blocks as f32;
         }

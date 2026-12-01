@@ -419,8 +419,24 @@ extension AudioPlayerManager {
             return
         }
         autoEQReason = pick.reason
-        if audioSettings.eqPreset != preset {
-            applyEQPreset(preset)
+        // Auto EQ that learns: the previous song's final EQ teaches the taste
+        // offset, which rides on this pick; the change glides in (~1.5 s).
+        let previousFinal = audioSettings.eqBands
+        let learned = SoundLabService.shared.autoEQPicked(songID: song?.id ?? "", gains: preset.bands, previousFinal: previousFinal)
+        if audioSettings.eqPreset != preset || audioSettings.eqBands != learned {
+            var s = audioSettings
+            s.eqPreset = preset
+            s.eqBands = learned
+            s.equalizerEnabled = preset != .flat || s.autoEQEnabled
+            // Glide first; the settings apply that follows sends the same
+            // curve, which keeps the glide going.
+            if isUsingRustEngine {
+                Self.rust.setTrackEq(gainsDb: effectiveEqGains(bands: learned, eqEnabled: s.equalizerEnabled,
+                                                               bassBoostEnabled: s.bassBoostEnabled, bassBoostGain: s.bassBoostGain),
+                                     enabled: s.equalizerEnabled || s.bassBoostEnabled,
+                                     loudnessMatch: s.eqLoudnessMatch ?? true)
+            }
+            audioSettings = s
         }
         // A measured pick already accounts for this mix's balance.
         if pick.method != "measured" {

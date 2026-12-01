@@ -1,5 +1,6 @@
 import Foundation
 import WatchConnectivity
+import WatchKit
 import SwiftUI
 
 // MARK: - WatchConnectivityManager (watch side)
@@ -10,6 +11,8 @@ import SwiftUI
 
 @MainActor
 final class WatchConnectivityManager: NSObject, ObservableObject {
+    /// Batches of beat taps; a new batch cancels the old one's remainder.
+    private var tapGeneration: UInt = 0
     static let shared = WatchConnectivityManager()
 
     @Published var title: String = ""
@@ -47,6 +50,20 @@ final class WatchConnectivityManager: NSObject, ObservableObject {
     }
 
     fileprivate func apply(_ context: [String: Any]) {
+        // Beat taps from the phone (Sound Lab "Tap the beat on Apple Watch"):
+        // seconds from now, strong or light. Scheduled locally; a newer batch
+        // replaces the rest of the old one.
+        if let at = context["tapAt"] as? [Double], let strong = context["tapStrong"] as? [Bool] {
+            tapGeneration &+= 1
+            let gen = tapGeneration
+            for (t, s) in zip(at, strong) where t >= 0 && t < 10 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
+                    guard let self, self.tapGeneration == gen else { return }
+                    WKInterfaceDevice.current().play(s ? .directionUp : .click)
+                }
+            }
+            return
+        }
         if let t = context["title"] as? String { title = t }
         if let a = context["artist"] as? String { artist = a }
         if let p = context["isPlaying"] as? Bool { isPlaying = p }

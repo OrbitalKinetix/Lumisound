@@ -262,6 +262,7 @@ struct NowPlayingView: View {
 
     // Stem separation sheet (Separate Vocals/Instrumental)
     @State var showStemSeparationSheet = false
+    @State var showSingModeSheet = false
 
     // Lyric video export sheet (Share as Video)
     @State var showLyricVideoSheet = false
@@ -325,6 +326,11 @@ struct NowPlayingView: View {
         .lumiSheet(isPresented: $showStemSeparationSheet) {
             if let song = player.currentSong {
                 StemSeparationView(song: song)
+            }
+        }
+        .lumiSheet(isPresented: $showSingModeSheet) {
+            if let song = player.currentSong {
+                SingModeView(song: song)
             }
         }
         .lumiSheet(isPresented: $showLyricVideoSheet) {

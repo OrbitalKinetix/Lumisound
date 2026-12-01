@@ -25,6 +25,15 @@ final class PhoneWatchSync: NSObject, ObservableObject {
         startAccountHandoffPolling()
     }
 
+    /// Beat taps for the wrist: offsets in seconds from now. Only while the
+    /// watch app is reachable (it's a live, best-effort message).
+    func sendTaps(at offsets: [Double], strong: [Bool]) {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable, !offsets.isEmpty else { return }
+        session.sendMessage(["tapAt": offsets, "tapStrong": strong], replyHandler: nil, errorHandler: nil)
+    }
+
     func update(song: Song?, isPlaying: Bool, artwork: UIImage?) {
         guard WCSession.isSupported() else { return }
         let session = WCSession.default

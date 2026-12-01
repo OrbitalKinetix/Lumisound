@@ -1169,6 +1169,10 @@ struct PresenceBody {
 }
 
 async fn update_presence(State(st): State<AppState>, u: User, J(b): J<PresenceBody>) -> ApiResult<Json<Value>> {
+    // Ghost session: friends keep seeing you offline.
+    if crate::routes::social_plus::is_ghost(&st, &u.id).await {
+        return Ok(ok());
+    }
     let online = !b.going_offline;
     let playing = b.is_playing && online;
     sqlx::query(

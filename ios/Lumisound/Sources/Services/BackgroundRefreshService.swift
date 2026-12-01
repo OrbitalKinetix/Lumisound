@@ -168,6 +168,8 @@ enum BackgroundRefreshService {
             if store.hasInterruptedPass || Date() >= store.nextScheduledRun {
                 await store.runPass(streaming: streaming, library: library, reason: "iOS background task")
             }
+            // Smart offline: songs likely to play in the next hours, on Wi-Fi.
+            SoundLabService.shared.runSmartOffline(onWiFi: !NetworkPathMonitor.shared.isCellularOnly)
         }
     }
 

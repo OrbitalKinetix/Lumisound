@@ -1,24 +1,28 @@
-//! LumiBoost — the Lumisound engine's volume booster.
+//! LumiBoost — the Lumisound engine's volume booster (2.0).
 //!
 //! Boosting by turning up one gain stage just drives the limiter: the
 //! loudest band (usually the bass) hits the ceiling first and the whole mix
 //! pumps and flattens. LumiBoost raises *loudness* instead:
-//! 1. **Three bands** (Linkwitz–Riley 4th order at 160 Hz and 3.2 kHz; the
-//!    low band gets an all-pass match so the bands sum back flat).
+//! 1. **Five bands** (sub < 120 Hz, low-mid, mid, presence, air > 6 kHz):
+//!    a Linkwitz–Riley crossover tree (split at 2 kHz, then 500/120 Hz below
+//!    and 6 kHz above), each branch given the all-pass of the splits it
+//!    didn't go through, so the bands sum back flat and in phase.
 //! 2. **Per-band gain against a loudness ceiling**: each band is boosted by
 //!    its share of the amount. A slow RMS follower (not a peak follower)
 //!    holds the band's *loudness* under a ceiling, and the band's own soft
 //!    clipper rounds off the peaks that the gain pushes past full scale.
 //!    Mastered music already peaks at 0 dBFS, so a peak ceiling left nothing
-//!    to add (the old design gave a loud master ~1 dB whatever the slider
-//!    said); loudness comes from giving up crest factor, band by band, so
+//!    to add; loudness comes from giving up crest factor, band by band, so
 //!    one band saturating never ducks or distorts the others.
 //! 3. **Route profile**: on headphones the bass shares the boost; on the
-//!    phone's speaker the bass barely moves (the speaker can't move air
-//!    below ~200 Hz and only distorts) and a harmonic bass enhancer adds the
-//!    2nd/3rd harmonics of the bass instead, which the ear hears as the
+//!    phone's speaker the sub and low-mid barely move (the speaker can't move
+//!    air below ~200 Hz and only distorts) and a harmonic bass enhancer adds
+//!    the 2nd/3rd harmonics of the bass instead, which the ear hears as the
 //!    fundamental. Bluetooth/AirPlay sits in between.
-//! 4. **Soft saturation** of the sum above −2.5 dBFS before the master
+//! 4. **Per track** (`boost_track_amount`): a track's measured loudness
+//!    scales the amount — a quiet master gets a little more, an already
+//!    loud one less, so the boosted level stays even across a playlist.
+//! 5. **Soft saturation** of the sum above −2.5 dBFS before the master
 //!    look-ahead limiter, so the limiter only catches the rare true peak.
 //!
 //! Zero boost is a bit-exact bypass. Amount changes glide over ~80 ms.
@@ -26,6 +30,10 @@
 use super::dsp::{Biquad, Shape};
 
 pub const MAX_BOOST_DB: f32 = 12.0;
+
+/// Band edges (Hz) of the five-band split.
+pub const BOOST_SPLITS: [f32; 4] = [120.0, 500.0, 2000.0, 6000.0];
+const BANDS: usize = 5;
 
 #[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoostRoute {
@@ -51,6 +59,7 @@ impl Lr4 {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Band {
     /// Gain share of the boost amount (0…1).
     share: f32,
@@ -63,19 +72,67 @@ struct Band {
     gain: f32,
 }
 
+/// 2nd-order all-pass with Butterworth poles: what an LR4 low + high pass
+/// at `f` sum to (phase match for branches that skip that split).
+#[derive(Clone, Copy)]
+struct AllPass2 {
+    b0: f32,
+    b1: f32,
+    z1: [f32; 2],
+    z2: [f32; 2],
+}
+
+impl AllPass2 {
+    fn new(f: f32, rate: f32) -> Self {
+        let w0 = 2.0 * std::f32::consts::PI * f.min(rate * 0.45) / rate;
+        let alpha = w0.sin() / (2.0 * std::f32::consts::FRAC_1_SQRT_2);
+        let a0 = 1.0 + alpha;
+        // b = [1-α, -2cos, 1+α]/a0, a = [1, -2cos/a0, (1-α)/a0]: b2 = 1, b1 = a1, b0 = a2.
+        Self { b0: (1.0 - alpha) / a0, b1: -2.0 * w0.cos() / a0, z1: [0.0; 2], z2: [0.0; 2] }
+    }
+    #[inline]
+    fn process(&mut self, ch: usize, x: f32) -> f32 {
+        let (b0, b1) = (self.b0, self.b1);
+        let y = b0 * x + self.z1[ch];
+        self.z1[ch] = b1 * x - b1 * y + self.z2[ch];
+        self.z2[ch] = x - b0 * y;
+        y
+    }
+}
+
+/// One LR4 split point: low and high outputs.
+struct Split {
+    lp: Lr4,
+    hp: Lr4,
+}
+
+impl Split {
+    fn new(f: f32, rate: f32) -> Self {
+        Self { lp: Lr4::new(Shape::LowPass, f, rate), hp: Lr4::new(Shape::HighPass, f, rate) }
+    }
+    #[inline]
+    fn run(&mut self, ch: usize, x: f32) -> (f32, f32) {
+        (self.lp.process(ch, x), self.hp.process(ch, x))
+    }
+}
+
 pub struct LumiBoost {
     rate: f32,
-    lo_lp: Lr4,
-    lo_hp: Lr4,
-    hi_lp: Lr4,
-    hi_hp: Lr4,
-    /// All-pass match for the low band (LP + HP at 3.2 kHz).
-    ap_lp: Lr4,
-    ap_hp: Lr4,
-    /// Harmonic bass: shaped low band, band-passed to 180–700 Hz.
+    /// Crossover tree: s2k first, then s500 and s120 below, s6k above.
+    s2k: Split,
+    s500: Split,
+    s120: Split,
+    s6k: Split,
+    /// Phase matches: the low side gets 6 kHz's all-pass, b2 gets 120 Hz's,
+    /// the high side 500 Hz's and 120 Hz's.
+    ap6k_low: AllPass2,
+    ap120_mid: AllPass2,
+    ap500_high: AllPass2,
+    ap120_high: AllPass2,
+    /// Harmonic bass: shaped low bands, band-passed to 180–700 Hz.
     harm_hp: Biquad,
     harm_lp: Biquad,
-    bands: [Band; 3],
+    bands: [Band; BANDS],
     amount: f32,
     target: f32,
     step: f32,
@@ -91,23 +148,32 @@ fn db(x: f32) -> f32 {
     10f32.powf(x / 20.0)
 }
 
+/// Per route: (share, loudness ceiling dB, peak ceiling dB) for each band,
+/// and the harmonic-bass amount.
+fn route_profile(route: BoostRoute) -> ([(f32, f32, f32); BANDS], f32) {
+    match route {
+        BoostRoute::Headphones => ([(0.7, -5.0, -0.5), (0.85, -6.0, -1.0), (1.0, -5.0, -0.5), (1.0, -8.0, -2.0), (0.8, -12.0, -4.0)], 0.0),
+        BoostRoute::External => ([(0.6, -6.0, -1.0), (0.8, -6.0, -1.0), (1.0, -5.0, -0.5), (1.0, -8.0, -2.0), (0.8, -12.0, -4.0)], 0.0),
+        BoostRoute::Wireless => ([(0.6, -6.0, -1.0), (0.8, -6.0, -1.0), (1.0, -5.0, -0.5), (1.0, -8.0, -2.0), (0.75, -12.0, -4.5)], 0.15),
+        BoostRoute::Speaker => ([(0.1, -14.0, -7.0), (0.45, -9.0, -3.0), (1.0, -5.0, -0.5), (1.0, -8.0, -2.0), (0.8, -12.0, -4.0)], 0.45),
+    }
+}
+
 impl LumiBoost {
     pub fn new(rate: f32) -> Self {
         let mut b = Self {
             rate,
-            lo_lp: Lr4::new(Shape::LowPass, 160.0, rate),
-            lo_hp: Lr4::new(Shape::HighPass, 160.0, rate),
-            hi_lp: Lr4::new(Shape::LowPass, 3200.0, rate),
-            hi_hp: Lr4::new(Shape::HighPass, 3200.0, rate),
-            ap_lp: Lr4::new(Shape::LowPass, 3200.0, rate),
-            ap_hp: Lr4::new(Shape::HighPass, 3200.0, rate),
+            s2k: Split::new(BOOST_SPLITS[2], rate),
+            s500: Split::new(BOOST_SPLITS[1], rate),
+            s120: Split::new(BOOST_SPLITS[0], rate),
+            s6k: Split::new(BOOST_SPLITS[3], rate),
+            ap6k_low: AllPass2::new(BOOST_SPLITS[3], rate),
+            ap120_mid: AllPass2::new(BOOST_SPLITS[0], rate),
+            ap500_high: AllPass2::new(BOOST_SPLITS[1], rate),
+            ap120_high: AllPass2::new(BOOST_SPLITS[0], rate),
             harm_hp: Biquad::new(Shape::HighPass, 180.0, 0.0, 0.707, rate),
             harm_lp: Biquad::new(Shape::LowPass, 700.0, 0.0, 0.707, rate),
-            bands: [
-                Band { share: 0.7, ceiling: db(-5.0), peak: db(-0.5), env: 0.0, gain: 1.0 },
-                Band { share: 1.0, ceiling: db(-5.0), peak: db(-0.5), env: 0.0, gain: 1.0 },
-                Band { share: 0.85, ceiling: db(-11.0), peak: db(-4.0), env: 0.0, gain: 1.0 },
-            ],
+            bands: [Band { share: 1.0, ceiling: 1.0, peak: 1.0, env: 0.0, gain: 1.0 }; BANDS],
             amount: 0.0,
             target: 0.0,
             step: 0.0,
@@ -137,16 +203,12 @@ impl LumiBoost {
 
     pub fn set_route(&mut self, route: BoostRoute) {
         self.route = route;
-        // (bass share, bass loudness ceiling, bass peak ceiling, harmonics)
-        let (low_share, low_ceiling, low_peak, harm) = match route {
-            BoostRoute::Headphones => (0.7, -5.0, -0.5, 0.0),
-            BoostRoute::External => (0.6, -6.0, -1.0, 0.0),
-            BoostRoute::Wireless => (0.6, -6.0, -1.0, 0.15),
-            BoostRoute::Speaker => (0.15, -13.0, -6.0, 0.45),
-        };
-        self.bands[0].share = low_share;
-        self.bands[0].ceiling = db(low_ceiling);
-        self.bands[0].peak = db(low_peak);
+        let (bands, harm) = route_profile(route);
+        for (b, (share, ceiling, peak)) in self.bands.iter_mut().zip(bands) {
+            b.share = share;
+            b.ceiling = db(ceiling);
+            b.peak = db(peak);
+        }
         self.harmonics = harm;
     }
 
@@ -192,32 +254,40 @@ impl LumiBoost {
         if self.amount <= 0.0 {
             return (l, r);
         }
-        let mut lows = [0f32; 2];
-        let mut mids = [0f32; 2];
-        let mut highs = [0f32; 2];
+        let mut band = [[0f32; 2]; BANDS];
         for (ch, x) in [l, r].into_iter().enumerate() {
-            let low = self.lo_lp.process(ch, x);
-            let rest = self.lo_hp.process(ch, x);
-            lows[ch] = self.ap_lp.process(ch, low) + self.ap_hp.process(ch, low);
-            mids[ch] = self.hi_lp.process(ch, rest);
-            highs[ch] = self.hi_hp.process(ch, rest);
+            let (low, high) = self.s2k.run(ch, x);
+            let low = self.ap6k_low.process(ch, low);
+            let (lower, mid) = self.s500.run(ch, low);
+            let (sub, lowmid) = self.s120.run(ch, lower);
+            band[0][ch] = sub;
+            band[1][ch] = lowmid;
+            band[2][ch] = self.ap120_mid.process(ch, mid);
+            let high = self.ap120_high.process(ch, self.ap500_high.process(ch, high));
+            let (pres, air) = self.s6k.run(ch, high);
+            band[3][ch] = pres;
+            band[4][ch] = air;
         }
-        let gl = self.band_gain(0, (lows[0] * lows[0] + lows[1] * lows[1]) * 0.5);
-        let gm = self.band_gain(1, (mids[0] * mids[0] + mids[1] * mids[1]) * 0.5);
-        let gh = self.band_gain(2, (highs[0] * highs[0] + highs[1] * highs[1]) * 0.5);
-        let (pl, pm, ph) = (self.bands[0].peak, self.bands[1].peak, self.bands[2].peak);
-        let reduction = [(0, gl), (1, gm), (2, gh)].iter().map(|&(i, g)| 20.0 * (g.max(1e-6)).log10() - self.amount * self.bands[i].share).fold(0f32, f32::min);
+        let mut gains = [1f32; BANDS];
+        for (k, g) in gains.iter_mut().enumerate() {
+            *g = self.band_gain(k, (band[k][0] * band[k][0] + band[k][1] * band[k][1]) * 0.5);
+        }
+        let reduction = (0..BANDS).map(|k| 20.0 * gains[k].max(1e-6).log10() - self.amount * self.bands[k].share).fold(0f32, f32::min);
         self.reduction_db = self.reduction_db.min(reduction);
         // Harmonic bass (speaker / wireless): asymmetric saturation of the
-        // low band makes 2nd and 3rd harmonics, band-passed into the range
+        // sub band makes 2nd and 3rd harmonics, band-passed into the range
         // the speaker can play, scaled with the boost.
         let harm_amt = self.harmonics * (self.amount / MAX_BOOST_DB);
         let mut out = [0f32; 2];
         for ch in 0..2 {
-            let dry = lows[ch] + mids[ch] + highs[ch];
-            let mut y = Self::shoulder(lows[ch] * gl, lows[ch], pl, 0.8) + Self::shoulder(mids[ch] * gm, mids[ch], pm, 0.8) + Self::shoulder(highs[ch] * gh, highs[ch], ph, 0.8);
+            let mut dry = 0f32;
+            let mut y = 0f32;
+            for k in 0..BANDS {
+                dry += band[k][ch];
+                y += Self::shoulder(band[k][ch] * gains[k], band[k][ch], self.bands[k].peak, 0.8);
+            }
             if harm_amt > 0.0 {
-                let d = lows[ch] * 4.0;
+                let d = band[0][ch] * 4.0;
                 let shaped = d.tanh() + 0.3 * d * d.abs().min(1.0);
                 let h = self.harm_lp.process(ch, self.harm_hp.process(ch, shaped));
                 y += h * harm_amt;
@@ -235,9 +305,54 @@ impl LumiBoost {
     }
 }
 
+/// The boost for one track: the listener's setting, nudged by the track's
+/// measured loudness (LUFS) so boosted tracks come out at an even level. A
+/// quiet master (below -16 LUFS) gets up to 3 dB more; one already mastered
+/// loud (above -9) gets up to half less, since it has little crest left to
+/// trade for loudness. No measurement: the setting as is.
+#[uniffi::export]
+pub fn boost_track_amount(setting_db: f32, track_lufs: Option<f32>) -> f32 {
+    if setting_db <= 0.0 {
+        return 0.0;
+    }
+    let Some(lufs) = track_lufs.filter(|l| l.is_finite() && *l < 0.0) else { return setting_db.min(MAX_BOOST_DB) };
+    let extra = ((-16.0 - lufs) * 0.5).clamp(0.0, 3.0) * (setting_db / MAX_BOOST_DB).sqrt();
+    let scale = 1.0 - ((lufs + 9.0) / 6.0).clamp(0.0, 0.5);
+    ((setting_db + extra) * scale).clamp(0.0, MAX_BOOST_DB)
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct RouteMemory {
+    amounts: std::collections::HashMap<String, f32>,
+}
+
+/// The boost the listener last used on this kind of output (headphones,
+/// speaker, Bluetooth/AirPlay, car/USB), so switching outputs brings back
+/// that output's level. None until one was set there.
+#[uniffi::export]
+pub fn boost_route_amount(route: BoostRoute) -> Option<f32> {
+    crate::store::load::<RouteMemory>("boost_routes").amounts.get(&format!("{route:?}")).copied()
+}
+
+#[uniffi::export]
+pub fn boost_remember_route_amount(route: BoostRoute, setting_db: f32) {
+    let mut m = crate::store::load::<RouteMemory>("boost_routes");
+    m.amounts.insert(format!("{route:?}"), setting_db.clamp(0.0, MAX_BOOST_DB));
+    crate::store::save("boost_routes", &m);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn track_amount_evens_out_loudness() {
+        assert_eq!(boost_track_amount(6.0, None), 6.0);
+        assert_eq!(boost_track_amount(0.0, Some(-20.0)), 0.0);
+        assert!(boost_track_amount(6.0, Some(-20.0)) > 6.5);
+        assert!(boost_track_amount(6.0, Some(-6.0)) < 4.5);
+        assert!(boost_track_amount(12.0, Some(-25.0)) <= MAX_BOOST_DB);
+    }
 
     fn run(b: &mut LumiBoost, freq: f32, amp: f32) -> (f32, f32) {
         let (mut acc, mut peak, mut n) = (0f32, 0f32, 0);
@@ -286,10 +401,10 @@ mod tests {
 
     #[test]
     fn bands_sum_flat_at_tiny_boost() {
-        // With a minimal boost, the three-band split must not colour the sound.
+        // With a minimal boost, the five-band split must not colour the sound.
         let mut b = LumiBoost::new(48_000.0);
         b.set_amount(0.01);
-        for f in [50.0, 160.0, 1000.0, 3200.0, 9000.0] {
+        for f in [50.0, 120.0, 300.0, 500.0, 1000.0, 2000.0, 3200.0, 6000.0, 9000.0] {
             let (rms, _) = run(&mut b, f, 0.1);
             let dbv = 20.0 * (rms / (0.1 / 2f32.sqrt())).log10();
             assert!(dbv.abs() < 0.5, "{f} Hz: {dbv} dB");
@@ -369,7 +484,7 @@ mod tests {
         let out: Vec<f32> = src.iter().map(|&x| b.process(x, x).0).collect();
         let half = src.len() / 2;
         let gain = rms_db(&out[half..]) - rms_db(&src[half..]);
-        // Headphone shares: bass 0.7, mids 1.0, highs 0.85 of the 12 dB.
+        // Headphone shares: sub 0.7 … mids 1.0, air 0.8 of the 12 dB.
         assert!(gain > 9.0 && gain < 12.2, "quiet track gain {gain}");
     }
 

@@ -140,6 +140,13 @@ extension NowPlayingView {
             }
             .disabled(player.currentSong == nil)
             Button {
+                player.pause()
+                showSingModeSheet = true
+            } label: {
+                Label("Sing Along", systemImage: "music.mic")
+            }
+            .disabled(player.currentSong == nil)
+            Button {
                 showLyricVideoSheet = true
             } label: {
                 Label("Share as Video", systemImage: "video.badge.waveform")

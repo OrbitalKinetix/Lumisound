@@ -196,7 +196,9 @@ final class MusicHapticsService {
         let latency = session.outputLatency + session.ioBufferDuration
         let batch = scheduler.next(position: player.preciseRenderedPosition(), outputLatency: latency,
                                    speed: Double(player.audioSettings.speed), lookahead: Self.lookahead,
-                                   strength: Self.strength.scale)
+                                   strength: Self.strength.scale * SoundLabService.shared.hapticScale(energy: player.currentSong.flatMap { song in
+                                       (song.bpm ?? player.bpmCache[song.id]).map { Float(min(max(($0 - 70) / 100, 0), 1)) }
+                                   }))
         if batch.reset { stopPlayers() }
         guard !batch.cues.isEmpty else { return }
         var events: [CHHapticEvent] = []

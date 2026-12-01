@@ -17,6 +17,7 @@ pub mod library;
 mod live;
 pub mod music;
 pub mod social;
+pub mod social_plus;
 pub mod media;
 pub mod radio;
 pub mod haptics;
@@ -34,6 +35,7 @@ pub fn router(state: AppState) -> Router {
         .merge(live::routes())
         .merge(music::routes())
         .merge(social::routes())
+        .merge(social_plus::routes())
         .merge(integrations::routes())
         .merge(media::routes())
         .merge(radio::routes())

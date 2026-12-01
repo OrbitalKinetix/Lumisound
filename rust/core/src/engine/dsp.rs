@@ -462,6 +462,8 @@ pub struct Limiter {
     gain: f32,
     attack_step: f32,
     release: f32,
+    /// Inter-sample peak detection (Lumi Pure); None = sample peaks only.
+    true_peak: Option<super::pro::TruePeak>,
 }
 
 pub const LOOKAHEAD_MS: f32 = 1.5;
@@ -478,6 +480,19 @@ impl Limiter {
             gain: 1.0,
             attack_step: 1.0 / la as f32,
             release: 1.0 - (-1.0 / (rate * 0.08)).exp(), // ~80 ms
+            true_peak: None,
+        }
+    }
+
+    /// Output ceiling in dBFS (-0.3 normally; -1.0 on Bluetooth/AirPlay,
+    /// whose lossy re-encode turns overs into distortion).
+    pub fn set_ceiling_db(&mut self, db: f32) {
+        self.threshold = 10f32.powf(db.clamp(-6.0, 0.0) / 20.0);
+    }
+
+    pub fn set_true_peak(&mut self, on: bool) {
+        if on != self.true_peak.is_some() {
+            self.true_peak = on.then(super::pro::TruePeak::new);
         }
     }
 
@@ -488,7 +503,13 @@ impl Limiter {
     #[inline]
     pub fn process(&mut self, l: f32, r: f32) -> (f32, f32) {
         let la = self.delay.len() as u64;
-        let peak = l.abs().max(r.abs());
+        let sample = l.abs().max(r.abs());
+        // Interpolate only within ~4 dB of the ceiling: quiet passages
+        // cost nothing extra.
+        let peak = match self.true_peak.as_mut() {
+            Some(tp) => tp.push(l, r, sample > self.threshold * 0.63),
+            None => sample,
+        };
         let need = if peak > self.threshold { self.threshold / peak } else { 1.0 };
         // Sliding minimum of the required gain over the look-ahead window.
         while self.window.back().is_some_and(|&(_, g)| g >= need) {

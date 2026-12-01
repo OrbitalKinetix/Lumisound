@@ -10,6 +10,8 @@ pub mod eq;
 pub mod fx;
 pub mod space;
 pub mod health;
+pub mod immersive;
+pub mod pro;
 pub mod deck;
 pub mod dsp;
 pub mod mixer;
@@ -83,6 +85,7 @@ impl AudioEngine {
                             Event::Failed { id } => listener.on_track_failed(id),
                             Event::Retire(d) => drop(d),
                             Event::Incident(i) => tele_ev.health.record(i),
+                            Event::Garbage(g) => drop(g),
                         }
                     }
                     std::thread::sleep(Duration::from_millis(15));
@@ -292,7 +295,17 @@ impl AudioEngine {
         for (i, v) in gains_db.iter().take(10).enumerate() {
             g[i] = *v;
         }
-        self.send(Cmd::Eq { gains: g, enabled, loudness_match });
+        self.send(Cmd::Eq { gains: g, enabled, loudness_match, glide_secs: 0.06 });
+    }
+
+    /// The EQ for a new track (automatic pick + learned taste): glides over
+    /// ~1.5 s so a different curve never jumps in at the boundary.
+    pub fn set_track_eq(&self, gains_db: Vec<f32>, enabled: bool, loudness_match: bool) {
+        let mut g = [0f32; 10];
+        for (i, v) in gains_db.iter().take(10).enumerate() {
+            g[i] = *v;
+        }
+        self.send(Cmd::Eq { gains: g, enabled, loudness_match, glide_secs: 1.5 });
     }
 
     /// LumiFX character stage for the active effect (neutral = off).
@@ -332,6 +345,37 @@ impl AudioEngine {
     /// rate/depth in semitones (0 = off).
     pub fn set_modulation(&self, pan_hz: f32, tremolo_hz: f32, tremolo_depth: f32, vibrato_hz: f32, vibrato_semitones: f32) {
         self.send(Cmd::Modulation { pan_hz, tremolo_hz, tremolo_depth, vibrato_hz, vibrato_semitones });
+    }
+
+    /// Lumi Pure (bypass every effect stage), true-peak limiting, and the
+    /// output route: Bluetooth/AirPlay re-encode the signal lossily, so
+    /// they get 1 dB of headroom instead of 0.3 (overs there turn into
+    /// encoder distortion).
+    pub fn set_master(&self, pure: bool, true_peak: bool, route: boost::BoostRoute) {
+        self.send(Cmd::Master { pure, true_peak, ceiling_db: pro::output_ceiling_db(route) });
+    }
+
+    /// Loudness contour: bass/treble give-back at low system volume (0…1).
+    pub fn set_contour(&self, enabled: bool, system_volume: f32) {
+        self.send(Cmd::Contour { enabled, system_volume });
+    }
+
+    /// Headphone correction and Hearing Tune filters for each ear, with a
+    /// preamp (dB ≤ 0). Empty lists turn it off.
+    pub fn set_correction(&self, left: Vec<pro::PeqBand>, right: Vec<pro::PeqBand>, preamp_db: f32) {
+        let set = pro::Correction::prepare(&left, &right, preamp_db, self.output_rate() as f32);
+        self.send(Cmd::Correction(Box::new(mixer::CorrectionCmd { left, right, preamp_db, set })));
+    }
+
+    /// Spatial Surround (5-speaker upmix) and 8D Pro (`lap_secs` 0 = off).
+    pub fn set_immersive(&self, surround: bool, lap_secs: f32, focus: immersive::OrbitFocus, height: bool) {
+        self.send(Cmd::Immersive { surround, lap_secs, focus, height });
+    }
+
+    /// The listener's head size (radius, cm) and pinna notch (Hz) for every
+    /// binaural stage (LumiSpace, Surround, 8D Pro).
+    pub fn set_head(&self, radius_cm: f32, pinna_hz: f32) {
+        self.send(Cmd::Head { radius_cm, pinna_hz });
     }
 
     /// Cumulative health counters (underruns, callback load, decode speed…).

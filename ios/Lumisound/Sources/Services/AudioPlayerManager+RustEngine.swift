@@ -114,6 +114,8 @@ extension AudioPlayerManager {
         // Locked tracks play straight from the `.lms` file (unmasked on the
         // fly by the core): no whole-file unlock before a cold start.
         let playable = url
+        // Lumi Pure: the file's own sample rate on wired outputs.
+        SoundLabService.shared.preparePureRate(for: url)
         // From the top: open where the music starts (Skip Silent Intros).
         let startTime = requested > 0 ? requested : SilenceTrimService.openingOffset(for: url)
         // One backend at a time.
@@ -272,6 +274,8 @@ extension AudioPlayerManager {
         Self.rust.setCharacter(character: fx?.character ?? AudioEffectsService.neutralCharacter)
         applyRustModulation()
         applyRustSpatial()
+        // Sound Lab: Lumi Pure, correction, contour, Surround, 8D Pro.
+        SoundLabService.shared.apply()
     }
 
     /// Volume and LumiBoost. `volume` above 1.0 (100 %) is boost: the engine
@@ -280,7 +284,11 @@ extension AudioPlayerManager {
     func applyRustVolume() {
         let v = audioSettings.volume
         Self.rust.setVolume(volume: min(max(v, 0), 1))
-        let boostDB: Float = v > 1 ? min(20 * log10(v), AudioSettings.maxBoostDB) : 0
+        let setting: Float = v > 1 ? min(20 * log10(v), AudioSettings.maxBoostDB) : 0
+        // LumiBoost 2.0: evened out by the track's loudness; remembered per output.
+        let lab = SoundLabService.shared
+        let boostDB = lab.trackBoost(settingDB: setting, replayGainLinear: audioSettings.replayGainEnabled ? replayGainLinearGain : nil)
+        lab.rememberBoost(setting)
         Self.rust.setBoost(db: boostDB, route: Self.boostRoute())
         if boostDB > 0 { HearingHealthService.markBoostActiveToday() }
     }

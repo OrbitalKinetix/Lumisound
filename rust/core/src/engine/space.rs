@@ -22,8 +22,9 @@
 
 use super::dsp::{Biquad, Shape};
 
-const HEAD_RADIUS: f32 = 0.0875;
-const SPEED_OF_SOUND: f32 = 343.0;
+/// Average adult head radius (m); listeners pick their own (`set_head`).
+pub const HEAD_RADIUS: f32 = 0.0875;
+pub(super) const SPEED_OF_SOUND: f32 = 343.0;
 const ITD_BUF: usize = 128;
 const REFL_BUF: usize = 8192;
 
@@ -65,7 +66,7 @@ impl SpatialMode {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Shadow {
+pub(super) struct Shadow {
     b0: f32,
     b1: f32,
     a1: f32,
@@ -76,26 +77,50 @@ struct Shadow {
 impl Shadow {
     /// Brown–Duda: H(s) = (α s + β)/(s + β), β = 2c/a, bilinear-transformed.
     /// `theta` = angle between source and the ear's axis.
-    fn design(theta: f32, rate: f32) -> Self {
+    pub(super) fn design_for(theta: f32, rate: f32, head: f32) -> Self {
         let alpha_min = 0.1f32;
         let theta_min = 150f32.to_radians();
         let alpha = (1.0 + alpha_min / 2.0) + (1.0 - alpha_min / 2.0) * (theta / theta_min * std::f32::consts::PI).cos();
-        let beta = 2.0 * SPEED_OF_SOUND / HEAD_RADIUS;
+        let beta = 2.0 * SPEED_OF_SOUND / head;
         let k = 2.0 * rate;
         let a0 = k + beta;
         Self { b0: (alpha * k + beta) / a0, b1: (beta - alpha * k) / a0, a1: (beta - k) / a0, x1: 0.0, y1: 0.0 }
     }
-    fn retune(&mut self, o: &Shadow) {
+    pub(super) fn retune(&mut self, o: &Shadow) {
         (self.b0, self.b1, self.a1) = (o.b0, o.b1, o.a1);
     }
     #[inline]
-    fn process(&mut self, x: f32) -> f32 {
+    pub(super) fn process(&mut self, x: f32) -> f32 {
         let y = self.b0 * x + self.b1 * self.x1 - self.a1 * self.y1;
         self.x1 = x;
         self.y1 = y;
         y
     }
 }
+
+/// Head shadow and interaural delay (samples) for a source at azimuth `az`
+/// (radians, + = right) reaching `ear` (0 left, 1 right).
+pub(super) fn ear_path(az: f32, ear: usize, rate: f32, head: f32) -> (Shadow, f32) {
+    let az = (az + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    let esign = if ear == 0 { -1f32 } else { 1f32 };
+    let theta = (az - esign * std::f32::consts::FRAC_PI_2).abs();
+    let theta = if theta > std::f32::consts::PI { std::f32::consts::TAU - theta } else { theta };
+    let lat = az.sin() * esign;
+    let tau = if lat >= 0.0 { 0.0 } else { head / SPEED_OF_SOUND * (lat.abs().asin() + lat.abs()) };
+    (Shadow::design_for(theta, rate, head), (tau * rate).min((ITD_BUF - 2) as f32))
+}
+
+/// Read a fractional delay from a ring of `ITD_BUF` samples.
+#[inline]
+pub(super) fn read_ring(buf: &[f32; ITD_BUF], w: usize, delay: f32) -> f32 {
+    let rp = w as f32 - delay;
+    let rp = if rp < 0.0 { rp + ITD_BUF as f32 } else { rp };
+    let i0 = rp as usize % ITD_BUF;
+    let f = rp.fract();
+    buf[i0] * (1.0 - f) + buf[(i0 + 1) % ITD_BUF] * f
+}
+
+pub(super) const RING: usize = ITD_BUF;
 
 /// One speaker → one ear.
 #[derive(Clone, Copy, Default)]
@@ -133,6 +158,9 @@ pub struct LumiSpace {
     mix_target: f32,
     mix_step: f32,
     pending: Option<SpatialMode>,
+    /// Listener's head radius (m) and pinna notch (Hz): `set_head`.
+    head: f32,
+    pinna_hz: f32,
 }
 
 impl LumiSpace {
@@ -160,6 +188,8 @@ impl LumiSpace {
             mix_target: 0.0,
             mix_step: 1.0 / (0.12 * rate),
             pending: None,
+            head: HEAD_RADIUS,
+            pinna_hz: 8200.0,
         };
         s.configure(SpatialMode::Off);
         s
@@ -210,6 +240,19 @@ impl LumiSpace {
         };
     }
 
+    /// The listener's head (radius in cm, 7.5…10) and where their pinna
+    /// notch sits (Hz, 6.5…10 k): picked once in Settings ("Your ears").
+    pub fn set_head(&mut self, radius_cm: f32, pinna_hz: f32) {
+        self.head = (radius_cm / 100.0).clamp(0.075, 0.10);
+        self.pinna_hz = pinna_hz.clamp(6500.0, 10_000.0);
+        self.pinna = Biquad::new(Shape::Peak, self.pinna_hz, -3.5, 2.5, self.rate);
+        self.set_yaw(self.yaw);
+    }
+
+    pub fn head(&self) -> (f32, f32) {
+        (self.head, self.pinna_hz)
+    }
+
     /// Head yaw in degrees (positive = head turned left). Ignored by
     /// Crossfeed, which isn't head-tracked.
     pub fn set_yaw(&mut self, yaw_deg: f32) {
@@ -220,14 +263,10 @@ impl LumiSpace {
             // Speaker azimuth relative to the head (+ = right).
             let az = (side * half + yaw).to_radians();
             let az = (az + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-            for (ear, esign) in [(0usize, -1f32), (1, 1f32)] {
-                let theta = (az - esign * std::f32::consts::FRAC_PI_2).abs();
-                let theta = if theta > std::f32::consts::PI { std::f32::consts::TAU - theta } else { theta };
-                let d = Shadow::design(theta, self.rate);
+            for ear in 0..2usize {
+                let (d, delay) = ear_path(az, ear, self.rate, self.head);
                 self.paths[spk][ear].shadow.retune(&d);
-                let lat = az.sin() * esign;
-                let tau = if lat >= 0.0 { 0.0 } else { HEAD_RADIUS / SPEED_OF_SOUND * (lat.abs().asin() + lat.abs()) };
-                self.paths[spk][ear].target = (tau * self.rate).min((ITD_BUF - 2) as f32);
+                self.paths[spk][ear].target = delay;
             }
         }
     }

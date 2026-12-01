@@ -391,6 +391,7 @@ extension AudioPlayerManager {
             // features — same "still on this track 5s later" threshold as
             // the server-bound log below, so an instant skip doesn't count.
             PlayHistoryStore.shared.recordPlay(songID: song.id)
+            SoundLabService.shared.notePlay(songID: song.id, completed: true)
             await AccountService.shared?.logPlay(
                 song: song,
                 listenSeconds: Int(self.position),

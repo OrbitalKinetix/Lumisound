@@ -7,7 +7,9 @@ use super::boost::{BoostRoute, LumiBoost};
 use super::dsp::{Biquad, Compressor, Limiter, Ramp, Reverb, Shape, Vibrato};
 use super::eq::LumiEq;
 use super::fx::{Character, FxCharacter};
-use super::space::{LumiSpace, SpatialMode};
+use super::immersive::{Orbit, OrbitFocus, Upmix};
+use super::pro::{Contour, Correction, CorrectionSet, PeqBand};
+use super::space::{LumiSpace, SpatialMode, HEAD_RADIUS};
 use super::health::{EngineIncident, Health, IncidentKind, PlaybackPhase, SLOW_START_MS, atomic_max};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -18,7 +20,7 @@ pub enum Cmd {
     Volume(f32),
     /// Per-track gain (ReplayGain / normalization) for the playing deck, linear.
     TrackGain(f32),
-    Eq { gains: [f32; 10], enabled: bool, loudness_match: bool },
+    Eq { gains: [f32; 10], enabled: bool, loudness_match: bool, glide_secs: f32 },
     /// LumiFX character stage (band limits, drive, crush, width).
     Character(FxCharacter),
     /// LumiBoost amount (dB, 0 = off) and output route profile.
@@ -43,6 +45,25 @@ pub enum Cmd {
     /// playing deck reaches its start (no gap, no jump back).
     Retune(Box<Deck>),
     Stop,
+    /// Lumi Pure: bypass every effect stage; true-peak limiting; output
+    /// ceiling (dBFS, lower on lossy wireless links).
+    Master { pure: bool, true_peak: bool, ceiling_db: f32 },
+    /// Loudness contour for the system volume (0…1).
+    Contour { enabled: bool, system_volume: f32 },
+    /// Headphone correction + Hearing Tune filters (designed off-thread).
+    Correction(Box<CorrectionCmd>),
+    /// Spatial Surround upmix and 8D Pro orbit (lap 0 = off).
+    Immersive { surround: bool, lap_secs: f32, focus: OrbitFocus, height: bool },
+    /// The listener's head radius (cm) and pinna notch (Hz).
+    Head { radius_cm: f32, pinna_hz: f32 },
+}
+
+/// The bands (kept for rate changes) and their designed filters.
+pub struct CorrectionCmd {
+    pub left: Vec<PeqBand>,
+    pub right: Vec<PeqBand>,
+    pub preamp_db: f32,
+    pub set: CorrectionSet,
 }
 
 /// When and how a queued blend runs.
@@ -91,6 +112,8 @@ pub enum Event {
     Retire(Box<Deck>),
     /// Health incident (timestamped and logged off the audio thread).
     Incident(EngineIncident),
+    /// Anything else to free off the audio thread.
+    Garbage(Box<dyn std::any::Any + Send>),
 }
 
 /// Wait-free ring of the most recent output (mono) for visualizers.
@@ -175,6 +198,17 @@ pub struct Mixer {
     trem_depth: f32,
     trem_phase: f32,
     vibrato: Vibrato,
+    pure: bool,
+    true_peak: bool,
+    ceiling_db: f32,
+    contour: Contour,
+    contour_set: (bool, f32),
+    correction: Correction,
+    correction_spec: Option<Box<CorrectionCmd>>,
+    upmix: Upmix,
+    orbit: Orbit,
+    immersive: (bool, f32, OrbitFocus, bool),
+    head: (f32, f32),
     cmds: rtrb::Consumer<Cmd>,
     events: rtrb::Producer<Event>,
     pub tele: Arc<Telemetry>,
@@ -198,7 +232,7 @@ struct Monitor {
 
 impl Mixer {
     pub fn new(rate: u32, cmds: rtrb::Consumer<Cmd>, events: rtrb::Producer<Event>, tele: Arc<Telemetry>) -> Self {
-        Self { rate, cur: None, next: None, fading: None, retune: None, blend: None, swap: None, fade_in: Ramp::new(1.0), equal_power: true, master: Ramp::new(0.0), volume: 1.0, playing: false, pausing: false, eq: LumiEq::new(rate as f32), character: Character::new(rate as f32), boost: LumiBoost::new(rate as f32), reverb: Reverb::new(rate as f32), reverb_preset: String::new(), spatial_yaw: 0.0, comp: Compressor::new(rate as f32), limiter: Limiter::new(rate as f32), mono: false, spatial: LumiSpace::new(rate as f32), pan_hz: 0.0, pan_phase: 0.0, trem_hz: 0.0, trem_depth: 0.0, trem_phase: 0.0, vibrato: Vibrato::new(rate as f32), cmds, events, tele, mon: Monitor::default() }
+        Self { rate, cur: None, next: None, fading: None, retune: None, blend: None, swap: None, fade_in: Ramp::new(1.0), equal_power: true, master: Ramp::new(0.0), volume: 1.0, playing: false, pausing: false, eq: LumiEq::new(rate as f32), character: Character::new(rate as f32), boost: LumiBoost::new(rate as f32), reverb: Reverb::new(rate as f32), reverb_preset: String::new(), spatial_yaw: 0.0, comp: Compressor::new(rate as f32), limiter: Limiter::new(rate as f32), mono: false, spatial: LumiSpace::new(rate as f32), pan_hz: 0.0, pan_phase: 0.0, trem_hz: 0.0, trem_depth: 0.0, trem_phase: 0.0, vibrato: Vibrato::new(rate as f32), pure: false, true_peak: false, ceiling_db: -0.3, contour: Contour::new(rate as f32), contour_set: (false, 1.0), correction: Correction::new(rate as f32), correction_spec: None, upmix: Upmix::new(rate as f32), orbit: Orbit::new(rate as f32), immersive: (false, 0.0, OrbitFocus::Full, true), head: (HEAD_RADIUS, 8200.0), cmds, events, tele, mon: Monitor::default() }
     }
 
     fn retire(&mut self, d: Box<Deck>) {
@@ -253,10 +287,10 @@ impl Mixer {
                     d.gain = g.clamp(0.0, 4.0);
                 }
             }
-            Cmd::Eq { gains, enabled, loudness_match } => {
+            Cmd::Eq { gains, enabled, loudness_match, glide_secs } => {
                 self.eq.enabled = enabled;
                 self.eq.loudness_match = loudness_match;
-                self.eq.set_gains(&gains);
+                self.eq.set_gains_over(&gains, glide_secs);
             }
             Cmd::Character(c) => {
                 self.character.set(c);
@@ -273,6 +307,9 @@ impl Mixer {
                 self.comp.enabled = night;
             }
             Cmd::Spatial { mode, yaw_deg } => {
+                if self.immersive.0 {
+                    self.upmix.set(true, yaw_deg, self.head.0, self.head.1);
+                }
                 self.spatial.set_mode(mode);
                 self.spatial.set_yaw(yaw_deg);
                 self.spatial_yaw = yaw_deg;
@@ -371,6 +408,35 @@ impl Mixer {
                     self.retire(d);
                 }
             }
+            Cmd::Master { pure, true_peak, ceiling_db } => {
+                self.pure = pure;
+                self.true_peak = true_peak;
+                self.ceiling_db = ceiling_db;
+                self.limiter.set_true_peak(true_peak);
+                self.limiter.set_ceiling_db(ceiling_db);
+            }
+            Cmd::Contour { enabled, system_volume } => {
+                self.contour_set = (enabled, system_volume);
+                self.contour.set(enabled, system_volume);
+            }
+            Cmd::Correction(c) => {
+                self.correction.install(&c.set);
+                if let Some(old) = self.correction_spec.replace(c) {
+                    let _ = self.events.push(Event::Garbage(old));
+                }
+            }
+            Cmd::Immersive { surround, lap_secs, focus, height } => {
+                self.immersive = (surround, lap_secs, focus, height);
+                self.upmix.set(surround, self.spatial_yaw, self.head.0, self.head.1);
+                self.orbit.set(lap_secs, focus, height, self.head.0);
+            }
+            Cmd::Head { radius_cm, pinna_hz } => {
+                self.head = ((radius_cm / 100.0).clamp(0.075, 0.10), pinna_hz.clamp(6500.0, 10_000.0));
+                self.spatial.set_head(radius_cm, pinna_hz);
+                let (sur, lap, focus, height) = self.immersive;
+                self.upmix.set(sur, self.spatial_yaw, self.head.0, self.head.1);
+                self.orbit.set(lap, focus, height, self.head.0);
+            }
             Cmd::Stop => {
                 self.swap = None;
                 self.blend = None;
@@ -433,6 +499,21 @@ impl Mixer {
         let (hz, st) = self.vibrato.settings();
         self.vibrato = Vibrato::new(r);
         self.vibrato.set(hz, st);
+        self.spatial.set_head(self.head.0 * 100.0, self.head.1);
+        self.limiter.set_true_peak(self.true_peak);
+        self.limiter.set_ceiling_db(self.ceiling_db);
+        self.contour = Contour::new(r);
+        self.contour.set(self.contour_set.0, self.contour_set.1);
+        self.correction = Correction::new(r);
+        if let Some(c) = self.correction_spec.as_mut() {
+            c.set = Correction::prepare(&c.left, &c.right, c.preamp_db, r);
+            self.correction.install(&c.set);
+        }
+        let (sur, lap, focus, height) = self.immersive;
+        self.upmix = Upmix::new(r);
+        self.upmix.set(sur, self.spatial_yaw, self.head.0, self.head.1);
+        self.orbit = Orbit::new(r);
+        self.orbit.set(lap, focus, height, self.head.0);
     }
 
     /// (id, path, gain, position) of the playing deck and (id, path, gain)
@@ -713,17 +794,29 @@ impl Mixer {
                 self.mon.fade_starve = 0;
                 self.retire(d);
             }
-            (l, r) = self.eq.process(l, r);
-            (l, r) = self.character.process(l, r);
-            (l, r) = self.reverb.process(l, r);
-            (l, r) = self.comp.process(l, r);
-            if self.mono {
+            // Lumi Pure: nothing but volume, correction and the limiter.
+            let fx = !self.pure;
+            if fx {
+                (l, r) = self.eq.process(l, r);
+                (l, r) = self.character.process(l, r);
+                (l, r) = self.reverb.process(l, r);
+                (l, r) = self.comp.process(l, r);
+            }
+            if self.mono && fx {
                 let m = (l + r) * 0.5;
                 (l, r) = (m, m);
             }
-            (l, r) = self.spatial.process(l, r);
+            if fx {
+                (l, r) = self.spatial.process(l, r);
+                if self.upmix.active() {
+                    (l, r) = self.upmix.process(l, r);
+                }
+                if self.orbit.active() {
+                    (l, r) = self.orbit.process(l, r);
+                }
+            }
             let tau = std::f32::consts::TAU;
-            if self.pan_hz > 0.0 {
+            if self.pan_hz > 0.0 && fx {
                 // Constant-power balance swing: gains sqrt(1±x) keep L²+R²
                 // steady as the sound circles (the old linear attenuation
                 // dipped ~2 dB at each side). x = 0.6 gives the same 2:1
@@ -733,17 +826,27 @@ impl Mixer {
                 l *= (1.0 - x).sqrt();
                 r *= (1.0 + x).sqrt();
             }
-            (l, r) = self.vibrato.process(l, r);
-            if self.trem_hz > 0.0 && self.trem_depth > 0.0 {
+            if fx {
+                (l, r) = self.vibrato.process(l, r);
+            }
+            if self.trem_hz > 0.0 && self.trem_depth > 0.0 && fx {
                 self.trem_phase = (self.trem_phase + tau * self.trem_hz / self.rate as f32) % tau;
                 let lfo = 1.0 - self.trem_depth / 2.0 + self.trem_depth / 2.0 * self.trem_phase.sin();
                 l *= lfo;
                 r *= lfo;
             }
+            if fx && self.contour.active() {
+                (l, r) = self.contour.process(l, r);
+            }
+            if self.correction.active() {
+                (l, r) = self.correction.process(l, r);
+            }
             l *= g;
             r *= g;
             // Volume boost on the final level, ahead of the limiter.
-            (l, r) = self.boost.process(l, r);
+            if fx {
+                (l, r) = self.boost.process(l, r);
+            }
             // NaN/Inf (a DSP state blow-up) must never reach the speaker.
             if !l.is_finite() || !r.is_finite() {
                 nonfinite += 1;

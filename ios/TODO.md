@@ -1,6 +1,30 @@
 # ios — to do
 
 
+## Done (2026-11-30) — Sound Lab: 15 playback / social upgrades (owner: "do them all and optimize them")
+All decisions in Rust; Swift binds settings, watches iOS state and draws.
+- Core engine: `engine/pro.rs` (true-peak 4x detector only near the ceiling, loudness contour, per-ear
+  correction stage designed off the audio thread), `engine/immersive.rs` (Spatial Surround 5-speaker
+  upmix, 8D Pro binaural orbit with height/distance and vocal-only focus), LumiBoost 2.0 (five-band LR4
+  tree + all-pass phase match; `boost_track_amount`, per-route memory), Lumi Pure (`pure_session_rate`,
+  `track_sample_rate`, effects bypass), Bluetooth/AirPlay -1 dBTP ceiling, EQ glide between tracks
+  (`set_track_eq`, re-sending the same curve no longer restarts a glide), "your ears" head/pinna model.
+- Core: `listening.rs` (46 AutoEq headphone curves, name matching, Hearing Tune staircase + tone WAVs +
+  partial-gain curve), `soundplus.rs` (Sound Lab settings record, EQ taste learning, timed reshuffle
+  random/flow/discovery with artist separation, adaptive haptics scale, Watch taps, Smart offline play
+  timeline + prediction), `sing.rs` (YIN pitch tracker, vocal contour, streaming stem mix),
+  `social_plus.rs` (ghost requests, Weekly Friends Recap records, friends widget snapshot).
+- Bridge: `routes/social_plus.rs` (GET/PUT /user/ghost, GET /api/social/recap/weekly), migration
+  0010_ghost_sessions; ghost hides presence and skips /user/history (no taste/recs/streaks/scrobbles).
+- iOS: SoundLabService + SoundLabView (Account grid), HearingTuneView, SingModeView (Now Playing menu
+  "Sing Along"), FriendsRecapView (+ Ghost toggle), FriendsWidgetService + FriendsListeningWidget
+  (Home + Lock Screen), Watch beat taps (PhoneWatchSync.sendTaps → WatchConnectivityManager).
+  Hooks: applyRustSettings/applyRustVolume/scheduleWithRustEngine/handleRouteChange/applyAutoEQIfNeeded/
+  MusicHaptics strength/play history/background download catch-up/scene phase.
+- [ ] Check on device: native-rate switching on a USB DAC, Hearing Tune levels on AirPods, Watch taps
+      latency, widget refresh. Streaks/badges already existed on profiles (kept).
+- [ ] Strata (Rust-composed UI) doesn't list Sound Lab / Friends Recap yet; Classic + Lumen do.
+
 ## Done (2026-11-30) — passkeys, Discord desktop tab fix
 - `AccountService+PasskeyLogin.swift` (sign-in sheet to the bridge's /app-auth, core does PKCE), Login "Sign in with a passkey", Account > Security "Set Up a Passkey".
 - Settings > Discord on your computer: build fix (the `page(.discord)` call clashed in the switch; now `discordPage`).

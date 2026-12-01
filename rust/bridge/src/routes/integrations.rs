@@ -115,6 +115,10 @@ struct PlayBody {
 }
 
 async fn log_history(State(st): State<AppState>, u: User, J(b): J<PlayBody>) -> ApiResult<Response> {
+    // Ghost session: nothing recorded (no taste, recommendations, streaks or scrobbles).
+    if crate::routes::social_plus::is_ghost(&st, &u.id).await {
+        return Ok((axum::http::StatusCode::OK, Json(json!({"recorded": false, "ghost": true}))).into_response());
+    }
     let id = uuid::Uuid::new_v4().to_string();
     let secs = b.listen_seconds.unwrap_or(0);
     sqlx::query("INSERT INTO ios_play_history (id, user_id, track_url, local_song_id, title, artist, listen_seconds, bpm) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
