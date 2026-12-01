@@ -14,6 +14,14 @@
       "screenshotURLs": [],
       "versions": [
         {
+          "version": "2.0.0.74",
+          "date": "2026-12-01T03:45:02Z",
+          "downloadURL": "https://github.com/OrbitalKinetix/Lumisound/releases/download/ios%2Fv2.0.0.74/Lumisound-2.0.0.74.ipa",
+          "localizedDescription": "See release notes on GitHub.",
+          "size": 18115653,
+          "minOSVersion": "26.0"
+        },
+        {
           "version": "2.0.0.73",
           "date": "2026-12-01T02:16:32Z",
           "downloadURL": "https://github.com/OrbitalKinetix/Lumisound/releases/download/ios%2Fv2.0.0.73/Lumisound-2.0.0.73.ipa",
