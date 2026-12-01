@@ -88,6 +88,11 @@ extension SettingsView {
         return [
             e("Discord on your computer", "discord rich presence rpc pc windows linux desktop status listening", .discord),
             e("Smart Shuffle", "shuffle random", .sound),
+            e("Advanced Sound Options", "sound lab advanced pure true peak contour lumiboost headphone correction hearing tune surround 8d pro orbit auto shuffle smart offline", .sound),
+            e("Lumi Pure", "bit perfect sample rate no effects lossless", .sound),
+            e("Hearing Tune", "hearing test ears personal curve", .sound),
+            e("Spatial Surround", "upmix surround 5.1 virtual speakers", .sound),
+            e("8D Pro", "orbit 8d tempo circle", .sound),
             e("Crossfade", "fade transition blend", .sound),
             e("Smart Auto Crossfade", "dj beatmatch blend bpm", .sound),
             e("Fade Curve", "equal power linear", .sound),
@@ -471,6 +476,8 @@ extension SettingsView {
                 LKToggle(icon: "slider.vertical.3", tint: .teal, title: "LumiEQ",
                          subtitle: s.equalizerEnabled ? s.eqPreset.displayName + " — " + s.eqPreset.tagline : "Shape the sound with presets or your own curve",
                          isOn: $player.audioSettings.equalizerEnabled)
+                    .heldByAdvanced("equalizer", player: player)
+                BasicOverrideNote(key: "equalizer")
                 if s.equalizerEnabled {
                     LKToggle(icon: "wand.and.stars", tint: .teal, title: "Auto EQ",
                              subtitle: "Picks a preset per song from its sound, genre or tempo", isOn: $player.audioSettings.autoEQEnabled)
@@ -491,6 +498,8 @@ extension SettingsView {
                 LKDivider()
                 LKToggle(icon: "waveform.path", tint: .teal, title: "Bass Boost",
                          subtitle: "Extra weight on the 32 and 64 Hz bands", isOn: $player.audioSettings.bassBoostEnabled)
+                    .heldByAdvanced("bass_boost", player: player)
+                BasicOverrideNote(key: "bass_boost")
                 if s.bassBoostEnabled {
                     LKControlRow(icon: "speaker.plus", tint: .teal, title: "Boost", value: String(format: "%.1f dB", s.bassBoostGain)) {
                         Slider(value: $player.audioSettings.bassBoostGain, in: 0...15, step: 0.5)
@@ -504,6 +513,8 @@ extension SettingsView {
                          subtitle: "Gentle compression for low-volume listening", isOn: Binding(
                             get: { player.audioSettings.nightModeEnabled ?? false },
                             set: { player.audioSettings.nightModeEnabled = $0 }))
+                    .heldByAdvanced("night_mode", player: player)
+                BasicOverrideNote(key: "night_mode")
             }
             LKCard(title: "Space") {
                 LKToggle(icon: "airpods.pro", tint: .teal, title: "Spatial Audio",
@@ -513,6 +524,8 @@ extension SettingsView {
                                 player.audioSettings.spatialAudioEnabled = $0
                                 if $0 { player.audioSettings.monoAudioEnabled = false }
                             }))
+                    .heldByAdvanced("spatial", player: player)
+                BasicOverrideNote(key: "spatial")
                 if s.spatialAudioEnabled == true {
                     LumiSpaceRoomPicker(player: player).padding(.leading, 42).padding(.bottom, 6)
                 }
@@ -524,17 +537,23 @@ extension SettingsView {
                                 player.audioSettings.monoAudioEnabled = $0
                                 if $0 { player.audioSettings.spatialAudioEnabled = false }
                             }))
+                    .heldByAdvanced("mono", player: player)
+                BasicOverrideNote(key: "mono")
                 LKDivider()
                 LKToggle(icon: "rotate.3d", tint: .teal, title: "8D Audio",
                          subtitle: "The sound circles around you", isOn: Binding(
                             get: { player.audioSettings.eightDAudioEnabled ?? false },
                             set: { player.audioSettings.eightDAudioEnabled = $0 }))
+                    .heldByAdvanced("eight_d", player: player)
+                BasicOverrideNote(key: "eight_d")
                 if s.eightDAudioEnabled == true {
                     EightDSpeedControl(player: player).padding(.leading, 42).padding(.bottom, 6)
                 }
                 LKDivider()
                 LKToggle(icon: "circle.hexagonpath", tint: .teal, title: "Reverb",
                          subtitle: "A real sense of room around the music", isOn: $player.audioSettings.reverbEnabled)
+                    .heldByAdvanced("reverb", player: player)
+                BasicOverrideNote(key: "reverb")
                 if s.reverbEnabled {
                     ReverbPresetPickerRow(player: player).padding(.leading, 26)
                     LKControlRow(icon: "dial.medium", tint: .teal, title: "Mix", value: "\(Int(s.reverbWetDryMix))%") {
@@ -567,6 +586,9 @@ extension SettingsView {
                 }
             }
             .animation(LumiMotion.fade(0.2), value: s)
+            // Its own section, last: the advanced options build on (and take
+            // priority over) the basic ones above.
+            AdvancedSoundOptions()
         }
     }
 

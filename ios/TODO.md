@@ -1,5 +1,27 @@
 # ios — to do
 
+## Done (2026-12-01) — Advanced Sound Options, Now Playing Advanced tab, LumiBoost 2.0 slider, Aria lyrics 502
+- Sound Lab is now "Advanced Sound Options", its own section at the end of Settings → Sound (Lumen/Strata page:
+  inline cards; classic list: its own section + page). Removed from the Account grids.
+- Core `sound_rules.rs`: priority (8D Pro > 8D Audio, Spatial Surround > Spatial Audio, both > Mono, Lumi Pure >
+  EQ/Bass Boost/Reverb/Night Mode/8D/Spatial) — `effective_basic` is what the engine gets
+  (`applyRustSettings`, `applyRustSpatial`, `applyRustModulation`); held-off basic rows are greyed with a note.
+  Requirements (Auto EQ learning ← Equalizer + Auto EQ; adaptive haptics / Watch taps ← Music Haptics;
+  LumiBoost follow-each-track ← ReplayGain) — shown with a "Turn on" button; `advanced_effective` keeps them
+  off in practice until then.
+- Smart telemetry: `sound_settings` event only when the combination changes (or daily, debounced 3 s), and
+  `advanced_sound_needs_basic` when someone turns one on before its basic setting.
+- Now Playing: 6th panel "Advanced" (shortcut tiles for every advanced option, cycles for 8D Pro bars and
+  auto-shuffle minutes, link to the full page). Volume slider is 0–100 %; LumiBoost 2.0 has its own slider
+  (Off…+12 dB) with the track-aware amount, output profile, hold-back meter and its two toggles.
+- Friends Recap (+ Ghost session) moved to the Friends hub quick actions ("Weekly Recap").
+- Aria lyrics "couldn't start (HTTP 502)": the bridge restarted (a deploy / an OOM kill at 06:58 UTC with
+  downloads running). Bridge memory checks now read the container's cgroup limit (they read the host's
+  /proc/meminfo, which said 600 MB free while the container was at its 1.5 GB cap); a lyrics run waits for
+  700 MB of room (up to 4 min) instead of tipping the bridge over; the app retries a 502/503/504 start four
+  times (~40 s) before saying the server is restarting.
+- [ ] Device check: Advanced tab tiles, LumiBoost 2.0 slider on headphones/speaker, "Turn on" buttons.
+
 
 ## Done (2026-11-30) — Sound Lab: 15 playback / social upgrades (owner: "do them all and optimize them")
 All decisions in Rust; Swift binds settings, watches iOS state and draws.

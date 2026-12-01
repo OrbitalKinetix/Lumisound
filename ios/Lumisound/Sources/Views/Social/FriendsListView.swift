@@ -214,6 +214,10 @@ struct FriendsListView: View {
                 quickAction("Song Drops", icon: "paperplane.fill", badge: drops.unseenCount) {
                     SongDropsInboxView()
                 }
+                // The weekly recap (and Ghost session) live with your friends.
+                quickAction("Weekly Recap", icon: "person.2.wave.2", badge: 0) {
+                    FriendsRecapView()
+                }
                 quickAction("Activity", icon: "chart.bar.xaxis", badge: 0) {
                     ActivitySegmentView().navigationTitle("Activity")
                 }

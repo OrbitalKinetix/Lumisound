@@ -13,6 +13,8 @@ enum NowPlayingPanel: String, CaseIterable, Identifiable {
     case queue      = "Queue"
     case lyrics     = "Lyrics"
     case bookmarks  = "Marks"
+    /// Advanced Sound Options as quick shortcuts (Lumi Pure, Surround, 8D Pro…).
+    case advanced   = "Advanced"
     var id: String { rawValue }
 
     var iconName: String {
@@ -22,6 +24,7 @@ enum NowPlayingPanel: String, CaseIterable, Identifiable {
         case .queue:     return "list.bullet"
         case .lyrics:    return "quote.bubble"
         case .bookmarks: return "bookmark"
+        case .advanced:  return "dial.medium"
         }
     }
 }

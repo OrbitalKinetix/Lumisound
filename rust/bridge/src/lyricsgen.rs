@@ -628,6 +628,9 @@ async fn write_cached_vocals(st: &crate::state::AppState, key: &str, v: &[f32]) 
     }
 }
 
+/// Free memory (MB, container-aware) a run needs before it starts.
+const LYRICS_MIN_MB: f64 = 700.0;
+
 /// Returned when the job was cancelled by the app.
 pub const CANCELLED: &str = "cancelled";
 
@@ -638,6 +641,22 @@ pub async fn generate(st: &crate::state::AppState, audio: &Path, title: &str, ar
     let _permit = SEM.acquire().await.map_err(|e| e.to_string())?;
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
         return Err(CANCELLED.into());
+    }
+    // The vocal model + whisper + the song's samples need ~700 MB. Starting
+    // them while downloads have the container near its limit got the whole
+    // bridge killed (every app saw 502). Wait for room instead -- up to
+    // 4 minutes -- and say so; then give up politely.
+    let mut waited = 0u32;
+    while crate::ytdlp::available_memory_mb().is_some_and(|mb| mb < LYRICS_MIN_MB) {
+        if waited == 0 {
+            tracing::info!("aria lyrics: waiting for memory ({:.0} MB free, need {LYRICS_MIN_MB:.0})", crate::ytdlp::available_memory_mb().unwrap_or(0.0));
+        }
+        if waited >= 120 || cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(if waited >= 120 { "Aria is busy with downloads right now. Try again in a few minutes.".into() } else { CANCELLED.into() });
+        }
+        progress("queued", 0.0, None);
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        waited += 1;
     }
     let work = std::env::temp_dir().join(format!("aria-lyrics-{}", uuid::Uuid::new_v4().simple()));
     tokio::fs::create_dir_all(&work).await.map_err(|e| e.to_string())?;

@@ -50,10 +50,34 @@ pub const ARIA2_ARGS: &[&str] = &[
 pub const STREAM_CLIENT_ARGS: &[&str] = &["--extractor-args", "youtube:player_client=web,default"];
 pub const MUXED_ITAGS: &[&str] = &["17", "18", "22", "36", "43", "59"];
 
+/// Memory this process can still use, in MB: the host's MemAvailable, or
+/// less when the container's own limit is closer. /proc/meminfo shows the
+/// whole machine, so inside a 1.5 GB container it said "600 MB free" while
+/// the container was at its limit -- and the kernel killed the bridge
+/// (2026-12-01 06:58 UTC; the app saw HTTP 502 until it was back).
 pub fn available_memory_mb() -> Option<f64> {
-    let s = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let line = s.lines().find(|l| l.starts_with("MemAvailable:"))?;
-    line.split_whitespace().nth(1)?.parse::<f64>().ok().map(|kb| kb / 1024.0)
+    let host = std::fs::read_to_string("/proc/meminfo").ok().and_then(|s| {
+        let line = s.lines().find(|l| l.starts_with("MemAvailable:"))?;
+        line.split_whitespace().nth(1)?.parse::<f64>().ok().map(|kb| kb / 1024.0)
+    });
+    let limit = cgroup_available_mb(
+        std::fs::read_to_string("/sys/fs/cgroup/memory.max").ok().as_deref(),
+        std::fs::read_to_string("/sys/fs/cgroup/memory.stat").ok().as_deref(),
+    );
+    match (host, limit) {
+        (Some(h), Some(c)) => Some(h.min(c)),
+        (h, c) => h.or(c),
+    }
+}
+
+/// cgroup v2: the limit minus what can't be reclaimed (anonymous memory and
+/// kernel stacks/slabs; page cache can be dropped). None without a limit.
+pub fn cgroup_available_mb(max: Option<&str>, stat: Option<&str>) -> Option<f64> {
+    let max: f64 = max?.trim().parse().ok()?;
+    let stat = stat?;
+    let field = |k: &str| stat.lines().find_map(|l| l.strip_prefix(k).and_then(|v| v.trim().parse::<f64>().ok())).unwrap_or(0.0);
+    let used = field("anon ") + field("kernel_stack ") + field("slab_unreclaimable ") + field("sock ");
+    Some(((max - used) / (1024.0 * 1024.0)).max(0.0))
 }
 
 /// Semaphore that also holds back slots above `safe` while the host is low
@@ -1022,6 +1046,15 @@ fn split_artist_title(title: &str) -> Option<(String, String)> {
 
 #[cfg(test)]
 mod split_tests {
+
+    #[test]
+    fn cgroup_room() {
+        let stat = "anon 1073741824\nfile 400000000\nkernel_stack 1048576\nslab_unreclaimable 9437184\nsock 0\n";
+        let mb = super::cgroup_available_mb(Some("1610612736\n"), Some(stat)).unwrap();
+        assert!((mb - (1536.0 - 1024.0 - 1.0 - 9.0)).abs() < 0.01, "{mb}");
+        assert_eq!(super::cgroup_available_mb(Some("max\n"), Some(stat)), None);
+    }
+
     use super::split_artist_title;
 
     #[test]

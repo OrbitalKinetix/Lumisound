@@ -1,24 +1,56 @@
 import SwiftUI
 
-/// Sound Lab: every 2026-11-30 playback upgrade in one place. The settings
-/// are a core record (`SoundLabSettings`); this only binds controls to it.
-struct SoundLabView: View {
+/// Advanced Sound Options (formerly Sound Lab): the 2026-11-30 playback
+/// upgrades, shown as their own section at the end of Settings → Sound.
+/// The settings are a core record (`SoundLabSettings`); how they fit with
+/// the basic settings -- which basic one an option needs first, which one
+/// it takes over while on -- is the core's `sound_rules`. This only lays
+/// the controls out and shows those notes.
+struct AdvancedSoundOptions: View {
     @ObservedObject private var lab = SoundLabService.shared
+    @EnvironmentObject private var player: AudioPlayerManager
     @State private var models: [HeadphoneModel] = headphoneModels()
 
     private func bind<T>(_ key: WritableKeyPath<SoundLabSettings, T>) -> Binding<T> {
         Binding(get: { lab.settings[keyPath: key] }, set: { lab.settings[keyPath: key] = $0 })
     }
 
+    /// A toggle that tells the core when it was turned on without its basic setting.
+    private func gated(_ key: WritableKeyPath<SoundLabSettings, Bool>, rule: String) -> Binding<Bool> {
+        Binding(get: { lab.settings[keyPath: key] }, set: { on in
+            lab.settings[keyPath: key] = on
+            if on, let r = rules[rule], !r.needs.isEmpty { lab.noteBlocked(r) }
+        })
+    }
+
+    private var rules: [String: AdvancedRule] {
+        Dictionary(uniqueKeysWithValues: advancedRules(basic: player.audioSettings.basicSound, lab: lab.settings).map { ($0.key, $0) })
+    }
+
     var body: some View {
-        LKPage(title: "Sound Lab", subtitle: "Quality, correction and space — all done by the Lumisound engine.", icon: "waveform.badge.magnifyingglass") {
+        let r = rules
+        VStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Advanced Sound Options", systemImage: "waveform.badge.magnifyingglass")
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                Text("Quality, correction and space by the Lumisound engine. While one of these is on it takes priority over the basic setting above that does the same job.")
+                    .font(.footnote)
+                    .foregroundStyle(AppTheme.textSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 6)
+            .padding(.top, 12)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
             LKCard(title: "Quality") {
-                LKToggle(icon: "sparkles", title: "Lumi Pure", subtitle: "No effects at all, and wired/USB outputs play at the file's own sample rate.", isOn: bind(\.pure))
+                LKToggle(icon: "sparkles", title: "Lumi Pure", subtitle: "No effects at all (EQ, Bass Boost, Reverb, Night Mode, 8D and Spatial pause), and wired/USB outputs play at the file's own sample rate.", isOn: bind(\.pure))
                 LKToggle(icon: "waveform.path.ecg", title: "True-peak limiter", subtitle: "Catches the peaks between samples, and leaves 1 dB of room on Bluetooth/AirPlay so their re-encode doesn't distort.", isOn: bind(\.truePeak))
                 LKToggle(icon: "speaker.wave.1", title: "Loudness contour", subtitle: "Gives back the bass and treble your ears lose when the volume is low.", isOn: bind(\.contour))
             }
-            LKCard(title: "LumiBoost") {
-                LKToggle(icon: "chart.bar.xaxis", title: "Follow each track", subtitle: "Quiet masters get a little more boost, loud ones less, so a playlist stays even.", isOn: bind(\.boostTrackAware))
+            LKCard(title: "LumiBoost 2.0") {
+                LKToggle(icon: "chart.bar.xaxis", title: "Follow each track", subtitle: "Quiet masters get a little more boost, loud ones less, so a playlist stays even.", isOn: gated(\.boostTrackAware, rule: "boost_track_aware"))
+                needs(r["boost_track_aware"], active: lab.settings.boostTrackAware)
                 LKToggle(icon: "headphones", title: "Remember per output", subtitle: "Headphones, speaker, Bluetooth and the car each keep their own boost.", isOn: bind(\.boostRouteMemory))
             }
             LKCard(title: "Your headphones", footer: "Correction curves from the AutoEq project (MIT), measured by oratory1990, crinacle, Rtings and others.") {
@@ -32,17 +64,19 @@ struct SoundLabView: View {
                     }
                     .pickerStyle(.menu)
                 }
-                LKToggle(icon: "ear", title: "Hearing Tune", subtitle: hearingProfile() == nil ? "Take the 2-minute check first." : "Your personal curve, per ear.", isOn: bind(\.hearingTune))
+                LKToggle(icon: "ear", title: "Hearing Tune", subtitle: hearingProfile() == nil ? "Take the 2-minute check first (below)." : "Your personal curve, per ear.", isOn: bind(\.hearingTune))
+                    .disabled(hearingProfile() == nil && !lab.settings.hearingTune)
                 LKLink(icon: "ear.badge.waveform", title: "Take the Hearing Tune check", subtitle: "Seven tones per ear; tell us when you hear them.") {
                     HearingTuneView()
                 }
             }
             LKCard(title: "Space") {
-                LKToggle(icon: "hifispeaker.2", title: "Spatial Surround", subtitle: "Five virtual speakers around you: vocals in the centre, the room behind you.", isOn: bind(\.surround))
+                LKToggle(icon: "hifispeaker.2", title: "Spatial Surround", subtitle: "Five virtual speakers around you: vocals in the centre, the room behind you. Takes over from Spatial Audio and Mono while on.", isOn: bind(\.surround))
                 LKControlRow(icon: "arrow.triangle.2.circlepath", title: "8D Pro", value: lab.settings.orbitBars == 0 ? "Off" : "\(lab.settings.orbitBars) bars per lap") {
                     LKSegmented(options: [(UInt32(0), "Off"), (2, "2 bars"), (4, "4 bars"), (8, "8 bars")], selection: bind(\.orbitBars))
                 }
                 if lab.settings.orbitBars > 0 {
+                    LKNote("8D Pro follows the song's tempo and replaces 8D Audio while it's on.")
                     LKControlRow(icon: "music.mic", title: "What circles") {
                         LKSegmented(options: [(OrbitFocusSetting.full, "Everything"), (.vocals, "Just the vocals")], selection: bind(\.orbitFocus))
                     }
@@ -61,9 +95,12 @@ struct SoundLabView: View {
                 }
             }
             LKCard(title: "EQ & haptics") {
-                LKToggle(icon: "slider.vertical.3", title: "Auto EQ learns from you", subtitle: eqTasteCount() == 0 ? "Nudge the EQ after an automatic pick and it learns." : "Learned from \(eqTasteCount()) track\(eqTasteCount() == 1 ? "" : "s").", isOn: bind(\.eqLearn))
-                LKToggle(icon: "waveform", title: "Adaptive haptics", subtitle: "Stronger on energetic songs; gentler on low battery or when the phone is warm.", isOn: bind(\.hapticsAdaptive))
-                LKToggle(icon: "applewatch.radiowaves.left.and.right", title: "Tap the beat on Apple Watch", subtitle: "The strongest beats, on your wrist.", isOn: bind(\.watchTaps))
+                LKToggle(icon: "slider.vertical.3", title: "Auto EQ learns from you", subtitle: eqTasteCount() == 0 ? "Nudge the EQ after an automatic pick and it learns." : "Learned from \(eqTasteCount()) track\(eqTasteCount() == 1 ? "" : "s").", isOn: gated(\.eqLearn, rule: "eq_learn"))
+                needs(r["eq_learn"], active: lab.settings.eqLearn)
+                LKToggle(icon: "waveform", title: "Adaptive haptics", subtitle: "Stronger on energetic songs; gentler on low battery or when the phone is warm.", isOn: gated(\.hapticsAdaptive, rule: "haptics_adaptive"))
+                needs(r["haptics_adaptive"], active: lab.settings.hapticsAdaptive)
+                LKToggle(icon: "applewatch.radiowaves.left.and.right", title: "Tap the beat on Apple Watch", subtitle: "The strongest beats, on your wrist.", isOn: gated(\.watchTaps, rule: "watch_taps"))
+                needs(r["watch_taps"], active: lab.settings.watchTaps)
             }
             LKCard(title: "Queue & offline") {
                 LKControlRow(icon: "shuffle", title: "Auto-shuffle", value: lab.settings.autoShuffleMinutes == 0 ? "Off" : "Every \(lab.settings.autoShuffleMinutes) min") {
@@ -78,5 +115,78 @@ struct SoundLabView: View {
             }
         }
         .onAppear { lab.apply() }
+    }
+
+    /// "Turn on Equalizer and Auto EQ first" with a button that does it --
+    /// shown under an option that's on but waiting for its basic setting,
+    /// or (dimmer) under one that's off, so nobody finds out the hard way.
+    @ViewBuilder
+    private func needs(_ rule: AdvancedRule?, active: Bool) -> some View {
+        if let rule, let message = rule.needsMessage {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: active ? "exclamationmark.circle.fill" : "info.circle")
+                    .foregroundStyle(active ? AppTheme.warning : AppTheme.textSecondary)
+                Text(active ? "Waiting: \(message)" : "Needs: \(message)")
+                    .font(.footnote)
+                    .foregroundStyle(active ? AppTheme.textPrimary : AppTheme.textSecondary)
+                Spacer(minLength: 0)
+                Button("Turn on") { enable(rule.needs) }
+                    .font(.footnote.weight(.semibold))
+                    .buttonStyle(.borderless)
+            }
+            .padding(.leading, 42)
+            .padding(.vertical, 4)
+        }
+    }
+
+    /// Turns on the basic settings an option needs.
+    private func enable(_ keys: [String]) {
+        var a = player.audioSettings
+        for k in keys {
+            switch k {
+            case "equalizer": a.equalizerEnabled = true
+            case "auto_eq": a.equalizerEnabled = true; a.autoEQEnabled = true
+            case "replay_gain": a.replayGainEnabled = true
+            case "music_haptics": a.musicHapticsEnabled = true
+            default: break
+            }
+        }
+        player.audioSettings = a
+        lab.apply()
+    }
+}
+
+/// The options on their own page (deep links, Now Playing's Advanced tab).
+struct SoundLabView: View {
+    var body: some View {
+        LKPage(title: "Advanced Sound Options", subtitle: "Quality, correction and space — all done by the Lumisound engine.", icon: "waveform.badge.magnifyingglass") {
+            AdvancedSoundOptions()
+        }
+    }
+}
+
+/// Under a basic setting an advanced option has taken over: says which.
+struct BasicOverrideNote: View {
+    let key: String
+    @ObservedObject private var lab = SoundLabService.shared
+    @EnvironmentObject private var player: AudioPlayerManager
+
+    var body: some View {
+        if let o = basicOverrides(basic: player.audioSettings.basicSound, lab: lab.settings).first(where: { $0.basic == key }) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "arrow.triangle.branch").foregroundStyle(AppTheme.accent)
+                Text(o.message).font(.footnote).foregroundStyle(AppTheme.textSecondary)
+            }
+            .padding(.leading, 42)
+            .padding(.vertical, 2)
+        }
+    }
+}
+
+extension View {
+    /// Greys out a basic setting while an advanced option is in charge of it.
+    func heldByAdvanced(_ key: String, player: AudioPlayerManager) -> some View {
+        let held = basicOverrides(basic: player.audioSettings.basicSound, lab: SoundLabService.shared.settings).contains { $0.basic == key }
+        return disabled(held).opacity(held ? 0.55 : 1)
     }
 }

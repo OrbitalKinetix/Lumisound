@@ -176,8 +176,17 @@ fn http_err(status: u16, body: &[u8]) -> CoreError {
         401 => CoreError::Unauthorized,
         429 => CoreError::Http { status, message: detail.unwrap_or_else(|| "Aria is busy with other tracks right now. Try again shortly.".into()) },
         413 => CoreError::Http { status, message: "This file is too big for Aria to listen to (20 MB max).".into() },
+        502..=504 => CoreError::Http { status, message: "Aria's server is restarting. Try again in a minute.".into() },
         _ => CoreError::Http { status, message: detail.unwrap_or_else(|| format!("Aria couldn't start (HTTP {status}).")) },
     }
+}
+
+/// Seconds between tries while the bridge is restarting (~40 s in all).
+const RESTART_WAITS: [u64; 4] = [4, 8, 12, 16];
+
+/// 502/503/504 from the tunnel: the bridge is down for a moment.
+fn gateway_down(status: u16) -> bool {
+    matches!(status, 502..=504)
 }
 
 fn cancelled() -> CoreError {
@@ -321,7 +330,20 @@ impl AriaLyricsJob {
             let url = self.url(START, &[("title", &title), ("artist", &artist), ("hint_lyrics", &hint)]);
             let mut headers = self.auth();
             headers.push(HttpHeader { name: "Content-Type".into(), value: content_type_for(&file_path).into() });
-            let ex = http_upload_file("POST".into(), url, headers, file_path, 120.0).await?;
+            // A gateway error means the bridge is restarting (a deploy, or
+            // it ran out of memory): try again a few times before giving up.
+            let mut ex = http_upload_file("POST".into(), url.clone(), headers.clone(), file_path.clone(), 120.0).await?;
+            for wait in RESTART_WAITS {
+                if !gateway_down(ex.status) || self.cancelled.load(Ordering::Relaxed) {
+                    break;
+                }
+                self.report(&observer, AriaLyricsStage::Uploading, 0.0, None, has_hint, started);
+                tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                ex = http_upload_file("POST".into(), url.clone(), headers.clone(), file_path.clone(), 120.0).await?;
+            }
+            if self.cancelled.load(Ordering::Relaxed) {
+                return Err(cancelled());
+            }
             if ex.status != 202 {
                 return Err(http_err(ex.status, &ex.body));
             }
@@ -342,7 +364,17 @@ impl AriaLyricsJob {
             let has_hint = hint.lines().filter(|l| !l.trim().is_empty()).count() >= 3;
             self.report(&observer, AriaLyricsStage::Queued, UPLOAD_SHARE, None, has_hint, started);
             let url = self.url(START, &[("title", &title), ("artist", &artist), ("hint_lyrics", &hint), ("path", &cloud_path)]);
-            let ex = http_send("POST".into(), url, self.auth(), None, 30.0).await?;
+            let mut ex = http_send("POST".into(), url.clone(), self.auth(), None, 30.0).await?;
+            for wait in RESTART_WAITS {
+                if !gateway_down(ex.status) || self.cancelled.load(Ordering::Relaxed) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+                ex = http_send("POST".into(), url.clone(), self.auth(), None, 30.0).await?;
+            }
+            if self.cancelled.load(Ordering::Relaxed) {
+                return Err(cancelled());
+            }
             if ex.status != 202 {
                 return Err(http_err(ex.status, &ex.body));
             }

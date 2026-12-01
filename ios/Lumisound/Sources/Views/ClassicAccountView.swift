@@ -575,8 +575,6 @@ struct ClassicAccountView: View {
                     tile(NeedleDropView(), "Needle Drop", "questionmark.circle")
                     tile(PodcastsView(), "Podcasts", "mic.square")
                     tile(HearingHealthView(), "Hearing Health", "ear")
-                    tile(SoundLabView(), "Sound Lab", "waveform.badge.magnifyingglass")
-                    tile(FriendsRecapView(), "Friends Recap", "person.2.wave.2")
                     tile(NotificationsView(), "Notifications", "bell",
                          badge: account.unreadNotificationCount > 0 ? "\(account.unreadNotificationCount)" : nil)
                 }

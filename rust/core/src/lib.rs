@@ -56,6 +56,7 @@ pub mod search;
 pub mod smart;
 pub mod social_plus;
 pub mod soundplus;
+pub mod sound_rules;
 pub mod store;
 pub mod stack;
 pub mod sync;

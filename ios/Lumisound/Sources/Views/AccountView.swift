@@ -373,8 +373,6 @@ struct AccountView: View {
                         gridLink(destination: ConstellationView(), title: "Constellation", icon: "sparkles")
                         gridLink(destination: ListeningHeatmapView(), title: "Heatmap", icon: "calendar")
                         gridLink(destination: HearingHealthView(), title: "Hearing Health", icon: "ear")
-                        gridLink(destination: SoundLabView(), title: "Sound Lab", icon: "waveform.badge.magnifyingglass")
-                        gridLink(destination: FriendsRecapView(), title: "Friends Recap", icon: "person.2.wave.2")
                         gridLink(
                             destination: NotificationsView(),
                             title: "Notifications",

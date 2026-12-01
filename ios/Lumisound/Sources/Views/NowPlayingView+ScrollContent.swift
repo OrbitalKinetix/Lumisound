@@ -182,6 +182,8 @@ extension NowPlayingView {
             lyricsSection
         case .bookmarks:
             bookmarksSection
+        case .advanced:
+            NowPlayingAdvancedPanel()
         }
     }
 }

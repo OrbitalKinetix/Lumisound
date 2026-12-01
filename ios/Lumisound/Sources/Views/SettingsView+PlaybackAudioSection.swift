@@ -5,6 +5,7 @@ extension SettingsView {
 
     // MARK: — Playback & Audio Section
 
+    @ViewBuilder
     var playbackAudioSection: some View {
         Section {
             // Crossfade (manual, fixed-duration). Mutually exclusive with Smart
@@ -451,6 +452,52 @@ extension SettingsView {
         .animation(LumiMotion.fade(0.22), value: silenceTrim.isEnabled)
         .animation(LumiMotion.fade(0.22), value: player.audioSettings.monoAudioEnabled)
         .animation(LumiMotion.fade(0.22), value: bluetoothBattery.isEnabled)
+        advancedSoundSection
+    }
+
+    /// Advanced Sound Options (formerly Sound Lab) as their own section,
+    /// right under Playback & Audio. Lists which ones wait on a basic
+    /// setting above, then opens the full page.
+    var advancedSoundSection: some View {
+        Section {
+            AdvancedSoundSummary()
+            NavigationLink {
+                SoundLabView()
+            } label: {
+                Label("Advanced Sound Options", systemImage: "waveform.badge.magnifyingglass")
+            }
+        } header: {
+            sectionHeader("Advanced Sound Options", icon: "waveform.badge.magnifyingglass", tint: .teal)
+        } footer: {
+            Text("Lumi Pure, true-peak limiting, loudness contour, LumiBoost 2.0, headphone correction, Hearing Tune, Spatial Surround, 8D Pro, learning Auto EQ, haptics, auto-shuffle and smart offline. While one is on it takes priority over the basic setting above that does the same job.")
+        }
+        .listRowBackground(tintedRowBackground(.teal))
+    }
+}
+
+/// The advanced options that are on but waiting for a basic setting.
+private struct AdvancedSoundSummary: View {
+    @ObservedObject private var lab = SoundLabService.shared
+    @EnvironmentObject private var player: AudioPlayerManager
+
+    var body: some View {
+        let basic = player.audioSettings.basicSound
+        let waiting = advancedRules(basic: basic, lab: lab.settings).filter { rule in
+            guard let msg = rule.needsMessage, !msg.isEmpty else { return false }
+            let eff = advancedEffective(basic: basic, lab: lab.settings)
+            switch rule.key {
+            case "eq_learn": return lab.settings.eqLearn && !eff.eqLearn
+            case "haptics_adaptive": return lab.settings.hapticsAdaptive && !eff.hapticsAdaptive
+            case "watch_taps": return lab.settings.watchTaps && !eff.watchTaps
+            case "boost_track_aware": return lab.settings.boostTrackAware && !eff.boostTrackAware
+            default: return false
+            }
+        }
+        ForEach(waiting, id: \.key) { rule in
+            Label("\(rule.title): \(rule.needsMessage ?? "")", systemImage: "exclamationmark.circle")
+                .font(.footnote)
+                .foregroundStyle(AppTheme.warning)
+        }
     }
 }
 

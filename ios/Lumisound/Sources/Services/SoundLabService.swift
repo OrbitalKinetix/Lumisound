@@ -22,6 +22,13 @@ final class SoundLabService: ObservableObject {
         }
     }
 
+    /// The settings as they run: options whose basic setting is off (e.g.
+    /// Watch taps without Music Haptics) count as off (core `sound_rules`).
+    var live: SoundLabSettings {
+        guard let basic = AudioPlayerManager.shared?.audioSettings.basicSound else { return settings }
+        return advancedEffective(basic: basic, lab: settings)
+    }
+
     /// Headphone model in use (picked or matched from the output name), for the UI.
     @Published private(set) var activeHeadphone: String?
 
@@ -66,7 +73,40 @@ final class SoundLabService: ObservableObject {
         }
         AudioPlayerManager.rust.setHead(radiusCm: s.headRadiusCm, pinnaHz: s.pinnaHz)
         applyImmersive()
+        // A basic setting a running option needs may have just changed.
+        if live.watchTaps != (watchTimer != nil) { restartWatchTimer() }
+        reportSnapshot()
     }
+
+    // MARK: Smart telemetry
+
+    /// The sound setup, sent only when the combination changes (or once a
+    /// day): which basic and advanced options are on, which are waiting on
+    /// a basic setting, which basic ones are held off. No track or device data.
+    private func reportSnapshot() {
+        guard let basic = AudioPlayerManager.shared?.audioSettings.basicSound else { return }
+        let snap = soundSettingsSnapshot(basic: basic, lab: settings)
+        let d = UserDefaults.standard
+        let now = Date().timeIntervalSince1970
+        guard soundSnapshotDue(key: snap.key, lastKey: d.string(forKey: "sound_snapshot_key"), lastSentEpoch: d.double(forKey: "sound_snapshot_at"), nowEpoch: now) else { return }
+        d.set(snap.key, forKey: "sound_snapshot_key")
+        d.set(now, forKey: "sound_snapshot_at")
+        // Debounced: a slider drag or several toggles in a row send one.
+        snapshotTask?.cancel()
+        snapshotTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            let detail = (try? JSONSerialization.jsonObject(with: Data(snap.detail.utf8))) as? [String: Any] ?? [:]
+            RemoteLogger.log(category: "audio", event: "sound_settings", message: snap.key, detail: detail)
+        }
+    }
+
+    /// Someone turned on an advanced option whose basic setting is off.
+    func noteBlocked(_ rule: AdvancedRule) {
+        RemoteLogger.log(category: "audio", event: "advanced_sound_needs_basic", message: rule.key, detail: ["option": rule.key, "needs": rule.needs])
+    }
+
+    private var snapshotTask: Task<Void, Never>?
 
     func applyContour() {
         guard AudioPlayerManager.shared?.isUsingRustEngine == true else { return }
@@ -130,7 +170,7 @@ final class SoundLabService: ObservableObject {
     /// The boost for this track: the setting, evened out by the track's
     /// measured loudness (ReplayGain 2 reference = -18 LUFS).
     func trackBoost(settingDB: Float, replayGainLinear: Float?) -> Float {
-        guard settings.boostTrackAware, settingDB > 0 else { return settingDB }
+        guard live.boostTrackAware, settingDB > 0 else { return settingDB }
         let lufs = replayGainLinear.flatMap { $0 > 0 && $0 != 1 ? -18 - 20 * log10($0) : nil }
         return boostTrackAmount(settingDb: settingDB, trackLufs: lufs)
     }
@@ -147,18 +187,19 @@ final class SoundLabService: ObservableObject {
     /// Auto EQ chose `gains` for `songID`: learn from the previous song's
     /// final EQ if the listener changed it, then add the learned taste.
     func autoEQPicked(songID: String, gains: [Float], previousFinal: [Float]?) -> [Float] {
-        if settings.eqLearn, let prev = autoPick, prev.songID != songID, let final = previousFinal,
+        let learn = live.eqLearn
+        if learn, let prev = autoPick, prev.songID != songID, let final = previousFinal,
            final.count == 10, zip(prev.gains, final).contains(where: { abs($0 - $1) > 0.4 }) {
             eqTasteLearn(autoGains: prev.gains, finalGains: final)
         }
         autoPick = (songID, gains)
-        return settings.eqLearn ? eqTasteApply(autoGains: gains) : gains
+        return learn ? eqTasteApply(autoGains: gains) : gains
     }
 
     // MARK: Haptics
 
     func hapticScale(energy: Float?) -> Float {
-        guard settings.hapticsAdaptive else { return 1 }
+        guard live.hapticsAdaptive else { return 1 }
         let device = UIDevice.current
         device.isBatteryMonitoringEnabled = true
         let thermal: UInt8 = {
@@ -179,7 +220,7 @@ final class SoundLabService: ObservableObject {
     private func restartWatchTimer() {
         watchTimer?.invalidate()
         watchTimer = nil
-        guard settings.watchTaps else { return }
+        guard live.watchTaps else { return }
         // Every 5 s, the next 6 s of beats (a little overlap; the watch
         // replaces the previous batch).
         watchTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
@@ -264,5 +305,15 @@ final class SoundLabService: ObservableObject {
         guard !items.isEmpty else { return }
         streamCachePrefetch(items: items)
         appLog("Smart offline: warming \(items.count) likely-next songs", category: "background")
+    }
+}
+
+
+extension AudioSettings {
+    /// The basic settings the advanced ones depend on or override.
+    var basicSound: BasicSound {
+        BasicSound(equalizer: equalizerEnabled, autoEq: autoEQEnabled, bassBoost: bassBoostEnabled, reverb: reverbEnabled,
+                   nightMode: nightModeEnabled ?? false, replayGain: replayGainEnabled, eightD: eightDAudioEnabled ?? false,
+                   spatial: spatialAudioEnabled ?? false, mono: monoAudioEnabled ?? false, musicHaptics: musicHapticsEnabled ?? false)
     }
 }

@@ -247,6 +247,9 @@ extension AudioPlayerManager {
 
     func applyRustSettings() {
         let s = audioSettings
+        // Advanced Sound Options win over the basic setting doing the same
+        // job (core `sound_rules`): e.g. 8D Pro holds 8D Audio off.
+        let eff = effectiveBasic(basic: s.basicSound, lab: SoundLabService.shared.settings)
         applyRustVolume()
         // Pitch-preserving speed + pitch shift (WSOLA) — re-opens the deck at
         // the current position when they change.
@@ -256,21 +259,21 @@ extension AudioPlayerManager {
             rustNextPath = nil
             queueRustGaplessNext()
         }
-        Self.rust.setEqWith(gainsDb: effectiveEqGains(bands: s.eqBands, eqEnabled: s.equalizerEnabled,
-                                                       bassBoostEnabled: s.bassBoostEnabled, bassBoostGain: s.bassBoostGain),
-                            enabled: s.equalizerEnabled || s.bassBoostEnabled,
+        Self.rust.setEqWith(gainsDb: effectiveEqGains(bands: s.eqBands, eqEnabled: eff.equalizer,
+                                                       bassBoostEnabled: eff.bassBoost, bassBoostGain: s.bassBoostGain),
+                            enabled: eff.equalizer || eff.bassBoost,
                             loudnessMatch: s.eqLoudnessMatch ?? true)
         // The active LumiFX effect may bring its own room and character; it
         // sits on top of (never overwrites) the listener's reverb setting.
         let fx = AudioEffectsService.fx(s.activeEffectID)
-        var wet = s.reverbEnabled ? min(max(s.reverbWetDryMix, 0), 100) / 100 : 0
+        var wet = eff.reverb ? min(max(s.reverbWetDryMix, 0), 100) / 100 : 0
         var room = s.reverbPreset.rawValue
         if let fxWet = fx?.reverbWet, let fxRoom = fx?.reverbPreset {
             wet = min(max(fxWet, 0), 100) / 100
             room = fxRoom
         }
         Self.rust.setEffects(reverbWet: wet, reverbPreset: room,
-                             mono: s.monoAudioEnabled == true, nightMode: s.nightModeEnabled == true)
+                             mono: eff.mono, nightMode: eff.nightMode)
         Self.rust.setCharacter(character: fx?.character ?? AudioEffectsService.neutralCharacter)
         applyRustModulation()
         applyRustSpatial()
@@ -318,7 +321,7 @@ extension AudioPlayerManager {
     /// tracking (Crossfeed isn't tracked).
     func applyRustSpatial() {
         guard isUsingRustEngine else { return }
-        let on = audioSettings.spatialAudioEnabled == true
+        let on = effectiveBasic(basic: audioSettings.basicSound, lab: SoundLabService.shared.settings).spatial
         let room = audioSettings.lumiSpaceMode
         let mode: SpatialMode
         if !on {
@@ -355,7 +358,9 @@ extension AudioPlayerManager {
     /// 8D rotation / tremolo state -> engine modulation.
     func applyRustModulation() {
         guard isUsingRustEngine else { return }
-        let pan = (is8DActive || audioSettings.eightDAudioEnabled == true) ? Float(rotationHz) : 0
+        // 8D Pro (Advanced Sound Options) replaces the basic rotation.
+        let eightD = (is8DActive || audioSettings.eightDAudioEnabled == true) && SoundLabService.shared.settings.orbitBars == 0
+        let pan = eightD ? Float(rotationHz) : 0
         let trem = isTremoloActive ? Float(tremoloFrequency) : 0
         Self.rust.setModulation(panHz: pan, tremoloHz: trem, tremoloDepth: isTremoloActive ? tremoloDepth : 0,
                                 vibratoHz: isVibratoActive ? Float(vibratoFrequency) : 0,
