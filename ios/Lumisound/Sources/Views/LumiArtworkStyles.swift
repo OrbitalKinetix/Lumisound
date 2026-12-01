@@ -421,31 +421,39 @@ struct BioluminescentTideArtworkView: View {
 
     var body: some View {
         StyleStage(song: song, isPlaying: isPlaying) { t, c1, _ in
+            let bobD: Double = -28 + sin(t * 0.8) * 5
+            let bob = CGFloat(bobD)
             ZStack {
                 Color(red: 0.01, green: 0.04, blue: 0.08)
                 Canvas { ctx, size in
                     for layer in 0..<3 {
                         var p = Path()
-                        let base = size.height * (0.66 + 0.08 * CGFloat(layer))
+                        // Explicit Double -> CGFloat steps for older Swift (Xcode 26.3).
+                        let lf = CGFloat(layer), ld = Double(layer)
+                        let base: CGFloat = size.height * (0.66 + 0.08 * lf)
+                        let speed: Double = 0.9 + ld * 0.3
                         p.move(to: CGPoint(x: 0, y: size.height))
                         var x: CGFloat = 0
                         while x <= size.width {
-                            p.addLine(to: CGPoint(x: x, y: base + CGFloat(sin(Double(x) / 30 + t * (0.9 + Double(layer) * 0.3)) * 8)))
+                            let wave: Double = sin(Double(x) / 30 + t * speed) * 8
+                            p.addLine(to: CGPoint(x: x, y: base + CGFloat(wave)))
                             x += 6
                         }
                         p.addLine(to: CGPoint(x: size.width, y: size.height))
                         p.closeSubpath()
-                        ctx.fill(p, with: .color(Color.cyan.opacity(0.12 + 0.08 * Double(layer))))
+                        let fillAlpha: Double = 0.12 + 0.08 * ld
+                        ctx.fill(p, with: .color(Color.cyan.opacity(fillAlpha)))
                         ctx.stroke(p, with: .color(c1.opacity(0.5)), lineWidth: 1)
                     }
                     for i in 0..<26 {
                         let x = CGFloat((i * 97) % 300)
-                        let y = size.height - CGFloat((t * 12 + Double(i * 23)).truncatingRemainder(dividingBy: 300))
+                        let rise: Double = (t * 12 + Double(i * 23)).truncatingRemainder(dividingBy: 300)
+                        let y: CGFloat = size.height - CGFloat(rise)
                         ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 2.5, height: 2.5)), with: .color(Color.cyan.opacity(0.7)))
                     }
                 }
                 Cover(song: song, size: 170, radius: 18, glow: .cyan)
-                    .offset(y: -28 + CGFloat(sin(t * 0.8)) * 5)
+                    .offset(y: bob)
             }
             .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         }
