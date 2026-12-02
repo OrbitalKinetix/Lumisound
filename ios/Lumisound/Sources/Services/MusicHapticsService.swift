@@ -1,19 +1,22 @@
 import AVFoundation
 import CoreHaptics
 import Foundation
+import UIKit
 
 /// Music Haptics: plays each track's haptic score in step with what you hear.
 ///
 /// Everything musical lives in the Rust core (rust/core/src/haptics.rs):
 /// the full-track analysis that turns kicks into deep thumps, snares into
 /// firm taps, hats into light ticks and sustained bass into a rumble that
-/// follows it, and the scheduler that times each event against the engine
-/// position, the output latency (Bluetooth adds ~0.3 s) and the playback
-/// speed, and notices seeks. This class only feeds the scheduled cues to
-/// Core Haptics, a short look-ahead at a time.
+/// follows it, the beat layer that makes sure every beat is felt, and the
+/// scheduler that times each event against the engine position, the output
+/// latency (Bluetooth adds ~0.3 s) and the playback speed, and notices
+/// seeks. This class only feeds the scheduled cues to Core Haptics, a short
+/// look-ahead at a time, and keeps the Core Haptics engine alive.
 ///
 /// Scores are cached per file; the next track in the queue is analysed
-/// ahead so haptics are there from its first beat.
+/// ahead so haptics are there from its first beat. Cloud and streamed
+/// tracks use their downloaded copy (stream cache) once it is there.
 @MainActor
 final class MusicHapticsService {
     static let shared = MusicHapticsService()
@@ -46,12 +49,24 @@ final class MusicHapticsService {
     /// How often cues are handed over, and how far ahead they reach.
     private static let tickInterval: TimeInterval = 0.15
     private static let lookahead: Double = 0.45
+    /// Retry spacing for an engine iOS stopped, and for a stream whose
+    /// downloaded copy isn't there yet.
+    private static let restartInterval: TimeInterval = 1.0
+    private static let pendingFileInterval: TimeInterval = 1.5
 
     private var engine: CHHapticEngine?
     private var timer: Timer?
     private var isRunning = false
+    /// iOS stopped the Core Haptics engine (interruption, background,
+    /// server reset): restart it before handing over more cues.
+    private var engineStopped = false
+    private var lastRestartAttempt = Date.distantPast
+    private var lastFailureLog = Date.distantPast
     private var scheduler: HapticScheduler?
     private var scoreSongID: String?
+    /// The song whose file isn't local yet (stream still downloading).
+    private var pendingFileSongID: String?
+    private var lastPendingCheck = Date.distantPast
     private var scoreTask: Task<Void, Never>?
     private var prewarmedSongID: String?
     /// Players handed to Core Haptics with the time their last cue ends.
@@ -88,7 +103,7 @@ final class MusicHapticsService {
         }
         hapticEngine.stoppedHandler = { [weak self] reason in
             appLog("Music Haptics engine stopped: \(reason.rawValue)", category: "audio")
-            Task { @MainActor in self?.players.removeAll() }
+            Task { @MainActor in self?.markEngineStopped() }
         }
         do {
             try hapticEngine.start()
@@ -97,6 +112,7 @@ final class MusicHapticsService {
             return
         }
         engine = hapticEngine
+        engineStopped = false
         isRunning = true
         timer = Timer.scheduledTimer(withTimeInterval: Self.tickInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
@@ -106,11 +122,41 @@ final class MusicHapticsService {
         appLog("Music Haptics on (\(Self.strength.title))", category: "audio")
     }
 
+    private func markEngineStopped() {
+        guard isRunning else { return }
+        engineStopped = true
+        players.removeAll()
+        scheduler?.reset()
+    }
+
     private func restartAfterEngineReset() {
         guard isRunning else { return }
         players.removeAll()
         scheduler?.reset()
-        try? engine?.start()
+        engineStopped = (try? engine?.start()) == nil
+    }
+
+    /// Bring a stopped engine back (throttled). iOS stops it when the
+    /// audio session is interrupted or the app goes to the background; it
+    /// used to stay stopped for good, so haptics went silent until Music
+    /// Haptics was switched off and on again.
+    private func restartIfStopped() -> Bool {
+        guard engineStopped else { return true }
+        guard UIApplication.shared.applicationState != .background,
+              Date().timeIntervalSince(lastRestartAttempt) >= Self.restartInterval,
+              let engine else { return false }
+        lastRestartAttempt = Date()
+        do {
+            try engine.start()
+            engineStopped = false
+            players.removeAll()
+            scheduler?.reset()
+            appLog("Music Haptics engine restarted", category: "audio")
+            return true
+        } catch {
+            logFailure("Music Haptics: engine restart failed (\(error.localizedDescription))")
+            return false
+        }
     }
 
     private func stop() {
@@ -121,14 +167,30 @@ final class MusicHapticsService {
         scheduler?.reset()
         engine?.stop()
         engine = nil
+        engineStopped = false
         isRunning = false
         scoreTask?.cancel()
         scoreTask = nil
         scheduler = nil
         scoreSongID = nil
+        pendingFileSongID = nil
+    }
+
+    /// At most one failure line a minute (a dead engine used to log ~300/min).
+    private func logFailure(_ message: String) {
+        guard Date().timeIntervalSince(lastFailureLog) >= 60 else { return }
+        lastFailureLog = Date()
+        appWarn(message, category: "audio")
     }
 
     // MARK: Scores
+
+    /// A file the core can read for `song`: the song's own file, or the
+    /// downloaded copy of a cloud/streamed track (nil until it's there).
+    private nonisolated static func localFile(for song: Song?) -> URL? {
+        guard let url = song?.url else { return nil }
+        return StreamCache.localURL(for: url).flatMap { $0.isFileURL ? $0 : nil }
+    }
 
     /// Uses the cached score at once, else analyses the track off the main
     /// thread (haptics join in as soon as it's ready).
@@ -138,7 +200,13 @@ final class MusicHapticsService {
         scheduler = nil
         stopPlayers()
         scoreTask?.cancel()
-        guard let url = song.url, url.isFileURL else { return }
+        guard let url = Self.localFile(for: song) else {
+            // A stream still downloading: try again in a moment.
+            pendingFileSongID = song.url == nil ? nil : song.id
+            lastPendingCheck = Date()
+            return
+        }
+        pendingFileSongID = nil
         let path = url.standardizedFileURL.path
         if let score = hapticScoreCached(path: path) {
             // The Haptics Brain's corrections (learned per track and globally).
@@ -153,8 +221,9 @@ final class MusicHapticsService {
             if let score {
                 self.scheduler = HapticScheduler(score: hapticBrainApply(score: score))
                 let s = score.stats()
-                appLog(String(format: "Music Haptics: \"%@\" — %d hits (%d low / %d mid / %d high), %.0fs rumble, analysed at %.0fx",
-                              url.lastPathComponent, s.transients, s.lowHits, s.midHits, s.highHits, s.continuousSecs, s.analysisXRealtime),
+                appLog(String(format: "Music Haptics: \"%@\" — %d hits (%d low / %d mid / %d high), %.0fs rumble, %d beats at %.0f BPM (confidence %.2f, %d recovered, %d pulses), analysed at %.0fx",
+                              url.lastPathComponent, s.transients, s.lowHits, s.midHits, s.highHits, s.continuousSecs,
+                              s.beats, s.bpm, s.beatConfidence, s.recoveredHits, s.pulseFills, s.analysisXRealtime),
                        category: "audio")
             } else {
                 appWarn("Music Haptics: could not analyse \"\(url.lastPathComponent)\"", category: "audio")
@@ -166,7 +235,7 @@ final class MusicHapticsService {
     /// Analyse the next queued track ahead of time (cached on disk).
     private func prewarmNext() {
         guard let next = AudioPlayerManager.shared?.peekNextSong(), next.id != prewarmedSongID,
-              let url = next.url, url.isFileURL else { return }
+              let url = Self.localFile(for: next) else { return }
         prewarmedSongID = next.id
         guard hapticScoreCached(path: url.standardizedFileURL.path) == nil else { return }
         Task.detached(priority: .utility) { _ = await Self.analyze(url: url) }
@@ -189,8 +258,19 @@ final class MusicHapticsService {
             stop()
             return
         }
-        if player.currentSong?.id != scoreSongID { loadScore(for: player.currentSong) }
+        if player.currentSong?.id != scoreSongID {
+            loadScore(for: player.currentSong)
+        } else if pendingFileSongID == scoreSongID, pendingFileSongID != nil,
+                  Date().timeIntervalSince(lastPendingCheck) >= Self.pendingFileInterval {
+            // The stream's downloaded copy may be there now.
+            lastPendingCheck = Date()
+            if Self.localFile(for: player.currentSong) != nil {
+                scoreSongID = nil
+                loadScore(for: player.currentSong)
+            }
+        }
         pruneFinishedPlayers()
+        guard restartIfStopped() else { return }
         guard let scheduler, let engine else { return }
         let session = AVAudioSession.sharedInstance()
         let latency = session.outputLatency + session.ioBufferDuration
@@ -231,7 +311,13 @@ final class MusicHapticsService {
             try p.start(atTime: CHHapticTimeImmediate)
             players.append((p, Date().addingTimeInterval(end)))
         } catch {
-            appLog("Music Haptics: pattern failed (\(error.localizedDescription))", category: "audio")
+            let code = (error as NSError).code
+            if code == CHHapticError.Code.engineNotRunning.rawValue || code == CHHapticError.Code.serverInterrupted.rawValue {
+                // The engine died under us: restart it on the next tick,
+                // re-issuing the cues it missed.
+                markEngineStopped()
+            }
+            logFailure("Music Haptics: pattern failed (\(error.localizedDescription))")
         }
     }
 

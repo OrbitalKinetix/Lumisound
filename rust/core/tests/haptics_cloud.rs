@@ -246,9 +246,19 @@ fn haptics_on_cloud_tracks() {
         if (b / a - 1.0).abs() > 0.05 {
             fails.push(format!("chunked analysis differs by {:.1}%", (b / a - 1.0) * 100.0));
         }
+        // Each piece also tracks its own beats, so recovered beats and pulses
+        // can sit a hop apart, and a piece may hear its own tempo (wanted in
+        // long DJ mixes, the only chunked tracks in the app): beat counts agree
+        // within 10 % and most events stay identical (~83 % before the beat layer).
         let matched = chunked.events().iter().filter(|e| !e.continuous && whole.events().iter().any(|w| !w.continuous && (w.time - e.time).abs() < 0.006)).count() as f64;
-        if matched / b < 0.90 {
+        eprintln!("chunked events identical: {:.0}%", matched / b * 100.0);
+        if matched / b < 0.70 {
             fails.push(format!("chunked events only {:.0}% identical", matched / b * 100.0));
+        }
+        let (wb, cb) = (whole.stats().beats as f64, chunked.stats().beats as f64);
+        eprintln!("chunked vs whole: {cb} vs {wb} beats, {:.1} vs {:.1} BPM", chunked.stats().bpm, whole.stats().bpm);
+        if wb > 0.0 && (cb / wb - 1.0).abs() > 0.10 {
+            fails.push(format!("chunked beats differ by {:.1}%", (cb / wb - 1.0) * 100.0));
         }
     }
     // Cache round trip on the last track.

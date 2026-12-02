@@ -44,17 +44,18 @@ final class HapticsBrainService {
     /// Learn from a track in the background (once per song per launch;
     /// analysis is cached, so later observations are cheap).
     private func observe(_ song: Song) {
-        guard !observing, !observed.contains(song.id), let url = song.url, url.isFileURL else { return }
+        guard !observing, !observed.contains(song.id), let url = song.url else { return }
         observing = true
         observed.insert(song.id)
-        let path = url.standardizedFileURL.path
         let key = "\(song.title)|\(song.artist)|\(Int(song.duration.rounded()))"
         Task.detached(priority: .background) {
             // Never compete with a hot phone: wait for headroom, else skip.
             if await HeatGovernor.waitForHeadroom(job: "hapticsBrain", maxWait: 30) {
                 // Give the playing track's own work (start, haptics, analysis) a head start.
                 try? await Task.sleep(nanoseconds: 8_000_000_000)
-                if let l = hapticBrainObserve(path: path, trackKey: key) {
+                // Cloud and streamed tracks: their downloaded copy (there by now).
+                if let file = StreamCache.localURL(for: url), file.isFileURL,
+                   let l = hapticBrainObserve(path: file.standardizedFileURL.path, trackKey: key) {
                     await MainActor.run {
                         appLog(String(format: "Haptics Brain: learned \"%@\" — %.0f BPM, confidence %.2f, offset %+.0f ms, groove F1 %.2f → %.2f",
                                       song.displayName, l.period > 0 ? 60 / l.period : 0, l.confidence, l.offset * 1000,

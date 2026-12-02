@@ -347,6 +347,11 @@ Full history and decisions: [`../RUST-PORT.md`](../RUST-PORT.md). Swift is views
 - Phase H: delete superseded Swift (AVAudioEngine graph etc.).
 - tvOS/watchOS: show Often Skipped / use Smart Shuffle there too.
 - Verify Music Haptics feel and timing on device (AirPods vs speaker latency).
+- 2026-12-01: MusicHapticsService restarts the Core Haptics engine after iOS stops it (interruption /
+  background; telemetry showed ~300 failed patterns a minute, error -4805, haptics dead until toggled),
+  logs a failure at most once a minute, and plays cloud/streamed tracks from their stream-cache copy
+  (they had no haptics at all). HapticsBrainService observes streamed tracks the same way.
+- Verify on device: haptics come back after locking the phone / a call / Siri; cloud tracks beat.
 
 ## Done (2026-11-09)
 - `Services/RadioService.swift`: Lumisound Radio sessions (start/refill/feedback), mode picker on Auto-Radio long-press.

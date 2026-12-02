@@ -157,6 +157,8 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 
 ## 2026-11-09
 - [x] routes/radio.rs (Lumisound Radio), routes/haptics.rs (Haptics Brain), lyricsgen.rs (Aria Lyrics), realness.rs.
+- [x] 2026-12-01 routes/haptics.rs: model v2 (kick trust never below 1.0); a stored v1 model is replaced by
+  a fresh one on first load (it had learned to weaken kicks and stop filling beats).
 - [ ] Aria Lyrics: cache Demucs vocals per track hash (re-runs skip separation).
 
 ## 2026-11-11 (Rich Presence)

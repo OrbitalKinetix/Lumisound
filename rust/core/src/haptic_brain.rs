@@ -33,8 +33,11 @@ use crate::haptics::{HapticEvent, HapticScore};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 
-const LESSONS: &str = "haptic_brain_v1";
-const MODEL_KEY: &str = "haptic_brain_model_v1";
+const LESSONS: &str = "haptic_brain_v2";
+const MODEL_KEY: &str = "haptic_brain_model_v2";
+/// Models older than this were learned from pre-beat-layer scores (and
+/// learned to weaken kicks): ignored.
+pub const MODEL_VERSION: u32 = 2;
 /// A cue belongs to a beat (or half-beat) within this distance.
 const ON_GRID: f64 = 0.035;
 
@@ -70,7 +73,7 @@ pub struct HapticModel {
 
 impl Default for HapticModel {
     fn default() -> Self {
-        Self { bias: 0.0, drop_below: 0.25, fill_strength: 0.35, band_trust: vec![1.0, 1.0, 1.0], evidence: 0, version: 1 }
+        Self { bias: 0.0, drop_below: 0.25, fill_strength: 0.35, band_trust: vec![1.0, 1.0, 1.0], evidence: 0, version: MODEL_VERSION }
     }
 }
 
@@ -231,18 +234,58 @@ pub fn grid_f1(events: &[HapticEvent], period: f64, phase: f64) -> f64 {
     if precision + recall <= 0.0 { 0.0 } else { 2.0 * precision * recall / (precision + recall) }
 }
 
-/// Apply a lesson + model to events (pure).
-pub fn apply_events(events: &[HapticEvent], lesson: &HapticLesson, model: &HapticModel, drop_below: f64, fill: f64) -> Vec<HapticEvent> {
+/// The beat nearest to `t` in a sorted beat list, and the beat spacing there.
+fn nearest_in(beats: &[f64], t: f64) -> Option<(f64, f64)> {
+    if beats.len() < 2 {
+        return None;
+    }
+    let i = beats.partition_point(|b| *b < t).clamp(1, beats.len() - 1);
+    let (a, b) = (beats[i - 1], beats[i]);
+    let near = if (t - a).abs() <= (b - t).abs() { a } else { b };
+    Some((near, b - a))
+}
+
+/// Distance from `t` to the nearest beat or half-beat of a tracked beat list.
+fn off_beats(beats: &[f64], t: f64) -> f64 {
+    match nearest_in(beats, t) {
+        Some((b, step)) => {
+            let d = (t - b).abs();
+            d.min((d - step / 2.0).abs())
+        }
+        None => f64::INFINITY,
+    }
+}
+
+/// Grid F1 against a tracked beat list (the analyzer's beat layer).
+pub fn grid_f1_beats(events: &[HapticEvent], beats: &[f64]) -> f64 {
+    let tr: Vec<f64> = events.iter().filter(|e| !e.continuous).map(|e| e.time).collect();
+    if tr.is_empty() || beats.len() < 2 {
+        return 0.0;
+    }
+    let on = tr.iter().filter(|t| off_beats(beats, **t) < ON_GRID).count();
+    let precision = on as f64 / tr.len() as f64;
+    let hit = beats.iter().filter(|b| {
+        let i = tr.partition_point(|x| *x < **b - ON_GRID);
+        i < tr.len() && tr[i] <= **b + ON_GRID
+    });
+    let recall = hit.count() as f64 / beats.len() as f64;
+    if precision + recall <= 0.0 { 0.0 } else { 2.0 * precision * recall / (precision + recall) }
+}
+
+/// Apply a lesson + model to events (pure). `beats`: the analyzer's
+/// tracked beats; when present the analyzer already recovered and filled
+/// beats and softened off-beat hits, so only timing and band trust apply.
+pub fn apply_events(events: &[HapticEvent], lesson: &HapticLesson, model: &HapticModel, drop_below: f64, fill: f64, beats: &[f64]) -> Vec<HapticEvent> {
     let shift = (lesson.offset + model.bias).clamp(-0.03, 0.03);
-    let gridded = lesson.period > 0.0 && lesson.confidence >= 0.45;
+    let beat_layer = beats.len() >= 16;
+    let gridded = !beat_layer && lesson.period > 0.0 && lesson.confidence >= 0.45;
     let mut out: Vec<HapticEvent> = Vec::with_capacity(events.len() + 16);
     for e in events {
         let mut e = e.clone();
         e.time = (e.time + shift).max(0.0);
         if !e.continuous {
             let band = band_of(&e);
-            let trust = model.band_trust.get(band).copied().unwrap_or(1.0).clamp(0.5, 1.3) as f32;
-            e.intensity = (e.intensity * trust).clamp(0.05, 1.0);
+            e.intensity = (e.intensity * band_trust(model, band)).clamp(0.05, 1.0);
             if gridded && band > 0 {
                 let off = (e.time - nearest_beat(e.time, lesson.period, lesson.phase, 0.5)).abs() >= ON_GRID;
                 if off && (e.intensity as f64) < drop_below {
@@ -275,16 +318,34 @@ pub fn apply_events(events: &[HapticEvent], lesson: &HapticLesson, model: &Hapti
     out
 }
 
-/// Observe a score: fit the pulse, measure the offset, try candidate
-/// settings, and return the lesson plus what it teaches the model.
-pub fn observe_events(events: &[HapticEvent], prior: Option<&HapticLesson>, model: &HapticModel) -> (HapticLesson, f64, f64, Vec<f64>) {
-    let (mut period, mut phase, mut conf) = fit_pulse(events);
+/// Trust in a band's hits. Kicks carry the beat: never trusted less than
+/// neutral (the v1 model learned to weaken them, so beats went missing).
+fn band_trust(model: &HapticModel, band: usize) -> f32 {
+    let t = model.band_trust.get(band).copied().unwrap_or(1.0).clamp(0.5, 1.3);
+    (if band == 0 { t.max(1.0) } else { t }) as f32
+}
+
+/// Observe a score: fit the pulse (or take the analyzer's beats), measure
+/// the offset, try candidate settings, and return the lesson plus what it
+/// teaches the model.
+pub fn observe_events(events: &[HapticEvent], prior: Option<&HapticLesson>, model: &HapticModel, beats: &[f64], beat_confidence: f64) -> (HapticLesson, f64, f64, Vec<f64>) {
+    let beat_layer = beats.len() >= 16;
+    let (mut period, mut phase, mut conf) = if beat_layer {
+        let mut ibi: Vec<f64> = beats.windows(2).map(|w| w[1] - w[0]).collect();
+        ibi.sort_by(|a, b| a.total_cmp(b));
+        (ibi[ibi.len() / 2], beats[0], beat_confidence.clamp(0.0, 1.0))
+    } else {
+        fit_pulse(events)
+    };
     // Repeated observations of the same track: keep the more confident fit.
-    if let Some(p) = prior.filter(|p| p.confidence > conf && p.period > 0.0) {
+    if let Some(p) = prior.filter(|p| !beat_layer && p.confidence > conf && p.period > 0.0) {
         period = p.period;
         phase = p.phase;
         conf = p.confidence;
     }
+    // Distance to the groove: the tracked beats when there are some.
+    let off = |t: f64| if beat_layer { off_beats(beats, t) } else { (t - nearest_beat(t, period, phase, 0.5)).abs() };
+    let signed = |t: f64| if beat_layer { nearest_in(beats, t).map_or(0.0, |(b, _)| t - b) } else { t - nearest_beat(t, period, phase, 0.5) };
     let mut offs: Vec<f64> = Vec::new();
     let mut band_on = [0usize; 3];
     let mut band_n = [0usize; 3];
@@ -292,38 +353,45 @@ pub fn observe_events(events: &[HapticEvent], prior: Option<&HapticLesson>, mode
         for e in events.iter().filter(|e| !e.continuous) {
             let b = band_of(e);
             band_n[b] += 1;
-            let d = e.time - nearest_beat(e.time, period, phase, 0.5);
-            if d.abs() < ON_GRID {
+            if off(e.time) < ON_GRID {
                 band_on[b] += 1;
-                if e.intensity >= 0.5 && b < 2 {
+                let d = signed(e.time);
+                if e.intensity >= 0.5 && b < 2 && d.abs() < ON_GRID {
                     offs.push(-d);
                 }
             }
         }
     }
     offs.sort_by(|a, b| a.total_cmp(b));
-    let offset = if offs.len() >= 8 { offs[offs.len() / 2].clamp(-0.025, 0.025) } else { 0.0 };
-    let mut lesson = HapticLesson { period, phase, confidence: conf, offset, observations: prior.map_or(1, |p| p.observations + 1), grid_f1_before: grid_f1(events, period, phase), grid_f1_after: 0.0 };
+    // On the analyzer's own beats the onsets define the beats (the median
+    // gap is ~0 by construction), so only a pulse fit measures a lag.
+    let offset = if offs.len() >= 8 && !beat_layer { offs[offs.len() / 2].clamp(-0.025, 0.025) } else { 0.0 };
+    let f1 = |ev: &[HapticEvent]| if beat_layer { grid_f1_beats(ev, beats) } else { grid_f1(ev, period, phase) };
+    let mut lesson = HapticLesson { period, phase, confidence: conf, offset, observations: prior.map_or(1, |p| p.observations + 1), grid_f1_before: f1(events), grid_f1_after: 0.0 };
     if let Some(p) = prior {
         // Offset: running mean across observations.
         let n = p.observations as f64;
         lesson.offset = (p.offset * n + offset) / (n + 1.0);
     }
     // Try candidates; the best agreement with the groove teaches the model.
+    // (Scores with a beat layer were already corrected by the analyzer:
+    // they teach no drop/fill setting.)
     let mut best = (model.drop_below, model.fill_strength, -1.0);
-    for d in [0.0, 0.15, 0.25, 0.35, 0.45] {
-        for f in [0.0, 0.25, 0.4] {
-            let ev = apply_events(events, &lesson, model, d, f);
-            // Penalise thinning: dropping everything off-grid would game F1.
-            let kept = ev.iter().filter(|e| !e.continuous).count() as f64 / events.iter().filter(|e| !e.continuous).count().max(1) as f64;
-            let s = grid_f1(&ev, period, phase) - 0.25 * (1.0 - kept).max(0.0);
-            if s > best.2 {
-                best = (d, f, s);
+    if !beat_layer {
+        for d in [0.0, 0.15, 0.25, 0.35, 0.45] {
+            for f in [0.0, 0.25, 0.4] {
+                let ev = apply_events(events, &lesson, model, d, f, beats);
+                // Penalise thinning: dropping everything off-grid would game F1.
+                let kept = ev.iter().filter(|e| !e.continuous).count() as f64 / events.iter().filter(|e| !e.continuous).count().max(1) as f64;
+                let s = grid_f1(&ev, period, phase) - 0.25 * (1.0 - kept).max(0.0);
+                if s > best.2 {
+                    best = (d, f, s);
+                }
             }
         }
     }
-    let ev = apply_events(events, &lesson, model, model.drop_below, model.fill_strength);
-    lesson.grid_f1_after = grid_f1(&ev, period, phase);
+    let ev = apply_events(events, &lesson, model, model.drop_below, model.fill_strength, beats);
+    lesson.grid_f1_after = f1(&ev);
     let band = (0..3).map(|b| if band_n[b] == 0 { f64::NAN } else { band_on[b] as f64 / band_n[b] as f64 }).collect();
     (lesson, best.0, best.1, band)
 }
@@ -343,7 +411,9 @@ pub fn learn(model: &mut HapticModel, obs: &HapticObservation) {
         let mean = valid.iter().sum::<f64>() / valid.len() as f64;
         for (i, t) in model.band_trust.iter_mut().enumerate() {
             if let Some(v) = obs.band_on_grid.get(i).filter(|v| v.is_finite()) {
-                let target = (v / mean.max(1e-6)).clamp(0.6, 1.25);
+                // Kicks carry the beat: their trust only ever rises.
+                let lo = if i == 0 { 1.0 } else { 0.6 };
+                let target = (v / mean.max(1e-6)).clamp(lo, 1.25);
                 *t += lr * (target - *t);
             }
         }
@@ -351,6 +421,7 @@ pub fn learn(model: &mut HapticModel, obs: &HapticObservation) {
     model.bias = model.bias.clamp(-0.02, 0.02);
     model.drop_below = model.drop_below.clamp(0.0, 0.5);
     model.fill_strength = model.fill_strength.clamp(0.0, 0.5);
+    model.band_trust[0] = model.band_trust[0].max(1.0);
     model.evidence += 1;
 }
 
@@ -396,6 +467,11 @@ fn content_key(events: &[HapticEvent], duration: f64) -> String {
     hex::encode(&h.finalize()[..12])
 }
 
+/// A model from the bridge this core can use (current version, three bands).
+fn usable(m: &HapticModel) -> bool {
+    m.version >= MODEL_VERSION && m.band_trust.len() == 3
+}
+
 /// The current model (defaults until anything was learned).
 #[uniffi::export]
 pub fn haptic_brain_model() -> HapticModel {
@@ -407,7 +483,7 @@ pub fn haptic_brain_model() -> HapticModel {
 #[uniffi::export]
 pub fn haptic_brain_set_model(json: Vec<u8>) -> bool {
     let Ok(m) = serde_json::from_slice::<HapticModel>(&json) else { return false };
-    if m.band_trust.len() != 3 {
+    if !usable(&m) {
         return false;
     }
     with_store(|s| s.model = Some(m));
@@ -431,7 +507,8 @@ pub fn observe_score(score: &HapticScore, track_key: &str) -> Option<HapticLesso
     let ck = content_key(events, score.stats().duration);
     let prior = lesson_get(&ck);
     let model = haptic_brain_model();
-    let (lesson, d, f, band) = observe_events(events, prior.as_ref(), &model);
+    let st = score.stats();
+    let (lesson, d, f, band) = observe_events(events, prior.as_ref(), &model, score.beats(), st.beat_confidence as f64);
     lesson_put(&ck, &lesson);
     let obs = HapticObservation { track_key: track_key.to_string(), content_key: ck, lesson: lesson.clone(), best_drop_below: d, best_fill_strength: f, band_on_grid: band };
     with_store(|s| {
@@ -459,7 +536,7 @@ pub fn haptic_brain_outbox() -> Option<Vec<u8>> {
 pub fn haptic_brain_outbox_sent(response: Vec<u8>) {
     let v: serde_json::Value = serde_json::from_slice(&response).unwrap_or_default();
     let sent: Vec<String> = with_store(|s| std::mem::take(&mut s.outbox).into_iter().map(|o| o.content_key).collect());
-    if let Some(m) = v.get("model").and_then(|m| serde_json::from_value::<HapticModel>(m.clone()).ok()) {
+    if let Some(m) = v.get("model").and_then(|m| serde_json::from_value::<HapticModel>(m.clone()).ok()).filter(usable) {
         with_store(|s| s.model = Some(m));
     }
     apply_consensus(&v, &sent);
@@ -469,11 +546,11 @@ pub fn haptic_brain_outbox_sent(response: Vec<u8>) {
 fn apply_consensus(v: &serde_json::Value, _sent: &[String]) {
     if let Some(t) = v.get("tracks").and_then(|t| t.as_object()) {
         for (k, l) in t {
-            if let Ok(mut l) = serde_json::from_value::<HapticLesson>(l.clone()) {
-                if lesson_get(k).is_none_or(|mine| l.confidence >= mine.confidence || l.observations > mine.observations) {
-                    l.observations = l.observations.max(1);
-                    lesson_put(k, &l);
-                }
+            if let Ok(mut l) = serde_json::from_value::<HapticLesson>(l.clone())
+                && lesson_get(k).is_none_or(|mine| l.confidence >= mine.confidence || l.observations > mine.observations)
+            {
+                l.observations = l.observations.max(1);
+                lesson_put(k, &l);
             }
         }
     }
@@ -510,8 +587,8 @@ pub fn haptic_brain_apply(score: Arc<HapticScore>) -> Arc<HapticScore> {
             }
         }
     };
-    let ev = apply_events(events, &lesson, &model, model.drop_below, model.fill_strength);
-    Arc::new(HapticScore::from_events(ev, score.stats()))
+    let ev = apply_events(events, &lesson, &model, model.drop_below, model.fill_strength, score.beats());
+    Arc::new(score.with_events(ev))
 }
 
 #[cfg(test)]
@@ -552,7 +629,7 @@ mod tests {
         assert!(c > 0.5, "confidence {c}");
         let d = ((ph - 0.412) / 0.5).rem_euclid(1.0);
         assert!(d.min(1.0 - d) * 0.5 < 0.01, "phase {ph}");
-        let (l, d, f, _) = observe_events(&ev, None, &HapticModel::default());
+        let (l, d, f, _) = observe_events(&ev, None, &HapticModel::default(), &[], 0.0);
         assert!(l.offset.abs() < 0.006, "offset vs the fitted phase {}", l.offset);
         assert!(d > 0.0, "stray ticks should be worth dropping: {d}");
         assert!(f > 0.0, "missing beats should be worth filling: {f}");
@@ -562,8 +639,8 @@ mod tests {
     fn apply_improves_grid_agreement() {
         let ev = groove();
         let model = HapticModel { drop_below: 0.25, fill_strength: 0.35, ..Default::default() };
-        let (l, _, _, _) = observe_events(&ev, None, &model);
-        let out = apply_events(&ev, &l, &model, model.drop_below, model.fill_strength);
+        let (l, _, _, _) = observe_events(&ev, None, &model, &[], 0.0);
+        let out = apply_events(&ev, &l, &model, model.drop_below, model.fill_strength, &[]);
         let (b, a) = (grid_f1(&ev, l.period, l.phase), grid_f1(&out, l.period, l.phase));
         assert!(a > b + 0.03, "F1 {b:.3} -> {a:.3}");
         // Strong cues are never dropped.
@@ -596,10 +673,49 @@ mod tests {
             t += 0.2 + (seed >> 8) as f64 / (1u32 << 24) as f64 * 0.9;
             ev.push(tr(t, 0.3, 0.5));
         }
-        let (l, _, _, _) = observe_events(&ev, None, &HapticModel::default());
-        let out = apply_events(&ev, &l, &HapticModel::default(), 0.25, 0.35);
+        let (l, _, _, _) = observe_events(&ev, None, &HapticModel::default(), &[], 0.0);
+        let out = apply_events(&ev, &l, &HapticModel::default(), 0.25, 0.35, &[]);
         if l.confidence < 0.45 {
             assert_eq!(out.len(), ev.len());
         }
+    }
+
+    #[test]
+    fn kicks_are_never_weakened() {
+        // Kicks rarely on the grid (syncopated) used to drag low-band trust down.
+        let mut m = HapticModel::default();
+        for _ in 0..300 {
+            let obs = HapticObservation { track_key: "k".into(), content_key: "c".into(), lesson: HapticLesson { period: 0.5, phase: 0.0, confidence: 0.9, offset: 0.0, observations: 1, grid_f1_before: 0.0, grid_f1_after: 0.0 }, best_drop_below: 0.2, best_fill_strength: 0.2, band_on_grid: vec![0.3, 0.9, 0.9] };
+            learn(&mut m, &obs);
+        }
+        assert!(m.band_trust[0] >= 1.0, "{m:?}");
+        // Even a v1-style model with low kick trust plays kicks at full strength.
+        let weak = HapticModel { band_trust: vec![0.7, 1.0, 1.0], ..Default::default() };
+        let out = apply_events(&[tr(1.0, 0.8, 0.2)], &HapticLesson { period: 0.0, phase: 0.0, confidence: 0.0, offset: 0.0, observations: 1, grid_f1_before: 0.0, grid_f1_after: 0.0 }, &weak, 0.25, 0.35, &[]);
+        assert!((out[0].intensity - 0.8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn old_models_are_ignored() {
+        let v1 = serde_json::json!({"bias": 0.001, "drop_below": 0.14, "fill_strength": 0.08, "band_trust": [0.87, 1.09, 1.02], "evidence": 571, "version": 1});
+        let m: HapticModel = serde_json::from_value(v1).unwrap();
+        assert!(!usable(&m));
+        assert!(usable(&HapticModel::default()));
+    }
+
+    #[test]
+    fn beat_layer_scores_are_not_refilled_or_thinned() {
+        // The analyzer already recovered/filled beats: the brain only
+        // shifts timing and scales bands, it adds and drops nothing.
+        let ev = groove();
+        let beats: Vec<f64> = (0..240).map(|b| 0.412 + b as f64 * 0.5).collect();
+        let model = HapticModel { drop_below: 0.45, fill_strength: 0.4, ..Default::default() };
+        let (l, d, f, band) = observe_events(&ev, None, &model, &beats, 0.8);
+        assert!((l.period - 0.5).abs() < 1e-9 && (l.confidence - 0.8).abs() < 1e-9);
+        assert_eq!((d, f), (model.drop_below, model.fill_strength), "teaches no drop/fill");
+        assert!(band[0] > 0.9, "kicks sit on the tracked beats: {band:?}");
+        let out = apply_events(&ev, &l, &model, model.drop_below, model.fill_strength, &beats);
+        assert_eq!(out.len(), ev.len());
+        assert!(grid_f1_beats(&ev, &beats) > 0.8);
     }
 }

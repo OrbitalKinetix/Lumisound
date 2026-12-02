@@ -28,6 +28,10 @@ pub fn routes() -> Router<AppState> {
         .route("/user/haptics/track", get(track_route))
 }
 
+/// Core haptic_brain::MODEL_VERSION. v1 was learned from pre-beat-layer
+/// scores and had learned to weaken kicks: replaced by a fresh model.
+pub const MODEL_VERSION: u32 = 2;
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Model {
     pub bias: f64,
@@ -40,7 +44,7 @@ pub struct Model {
 
 impl Default for Model {
     fn default() -> Self {
-        Self { bias: 0.0, drop_below: 0.25, fill_strength: 0.35, band_trust: vec![1.0, 1.0, 1.0], evidence: 0, version: 1 }
+        Self { bias: 0.0, drop_below: 0.25, fill_strength: 0.35, band_trust: vec![1.0, 1.0, 1.0], evidence: 0, version: MODEL_VERSION }
     }
 }
 
@@ -82,7 +86,9 @@ pub fn learn(model: &mut Model, obs: &Observation) {
         let mean = valid.iter().sum::<f64>() / valid.len() as f64;
         for (i, t) in model.band_trust.iter_mut().enumerate() {
             if let Some(Some(v)) = obs.band_on_grid.get(i).filter(|v| v.is_some_and(f64::is_finite)) {
-                let target = (v / mean.max(1e-6)).clamp(0.6, 1.25);
+                // Kicks carry the beat: their trust only ever rises.
+                let lo = if i == 0 { 1.0 } else { 0.6 };
+                let target = (v / mean.max(1e-6)).clamp(lo, 1.25);
                 *t += lr * (target - *t);
             }
         }
@@ -90,6 +96,7 @@ pub fn learn(model: &mut Model, obs: &Observation) {
     model.bias = model.bias.clamp(-0.02, 0.02);
     model.drop_below = model.drop_below.clamp(0.0, 0.5);
     model.fill_strength = model.fill_strength.clamp(0.0, 0.5);
+    model.band_trust[0] = model.band_trust[0].max(1.0);
     model.evidence += 1;
 }
 
@@ -114,7 +121,12 @@ pub fn merge(old: Option<Lesson>, new: &Lesson, contributors: i64) -> Lesson {
 
 async fn load_model(st: &AppState) -> Model {
     let v: Option<Value> = sqlx::query_scalar("SELECT model FROM ios_haptic_model WHERE id = 1").fetch_optional(&st.db).await.ok().flatten();
-    v.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+    current(v)
+}
+
+/// The stored model if it is the current version, else a fresh one.
+fn current(v: Option<Value>) -> Model {
+    v.and_then(|v| serde_json::from_value::<Model>(v).ok()).filter(|m| m.version >= MODEL_VERSION && m.band_trust.len() == 3).unwrap_or_default()
 }
 
 #[derive(Deserialize)]
@@ -133,7 +145,7 @@ async fn learn_route(State(st): State<AppState>, u: User, J(b): J<LearnReq>) -> 
         .execute(&mut *tx)
         .await?;
     let v: Value = sqlx::query_scalar("SELECT model FROM ios_haptic_model WHERE id = 1 FOR UPDATE").fetch_one(&mut *tx).await?;
-    let mut model: Model = serde_json::from_value(v).unwrap_or_default();
+    let mut model = current(Some(v));
     let mut tracks = serde_json::Map::new();
     for o in &b.observations {
         let key: String = o.content_key.chars().filter(|c| c.is_ascii_hexdigit()).take(32).collect();
@@ -212,6 +224,21 @@ mod tests {
         assert!(m.band_trust[0] > m.band_trust[1]);
         learn(&mut m, &obs(0.01, 0.1));
         assert_eq!(m.evidence, 500, "low-confidence observations teach nothing");
+    }
+
+    #[test]
+    fn v1_models_are_replaced_and_kicks_never_weakened() {
+        let v1 = serde_json::json!({"bias": 0.001, "drop_below": 0.14, "fill_strength": 0.08, "band_trust": [0.87, 1.09, 1.02], "evidence": 571, "version": 1});
+        let m = current(Some(v1));
+        assert_eq!(m, Model::default());
+        assert_eq!(m.version, MODEL_VERSION);
+        let mut m = Model::default();
+        let mut o = obs(0.0, 0.9);
+        o.band_on_grid = vec![Some(0.2), Some(0.9), Some(0.9)];
+        for _ in 0..300 {
+            learn(&mut m, &o);
+        }
+        assert!(m.band_trust[0] >= 1.0, "{m:?}");
     }
 
     #[test]

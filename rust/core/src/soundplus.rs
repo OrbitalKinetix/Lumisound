@@ -302,19 +302,22 @@ pub fn timed_reshuffle(items: Vec<UpcomingItem>, keep: u32, mode: ReshuffleMode,
 /// Multiplier for the haptic strength: louder/denser tracks a little more,
 /// calm ones less; and gentler when the battery is low, in Low Power Mode,
 /// or when the phone is warm (thermal state 0 nominal … 3 critical).
+/// Only ever gentler, never gone: the Taptic Engine costs little next to
+/// playback, and below ~0.3 a hit is no longer felt (a 0.6 × 0.6 back-off
+/// and a mute at "critical" made beats vanish on warm phones).
 #[uniffi::export]
 pub fn haptic_intensity_scale(energy: Option<f32>, battery: f32, low_power: bool, thermal_state: u8) -> f32 {
     let e = energy.map(|e| 0.8 + 0.4 * e.clamp(0.0, 1.0)).unwrap_or(1.0);
     let mut s = e;
     if low_power {
-        s *= 0.6;
+        s *= 0.85;
     } else if (0.0..0.2).contains(&battery) {
-        s *= 0.75;
+        s *= 0.9;
     }
     s *= match thermal_state {
         0 | 1 => 1.0,
-        2 => 0.6,
-        _ => 0.0,
+        2 => 0.85,
+        _ => 0.65,
     };
     s.clamp(0.0, 1.3)
 }
@@ -488,8 +491,11 @@ mod tests {
     fn haptics_back_off_when_the_phone_needs_it() {
         assert!((haptic_intensity_scale(None, 1.0, false, 0) - 1.0).abs() < 1e-6);
         assert!(haptic_intensity_scale(Some(1.0), 1.0, false, 0) > haptic_intensity_scale(Some(0.0), 1.0, false, 0));
-        assert!(haptic_intensity_scale(None, 1.0, true, 0) < 0.7);
-        assert_eq!(haptic_intensity_scale(None, 1.0, false, 3), 0.0);
+        assert!(haptic_intensity_scale(None, 1.0, true, 0) < 1.0);
+        assert!(haptic_intensity_scale(None, 1.0, false, 2) < 1.0);
+        // Gentler, never gone: even Low Power on a critical phone still beats.
+        let worst = haptic_intensity_scale(Some(0.0), 0.05, true, 3);
+        assert!(worst > 0.4 && worst < 0.7, "{worst}");
     }
 
     #[test]

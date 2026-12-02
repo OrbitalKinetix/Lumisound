@@ -119,11 +119,35 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 - `intro.rs`: custom Skip Silent Intros detector (3 cloud passes over all tracks, tests/intro_cloud.rs).
 - `engine::queue_next_at` (gapless start offset); decoder picks the audio track in video containers.
 
+## Done (2026-12-01) — Music Haptics training pass
+- `haptics.rs` beat layer: Ellis DP beat tracking on the band onset signal; uncovered beats recover their own
+  weak kick/snare (≥1 dB rise within ±50 ms), soft pulses fill gaps inside a steady groove (real hits on
+  both sides), hits on the beat never play below 0.35, off-beat hits play at 0.9 when the beat is clear
+  (half-beats spared), downbeat accent, density cap drops off-beat hits first. Cache `haptics_v2` / `LHS2`
+  (stores beats, BPM, beat confidence, recovered/pulse counts; also in `HapticStats`).
+- `Params` + `Features`: the analysis is parameterised and its features cached, so settings can be trained.
+- `tests/haptics_train.rs`: training harness — independent reference (1024-pt STFT log-band flux onsets +
+  Ellis DP beats; audible beat = reference beat with a reference onset ±40 ms), metrics (beats hit / felt
+  ≥0.3 / beat-vs-offbeat contrast / on-onset / density), coordinate search on half the tracks, held-out
+  report, single-knob ablations (`LUMI_SINGLE`), local-tempo A/B (`LUMI_TEMPO`).
+  Result (87 tracks): felt beats 78.5 % → 86.5 % mean, p25 69.9 % → 84.5 %, on-onset 79.1 % → 78.6 %, 6.3/s;
+  fresh 80-track set: 79.7 % → 87.3 %, p25 76.5 % → 83.7 %.
+- `haptic_brain.rs` v2: uses the analyzer's beats (no double fill/drop on beat-layer scores), kick trust
+  never below 1.0 (v1 learned 0.87), v1 models from the bridge are ignored (`MODEL_VERSION` 2).
+- `soundplus::haptic_intensity_scale`: gentler, never zero (Low Power 0.85, battery<20 % 0.9, serious 0.85,
+  critical 0.65; was 0.6 / 0.75 / 0.6 / mute).
+
 ## Open
 - Engine: join the CoreAudio audio workgroup for deck threads (os_workgroup) instead of plain QoS.
 - Skips: count a song played to the end after earlier skips as forgiveness (decrement).
-- Haptics: downbeat emphasis from the beat grid (bar-level accents).
-- Haptics: tune on a real phone (feel can't be measured on a desktop); strength presets may need adjusting.
+- Haptics: tune on a real phone (feel can't be measured on a desktop); strength presets, `beat_floor`
+  (0.35), `offbeat` (0.9) and the downbeat `accent` (0.12) are judgment calls the reference can't score.
+- Haptics: a reference that follows tempo changes (the training reference assumes one tempo per track,
+  so `Params::local_tempo` stays off until something can show it helps).
+- Haptics: chunked analysis (tracks > 450 s) sets thresholds per 300 s piece; share global statistics
+  across pieces so long mixes match a whole-track analysis more closely (~75-92 % identical now).
+- Haptics: Opus/WebM played by the AVPlayer fallback still gets no haptics (MusicHapticsService skips the
+  compatibility player; it has no sample-accurate position).
 - Intros: optional "skip silent outros" (end the track at its last sound for crossfades).
 
 ## Done (2026-11-12)
