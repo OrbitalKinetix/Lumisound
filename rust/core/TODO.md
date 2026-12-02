@@ -119,6 +119,14 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 - `intro.rs`: custom Skip Silent Intros detector (3 cloud passes over all tracks, tests/intro_cloud.rs).
 - `engine::queue_next_at` (gapless start offset); decoder picks the audio track in video containers.
 
+## Done (2026-12-02) — ReplayGain volume drop on the Rust engine
+- Report: "a second into a track the volume drops; a seek brings full volume back". ReplayGain landed
+  async after the deck opened at 0 dB (since 2026-11-23 untagged tracks are measured too, so nearly every
+  track stepped down), and `Engine::seek` reopened at the load-time gain, dropping ReplayGain.
+- `set_track_gain` now also updates the remembered gain (seeks keep it); decks glide to a new gain
+  (~0.25 s) instead of stepping; `library::replaygain_db_cached` (tag or earlier measurement, never
+  decodes) lets the app open each deck at its gain. Test: engine_quality `replaygain_glides_in_and_survives_seek`.
+
 ## Done (2026-12-02) — telemetry follow-ups (2.0.0.75–76)
 - `lock::read_tags_with`: no unlocked export for LMS3 when a reader finds nothing (its metadata section is
   authoritative); `library::artwork_embedded_info` = embedded picture + `LUMISOUND_THUMBNAIL` URL in one call.

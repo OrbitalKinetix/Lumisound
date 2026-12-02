@@ -446,6 +446,16 @@ pub fn m3u_match(data: Vec<u8>, library: Vec<M3uCandidate>) -> M3uResult {
 
 // ---- ReplayGain ---------------------------------------------------------------------------------
 
+/// `replaygain_db` when it is already known, without measuring anything or
+/// unlocking a file: the tag (read in place), else a loudness measurement
+/// made before. Instant, for the moment a track is loaded: the engine opens
+/// it at its level instead of stepping there when the measurement lands a
+/// second in (heard as the volume dropping just after a track starts).
+#[uniffi::export]
+pub fn replaygain_db_cached(path: String) -> Option<f32> {
+    lumisound_media::tags::read_replaygain_db(std::path::Path::new(&path)).or_else(|| crate::analysis::normalization_gain_cached(&path).filter(|g| *g != 0.0))
+}
+
 /// Gain (dB) to play a track at: its `REPLAYGAIN_TRACK_GAIN` tag, else the
 /// core's loudness normalization (-18 LUFS, cached). None when neither is
 /// known (undecodable file). Replaces the Swift AVFoundation tag scan + RMS

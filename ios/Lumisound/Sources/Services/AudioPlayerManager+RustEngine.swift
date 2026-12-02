@@ -129,11 +129,14 @@ extension AudioPlayerManager {
         // the track was handed to the system engine and played there later.
         // The engine loads and decodes without a running output.
         if isPlaying { guard ensureRustOutput() else { return false } }
+        // Opened at its ReplayGain when that is already known, so it starts at
+        // its level (the gain used to land a second in: an audible drop).
+        let startGain = rustStartGainDB(path: playable.path)
         Self.rustRelay.player = self
         // Speed/pitch apply to every deck the engine opens.
         _ = try? Self.rust.setSpeedPitch(speed: Double(audioSettings.speed * transientRate) * Self.togetherRate, pitchSemitones: Double(audioSettings.pitchSemitones))
         do {
-            let id = try Self.rust.load(path: playable.path, startSecs: max(0, startTime), gainDb: 0)
+            let id = try Self.rust.load(path: playable.path, startSecs: max(0, startTime), gainDb: startGain)
             rustDeckID = id
             rustNextDeckID = nil
             rustNextPath = nil
@@ -143,7 +146,7 @@ extension AudioPlayerManager {
             return false
         }
         audioFile = nil
-        resetReplayGainForNewTrack()
+        resetReplayGainForNewTrack(startGainDB: startGain)
         analyzeReplayGain(for: url)
         let probed = probeDuration(path: playable.path, cacheDir: CoreAudio.unlockDir)
         duration = probed > 0 ? probed : (currentSong?.duration ?? 0)
@@ -187,6 +190,7 @@ extension AudioPlayerManager {
         } else {
             return
         }
+        prewarmReplayGain(path: url.path)
         if audioSettings.smartCrossfadeEnabled {
             queueRustBlendNext(next: next, url: url)
             return
@@ -195,7 +199,7 @@ extension AudioPlayerManager {
         // Locked tracks are read in place by the core: nothing to prewarm.
         let path = url.path
         let start = SilenceTrimService.openingOffset(for: url)
-        guard CoreAudio.canDecode(path: path), let id = try? Self.rust.queueNextAt(path: path, startSecs: start, gainDb: 0) else { return }
+        guard CoreAudio.canDecode(path: path), let id = try? Self.rust.queueNextAt(path: path, startSecs: start, gainDb: rustStartGainDB(path: path)) else { return }
         rustNextDeckID = id
         rustNextPath = path
         rustNextStart = start
@@ -231,7 +235,7 @@ extension AudioPlayerManager {
             await MainActor.run { [weak self] in
                 guard let self, self.scheduleGeneration == gen, self.rustNextDeckID == nil,
                       self.peekNextSong()?.id == nextID, self.currentSong?.url == curURL else { return }
-                guard let id = try? Self.rust.queueBlend(path: inPath, plan: plan, gainDb: 0, equalPower: equalPower) else { return }
+                guard let id = try? Self.rust.queueBlend(path: inPath, plan: plan, gainDb: self.rustStartGainDB(path: inPath), equalPower: equalPower) else { return }
                 self.rustNextDeckID = id
                 self.rustNextPath = inPath
                 self.rustNextStart = plan.inStart
@@ -454,7 +458,8 @@ extension AudioPlayerManager {
             tempoMatch = Lumisound.beatmatchRatio(outgoingBpm: oBPM, incomingBpm: iBPM)
         }
         let introStart = SilenceTrimService.openingOffset(for: nextURL)
-        guard let id = try? Self.rust.crossfadeTo(path: path, secs: fade, startSecs: introStart, gainDb: 0,
+        let inGain = rustStartGainDB(path: path)
+        guard let id = try? Self.rust.crossfadeTo(path: path, secs: fade, startSecs: introStart, gainDb: inGain,
                                                   equalPower: equalPower, tempoMatch: tempoMatch) else {
             skipToNext(); return
         }
@@ -462,7 +467,7 @@ extension AudioPlayerManager {
         isCrossfading = true
         advanceIndex()
         currentSong = nextSong
-        resetReplayGainForNewTrack(ramped: true)
+        resetReplayGainForNewTrack(ramped: true, startGainDB: inGain)
         analyzeReplayGain(for: nextURL)
         let probed = probeDuration(path: path, cacheDir: CoreAudio.unlockDir)
         duration = probed > 0 ? probed : nextSong.duration
@@ -481,6 +486,23 @@ extension AudioPlayerManager {
         appLog(String(format: "Rust engine: crossfade %.1fs (tempo x%.3f) → %@", fade, tempoMatch, nextSong.displayName), category: "audio")
     }
 
+    // MARK: ReplayGain at load
+
+    /// The track's ReplayGain (dB) when it is already known — its tag, or a
+    /// loudness measurement made earlier (core, instant, nothing unlocked) —
+    /// else 0 until `analyzeReplayGain` measures it.
+    func rustStartGainDB(path: String) -> Float {
+        guard audioSettings.replayGainEnabled else { return 0 }
+        return replaygainDbCached(path: path) ?? 0
+    }
+
+    /// Measure the next track's loudness while this one plays (cached by the
+    /// core), so it starts at its level too.
+    func prewarmReplayGain(path: String) {
+        guard audioSettings.replayGainEnabled, replaygainDbCached(path: path) == nil else { return }
+        Task.detached(priority: .utility) { _ = replaygainDb(path: path, cacheDir: CoreAudio.unlockDir) }
+    }
+
     // MARK: Engine events
 
     func rustTrackStarted(id: UInt64) {
@@ -489,8 +511,10 @@ extension AudioPlayerManager {
         rustDeckID = id
         rustNextDeckID = nil
         rustNextPath = nil
-        Self.rust.adoptCurrent(path: path, gainDb: 0)
-        resetReplayGainForNewTrack(ramped: true)
+        // Measured while the previous track played (prewarmReplayGain): known now.
+        let startGain = rustStartGainDB(path: path)
+        Self.rust.adoptCurrent(path: path, gainDb: startGain)
+        resetReplayGainForNewTrack(ramped: true, startGainDB: startGain)
         if let url = currentSong?.url { analyzeReplayGain(for: url) }
         let probed = probeDuration(path: path, cacheDir: CoreAudio.unlockDir)
         duration = probed > 0 ? probed : (currentSong?.duration ?? 0)

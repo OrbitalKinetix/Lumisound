@@ -39,6 +39,9 @@ pub struct Deck {
     pub shared: Arc<DeckShared>,
     /// Per-track gain (ReplayGain / normalization), linear.
     pub gain: f32,
+    /// Where `gain` is gliding to (a new ReplayGain mid-track eases in over
+    /// ~0.25 s instead of stepping).
+    pub gain_target: f32,
     /// Playback speed (track seconds per output second) the deck opened with.
     pub speed: f64,
     /// (output frames, track seconds per output frame) runs from the decode
@@ -76,6 +79,26 @@ impl Nudge {
 }
 
 impl Deck {
+    /// Set the per-track gain: at once before the first frame, else gliding.
+    pub fn set_gain(&mut self, g: f32) {
+        self.gain_target = g;
+        if self.frames_played == 0 {
+            self.gain = g;
+        }
+    }
+
+    /// One output frame of the gain glide (time constant ~0.25 s).
+    #[inline]
+    pub fn glide_gain(&mut self) {
+        if self.gain != self.gain_target {
+            let k = 1.0 - (-1.0 / (0.25 * self.out_rate.max(1) as f32)).exp();
+            self.gain += (self.gain_target - self.gain) * k;
+            if (self.gain_target - self.gain).abs() < 1e-4 {
+                self.gain = self.gain_target;
+            }
+        }
+    }
+
     pub fn position(&self) -> f64 {
         self.start_offset + self.track_secs
     }
@@ -178,7 +201,7 @@ pub fn open(id: u64, path: &str, start: f64, out_rate: u32, gain: f32, speed: f6
             sh.eof.store(true, Ordering::Release);
         })
         .map_err(|e| e.to_string())?;
-    Ok(Deck { id, path: path.to_string(), start_offset: actual_start.max(0.0), frames_played: 0, out_rate, ring: cons, shared, gain, speed, segs, seg_left: 0, seg_step: speed / out_rate as f64, track_secs: 0.0, opened_at, wanted_at: None, handed_over: false })
+    Ok(Deck { id, path: path.to_string(), start_offset: actual_start.max(0.0), frames_played: 0, out_rate, ring: cons, shared, gain, gain_target: gain, speed, segs, seg_left: 0, seg_step: speed / out_rate as f64, track_secs: 0.0, opened_at, wanted_at: None, handed_over: false })
 }
 
 /// The decode thread feeds the realtime mixer: run it ahead of ordinary

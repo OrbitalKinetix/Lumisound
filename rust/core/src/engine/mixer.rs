@@ -284,7 +284,7 @@ impl Mixer {
             }
             Cmd::TrackGain(g) => {
                 if let Some(d) = self.cur.as_mut() {
-                    d.gain = g.clamp(0.0, 4.0);
+                    d.set_gain(g.clamp(0.0, 4.0));
                 }
             }
             Cmd::Eq { gains, enabled, loudness_match, glide_secs } => {
@@ -588,8 +588,9 @@ impl Mixer {
         // 30 ms equal-power swap: both decks play the same music at the same
         // spot, so the change of pitch is all that is heard.
         let xf = (self.rate as u64 * 3) / 100;
-        let gain = self.cur.as_ref().map_or(new.gain, |c| c.gain);
+        let (gain, target) = self.cur.as_ref().map_or((new.gain, new.gain_target), |c| (c.gain, c.gain_target));
         new.gain = gain;
+        new.gain_target = target;
         // Mark as already playing so the start head-start isn't waited for twice.
         new.frames_played = new.frames_played.max(1);
         let old = self.cur.replace(new).unwrap();
@@ -708,6 +709,7 @@ impl Mixer {
                         let ms = if fresh { d.opened_at.elapsed().as_secs_f64() } else { since } * 1000.0;
                         first_audio = Some((d.id, d.position(), ms));
                     }
+                    d.glide_gain();
                     let a = d.ring.pop().unwrap_or(0.0);
                     let b = d.ring.pop().unwrap_or(0.0);
                     let fi = shape(self.fade_in.next(), self.equal_power) * d.gain;

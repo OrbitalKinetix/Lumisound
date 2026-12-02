@@ -235,11 +235,13 @@ extension AudioPlayerManager {
     ///   transition. Every other caller schedules from a stopped node with
     ///   nothing currently audible on the stage, where instant is correct
     ///   (and marginally cheaper) — that stays the default.
-    func resetReplayGainForNewTrack(ramped: Bool = false) {
+    /// - Parameter startGainDB: the gain the track opened at when it was
+    ///   already known (Rust engine, `rustStartGainDB`); neutral otherwise.
+    func resetReplayGainForNewTrack(ramped: Bool = false, startGainDB: Float = 0) {
         recentLoadFailureTimestamps.removeAll()
         opusRetriedThisLoad = false
         opusTransientRetryCount = 0
-        replayGainLinearGain = 1.0
+        replayGainLinearGain = startGainDB != 0 ? powf(10, startGainDB / 20) : 1.0
         // A new track starting means any stall-recovery escalation in
         // progress (see `checkForPlaybackStall`) was about a DIFFERENT
         // track's dead spot — don't carry it over.

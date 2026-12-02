@@ -469,3 +469,37 @@ fn engine_quality_report() {
         assert!(fails.is_empty(), "quality limits not met:\n{}", fails.join("\n"));
     }
 }
+
+/// ReplayGain on the Rust engine (2.0.0.77 report: "the volume drops a
+/// second into a track; a seek brings full volume back"): a gain set while
+/// playing eases in instead of stepping, and a seek keeps it (it used to
+/// reopen the track at its load-time gain, dropping ReplayGain).
+#[test]
+#[cfg_attr(debug_assertions, ignore)]
+fn replaygain_glides_in_and_survives_seek() {
+    let d = dir();
+    let p = d.join("rg.wav");
+    wav(&p, 48_000, 10.0, &[(200.0, 0.5)]);
+    let rate = 48_000.0;
+    let rms = |x: &[f64]| (x.iter().map(|v| v * v).sum::<f64>() / x.len().max(1) as f64).sqrt();
+    let (e, _) = engine();
+    e.load(p.to_string_lossy().into(), 0.0, -12.0).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    e.play();
+    let a = left(&pump(&e, 0.6));
+    let at_load = rms(&a[a.len() / 2..]);
+    assert!(at_load > 0.01, "no audio ({at_load})");
+    // ReplayGain lands mid-track: +6 dB, eased in.
+    e.set_track_gain(-6.0);
+    let b = left(&pump(&e, 1.6));
+    let first = rms(&b[..(rate * 0.02) as usize]);
+    let settled = rms(&b[b.len() - (rate * 0.3) as usize..]);
+    assert!(first / at_load < 1.3, "gain stepped instead of gliding: {:.3} -> {:.3}", at_load, first);
+    assert!((settled / at_load - 2.0).abs() < 0.15, "gain didn't settle at +6 dB: {:.3} -> {:.3}", at_load, settled);
+    // A seek keeps the track's gain.
+    e.seek(5.0).unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    let c = left(&pump(&e, 0.6));
+    let after_seek = rms(&c[c.len() / 2..]);
+    assert!((after_seek / settled - 1.0).abs() < 0.1, "seek changed the level: {:.3} -> {:.3}", settled, after_seek);
+}

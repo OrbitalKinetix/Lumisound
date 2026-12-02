@@ -281,6 +281,12 @@ impl AudioEngine {
 
     /// ReplayGain / normalization for the playing track, in dB.
     pub fn set_track_gain(&self, gain_db: f32) {
+        // Remembered with the path: a seek reopens the track at this gain. It
+        // used to reopen at the load-time gain (0 dB), so seeking dropped
+        // ReplayGain and the track jumped back to full level until the next one.
+        if let Some(c) = self.current.lock().unwrap().as_mut() {
+            c.1 = gain_db;
+        }
         self.send(Cmd::TrackGain(db_to_lin(gain_db)));
     }
 
