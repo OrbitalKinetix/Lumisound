@@ -196,14 +196,14 @@ pub fn normalization_import_legacy(json: Vec<u8>) {
     store::save(NORM_CACHE, &m);
 }
 
-/// Gain (dB, -20…+12) that brings the middle 60 s of the track to -18 LUFS.
-/// 0 when the file can't be analysed. Cached per file name/size/mtime.
-#[uniffi::export]
 /// `normalization_gain` if it was measured before (never decodes).
 pub fn normalization_gain_cached(path: &str) -> Option<f32> {
     store::load_shared::<HashMap<String, f32>>(NORM_CACHE).get(&norm_key(path)).copied()
 }
 
+/// Gain (dB, -20…+12) that brings the middle 60 s of the track to -18 LUFS.
+/// 0 when the file can't be analysed. Cached per file name/size/mtime.
+#[uniffi::export]
 pub fn normalization_gain(path: String, cache_dir: String) -> f32 {
     let key = norm_key(&path);
     {
