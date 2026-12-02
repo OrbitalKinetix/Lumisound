@@ -184,6 +184,26 @@ fn without_rich_fields(mut a: Value) -> Value {
 }
 
 /// Discord activity for a playback state, or None to clear it.
+/// A text field every client accepts: Discord counts 2..=128 characters,
+/// Serein 128 bytes, so cut at 128 bytes on a character boundary (an
+/// all-Japanese title keeps ~42 characters) and pad a 1-character one.
+pub fn fit_text(s: &str) -> String {
+    let mut end = 0;
+    for (i, c) in s.char_indices() {
+        if i + c.len_utf8() > 128 {
+            break;
+        }
+        end = i + c.len_utf8();
+    }
+    let t = s[..end].trim_end().to_string();
+    if t.chars().count() < 2 { format!("{t} ") } else { t }
+}
+
+/// Artwork a client will show: an https link no longer than 1024 bytes.
+fn art_usable(url: &str) -> bool {
+    url.starts_with("https://") && url.len() <= 1024 && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 pub fn build_activity(state: &Value, bridge_base: &str, o: &CardOpts) -> Option<Value> {
     let (large_image, small_image, show_buttons, show_when_paused) = (o.large_image, o.small_image, o.show_buttons, o.show_when_paused);
     let title = state["title"].as_str().map(str::trim).filter(|t| !t.is_empty())?;
@@ -195,11 +215,7 @@ pub fn build_activity(state: &Value, bridge_base: &str, o: &CardOpts) -> Option<
     if sampled.is_some_and(|s| now() - s > STALE_AFTER_SECS) {
         return None;
     }
-    // Discord wants 2..=128 characters per text field.
-    let cut = |s: &str| {
-        let t: String = s.chars().take(128).collect();
-        if t.chars().count() < 2 { format!("{t} ") } else { t }
-    };
+    let cut = |s: &str| fit_text(s);
     let mut a = json!({"type": 2, "details": cut(title)});
     if let Some(artist) = state["artist"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
         a["state"] = json!(cut(&format!("by {artist}")));
@@ -215,7 +231,9 @@ pub fn build_activity(state: &Value, bridge_base: &str, o: &CardOpts) -> Option<
         }
         a["timestamps"] = ts;
     }
-    let art = state["artwork_url"].as_str().filter(|s| s.starts_with("https://") || s.starts_with("http://")).map(|s| presence_art(s, bridge_base));
+    // Discord (and Serein) only proxy https artwork, up to 1024 bytes;
+    // anything else falls back to the app's own logo asset.
+    let art = state["artwork_url"].as_str().filter(|s| s.starts_with("https://") || s.starts_with("http://")).map(|s| presence_art(s, bridge_base)).filter(|s| art_usable(s));
     let mut assets = serde_json::Map::new();
     if let Some(img) = art.as_deref().or(large_image) {
         assets.insert("large_image".into(), json!(img));
@@ -394,7 +412,7 @@ fn run() -> Result<(), String> {
                 ipc_backoff = (ipc_backoff * 2).min(Duration::from_secs(30));
                 continue;
             }
-            (ipc_backoff, waiting_logged) = (Duration::from_secs(1), false);
+            waiting_logged = false;
             // A fresh connection has no activity yet.
             last_activity = None;
         }
@@ -425,6 +443,10 @@ fn run() -> Result<(), String> {
                 Ok(()) => {
                     last_sent = t;
                     last_activity = activity;
+                    // Only a client that took a card resets the retry delay: one
+                    // that drops every card (Serein with activity it can't look
+                    // up) is retried at 1 s, 2 s ... 30 s, not every second.
+                    ipc_backoff = Duration::from_secs(1);
                 }
                 Err(ipc::SetError::Rejected(m)) => {
                     log(&format!("Discord rejected the activity ({m})"));
@@ -434,6 +456,8 @@ fn run() -> Result<(), String> {
                 Err(e) => {
                     log(&format!("Discord IPC write failed ({e}); reconnecting"));
                     conn.close();
+                    next_ipc_try = Instant::now() + ipc_backoff;
+                    ipc_backoff = (ipc_backoff * 2).min(Duration::from_secs(30));
                 }
             }
         }
@@ -522,6 +546,24 @@ mod tests {
         // No engine reported (older app): still not the title.
         let old = json!({"title": "Song", "is_playing": true, "artwork_url": "https://a/b.jpg"});
         assert_eq!(build_activity(&old, "", &opts(None, None, false)).unwrap()["assets"]["large_text"], "Lumisound");
+    }
+
+    #[test]
+    fn third_party_client_limits() {
+        // 128 bytes, not characters (Serein); never split a character.
+        let jp = "夜に駆ける".repeat(20);
+        let t = fit_text(&jp);
+        assert!(t.len() <= 128 && jp.starts_with(&t) && t.chars().count() == 42);
+        assert_eq!(fit_text("a"), "a ");
+        assert_eq!(fit_text(&"x".repeat(300)).len(), 128);
+        let st = json!({"title": jp, "artist": "YOASOBI", "is_playing": true, "artwork_url": "http://lan/cover.jpg"});
+        let a = build_activity(&st, "", &opts(Some("lumisound"), None, true)).unwrap();
+        assert!(a["details"].as_str().unwrap().len() <= 128);
+        // http artwork isn't proxied by anyone: the app's logo is used instead.
+        assert_eq!(a["assets"]["large_image"], "lumisound");
+        let long = format!("https://a/{}", "b".repeat(1100));
+        let st = json!({"title": "Song", "is_playing": true, "artwork_url": long});
+        assert_eq!(build_activity(&st, "", &opts(Some("lumisound"), None, true)).unwrap()["assets"]["large_image"], "lumisound");
     }
 
     #[test]

@@ -40,8 +40,16 @@ fn candidates() -> Vec<String> {
     bases.push("/tmp".into());
     let mut out = Vec::new();
     for b in bases {
-        for sub in ["", "app/com.discordapp.Discord", "snap.discord"] {
-            let dir = if sub.is_empty() { b.clone() } else { format!("{b}/{sub}") };
+        // Native clients (official, Serein, Vesktop...) use the base; the
+        // official Flatpak / Snap their own folders; any other Flatpak client
+        // (Serein's, Vesktop's...) `app/<its id>`.
+        let mut dirs = vec![b.clone(), format!("{b}/app/com.discordapp.Discord"), format!("{b}/snap.discord")];
+        if let Ok(apps) = std::fs::read_dir(format!("{b}/app")) {
+            let mut more: Vec<String> = apps.flatten().map(|e| e.path().to_string_lossy().into_owned()).filter(|d| !dirs.contains(d)).collect();
+            more.sort();
+            dirs.extend(more);
+        }
+        for dir in dirs {
             for i in 0..10 {
                 out.push(format!("{dir}/discord-ipc-{i}"));
             }
@@ -49,6 +57,11 @@ fn candidates() -> Vec<String> {
     }
     out
 }
+
+/// How long to wait for a Discord client's reply. Third-party clients (Serein)
+/// look the application up online before answering; a stalled one must not
+/// hang the daemon.
+const REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 impl Ipc {
     pub fn new(client_id: &str) -> Self {
@@ -66,6 +79,8 @@ impl Ipc {
             #[cfg(windows)]
             let s = std::fs::OpenOptions::new().read(true).write(true).open(&p);
             if let Ok(s) = s {
+                #[cfg(unix)]
+                let _ = (s.set_read_timeout(Some(REPLY_TIMEOUT)), s.set_write_timeout(Some(REPLY_TIMEOUT)));
                 self.stream = Some(s);
                 match self.handshake() {
                     Ok(()) => {
@@ -139,5 +154,29 @@ impl Ipc {
             let _ = self.send(OP_CLOSE, &json!({}));
         }
         self.stream = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Sends a real card through whatever Discord client is running (official,
+    /// Serein...), then clears it: LUMI_RPC_LIVE_CLIENT_ID=<app id> cargo test
+    /// -p lumisound-rpc live_client_takes_a_card -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn live_client_takes_a_card() {
+        let Ok(id) = std::env::var("LUMI_RPC_LIVE_CLIENT_ID") else { return };
+        let mut ipc = super::Ipc::new(&id);
+        ipc.connect().expect("a Discord client is running");
+        let title = crate::fit_text(&"夜に駆ける".repeat(20));
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+        let card = serde_json::json!({"type": 2, "details": title, "state": "by YOASOBI",
+            "timestamps": {"start": now, "end": now + 240_000},
+            "assets": {"large_image": "lumisound", "large_text": crate::fit_text("Rust engine · test card")},
+            "buttons": [{"label": "Listen", "url": "https://example.com"}], "status_display_type": 2});
+        ipc.set_activity(Some(card)).expect("the card is taken");
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        ipc.set_activity(None).expect("the card is cleared");
+        ipc.close();
     }
 }

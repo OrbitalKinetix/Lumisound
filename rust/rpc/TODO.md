@@ -2,6 +2,20 @@
 
 Discord Rich Presence daemon (`lumisound-discord-rpc`). History: [`RUST-PORT.md`](../../RUST-PORT.md).
 
+## Done (2026-12-02) — v2.4.0: third-party Discord clients (Serein)
+- [x] Serein (native Rust client, github.com/ViceVerse-cz/Serein) serves the same `discord-ipc-N` socket
+      once its Settings → activity sharing is on (off by default). Differences handled: text fields are
+      limited to 128 **bytes** there (Discord: 128 characters), so `fit_text` cuts at 128 bytes on a char
+      boundary (a Japanese title keeps ~42 chars instead of the whole card being refused); only `https`
+      artwork ≤ 1024 bytes is proxied (else the app's logo asset); buttons / `status_display_type` /
+      `details_url` are silently dropped, not refused. Serein drops the connection (no ERROR) when a card
+      fails its checks, so the reconnect delay now only resets after a card is taken (1 s → 30 s).
+- [x] Socket search also covers every Flatpak client folder (`$XDG_RUNTIME_DIR/app/*/discord-ipc-N`).
+- [x] 15 s read/write timeout on the socket: Serein looks the application up online before replying.
+- [x] Live check: `LUMI_RPC_LIVE_CLIENT_ID=<app id> cargo test -p lumisound-rpc live_client_takes_a_card -- --ignored`
+      passed against Serein 1.0.0-nightly.20261201. Installed in ~/.local/bin on the PC (service restarted).
+- [ ] Tag rpc/v2.4.0 (with v2.3.0) once Actions are on for OrbitalKinetix/Lumisound.
+
 ## Done (2026-11-30) — v2.3.0: zips, setup code, Windows without a console
 - [x] Setup by code: the app (Settings > Discord on your computer) shows an 8-character code (bridge
       `POST /user/rpc/setup-code`, 15 min, single use); the program trades it at `POST /rpc/setup/redeem` for
