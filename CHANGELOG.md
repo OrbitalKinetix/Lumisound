@@ -16,7 +16,10 @@ back to the commit titles, so write them here.
 ## Unreleased
 
 ### Added
+- [RPC] Works with Serein and other third-party Discord apps, including Flatpak installs.
 
 ### Changed
 
 ### Fixed
+- [RPC] Your Discord status no longer flips between "Lumisound" and the song's name.
+- [RPC] Long song titles in Japanese, Korean and other non-Latin scripts no longer hide your Discord card.
