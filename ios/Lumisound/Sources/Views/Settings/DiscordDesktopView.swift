@@ -22,6 +22,8 @@ struct DiscordDesktopView: View {
                     downloadRow("Windows", icon: "pc", url: d.windowsUrl)
                     LKDivider()
                     downloadRow("Linux", icon: "terminal", url: d.linuxUrl)
+                    LKDivider()
+                    downloadRow("macOS", icon: "laptopcomputer", url: d.macosUrl)
                 } else if let e = loadError {
                     Text(e).font(.footnote).foregroundStyle(AppTheme.error)
                     Button("Try again") { Task { await load() } }

@@ -1,6 +1,6 @@
 [package]
 name = "lumisound-rpc"
-version = "2.4.1"
+version = "2.4.2"
 edition.workspace = true
 description = "Lumisound Discord Rich Presence daemon (shows what you're playing in Lumisound on Discord)"
 

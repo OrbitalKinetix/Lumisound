@@ -206,3 +206,5 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
   /{id}/react, DELETE. Friends-only, block-aware, 40/hour, vibe dedupe within 10 min, notifications.
 - `ios_announcements.below_version`: announcement only for users whose latest iOS telemetry version is lower.
   First use: "please update" notice, below 2.0.0.48, 14 days (2026-11-15).
+- [ ] (next build slot) 2026-12-02: `/rpc/latest` now returns the gallery's hosthub-mirror URLs
+      (`RPC_DOWNLOAD_BASE`) instead of GitHub asset URLs (dead once the repo is private). Build + deploy ios-bridge.

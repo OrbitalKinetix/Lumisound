@@ -748,3 +748,6 @@ the synced default settings held pitch −0.6386; one track override held −2.5
   stretcher transient smearing when speed != 1. Pre-existing; only heard with a non-1x speed.
 - Phase H still pending: remove the AVAudioEngine graph once the fallbacks (output start failure,
   system-engine streams) also run on the core engine.
+- [ ] (next build slot, 2026-12-02) Settings → Discord on your computer: macOS download row (was Windows + Linux
+      only; the core already had `macosUrl`); settings blurb says "Windows, Mac or Linux computer". Type-check
+      against bindings, then push (CI builds + releases).

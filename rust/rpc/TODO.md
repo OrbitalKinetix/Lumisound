@@ -70,3 +70,7 @@ Discord Rich Presence daemon (`lumisound-discord-rpc`). History: [`RUST-PORT.md`
   fallback logo or small icon at all.
 - `state_url` (artist link) once playback state carries an artist URL.
 - Windows/macOS: live socket verified on Linux only (same rustls/tungstenite code on all three).
+- [ ] (next build slot, 2026-12-02) Update check asks the bridge's public `/rpc/latest` (mirror links) instead of
+      the GitHub API, which fails once the repo is private; the log names this OS's hosthub-mirror zip. Test:
+      `update_check_reads_the_bridge_and_links_the_mirror`. Needs a version bump (2.4.2) for auto-release:
+      coordinate with the session working on rust/rpc.

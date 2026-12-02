@@ -66,7 +66,7 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
         case .notifications: return "What Lumisound may tell you about."
         case .sleep: return "Fall asleep to music, wake up to it."
         case .devices: return "The Lock Screen player, car mode and accessories."
-        case .discord: return "Show what you're playing on your Discord profile, from your Windows or Linux PC."
+        case .discord: return "Show what you're playing on your Discord profile, from your Windows, Mac or Linux computer."
         case .privacy: return "App lock and your account's security."
         case .about: return "Updates, help and reporting problems."
         }

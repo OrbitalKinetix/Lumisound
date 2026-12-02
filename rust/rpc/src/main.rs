@@ -19,7 +19,6 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// While live pushes flow, a slow poll still refreshes `updated_at` (so a
 /// long track isn't judged stale) and catches anything a push missed.
 const LIVE_POLL_SECS: u64 = 30;
-const RELEASES_API: &str = "https://api.github.com/repos/OrbitalKinetix/Lumisound/releases?per_page=50";
 
 pub fn log(msg: &str) {
     let line = format!("{}  {msg}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
@@ -327,19 +326,36 @@ fn needs_send(prev: Option<&Value>, next: Option<&Value>) -> bool {
     }
 }
 
-/// Newest `rpc/v*` release on GitHub, if newer than this build.
-fn newer_release() -> Option<String> {
+/// The Apps page with every download (the same files as the links below).
+const APPS_PAGE: &str = "https://gallery.xenusanimations.studio/other-projects";
+
+/// The newest release from the Lumisound bridge (GET /rpc/latest: public, and
+/// its links point at the hosthub mirror, which keeps working when the GitHub
+/// repo is private): (version, download for this computer) if newer than this build.
+fn newer_release(bridge_base: &str) -> Option<(String, String)> {
     let http = reqwest::blocking::Client::builder().timeout(Duration::from_secs(15)).build().ok()?;
-    let v: Value = http.get(RELEASES_API).header("User-Agent", format!("lumisound-discord-rpc/{VERSION}")).send().ok()?.json().ok()?;
-    let tag = v.as_array()?.iter().filter_map(|r| r["tag_name"].as_str()).find(|t| t.starts_with("rpc/v"))?;
-    let parse = |s: &str| -> Vec<u64> { s.split('.').map(|p| p.parse().unwrap_or(0)).collect() };
-    (parse(tag.trim_start_matches("rpc/v")) > parse(VERSION)).then(|| tag.to_string())
+    let v: Value = http.get(format!("{bridge_base}/rpc/latest")).header("User-Agent", format!("lumisound-discord-rpc/{VERSION}")).send().ok()?.json().ok()?;
+    update_from(&v)
 }
 
-fn spawn_update_check() {
-    let _ = std::thread::Builder::new().name("lumisound-update-check".into()).spawn(|| loop {
-        if let Some(tag) = newer_release() {
-            log(&format!("Update available: {} (you have v{VERSION}) — https://github.com/OrbitalKinetix/Lumisound/releases/tag/{tag}", tag.trim_start_matches("rpc/")));
+/// (version, this computer's download) from a /rpc/latest answer, if newer.
+fn update_from(v: &Value) -> Option<(String, String)> {
+    if v["available"].as_bool() != Some(true) {
+        return None;
+    }
+    let latest = v["version"].as_str()?.trim_start_matches('v').to_string();
+    let parse = |s: &str| -> Vec<u64> { s.split('.').map(|p| p.parse().unwrap_or(0)).collect() };
+    if parse(&latest) <= parse(VERSION) {
+        return None;
+    }
+    let key = if cfg!(target_os = "windows") { "windows_url" } else if cfg!(target_os = "macos") { "macos_url" } else { "linux_url" };
+    Some((latest, v[key].as_str().unwrap_or(APPS_PAGE).to_string()))
+}
+
+fn spawn_update_check(bridge_base: String) {
+    let _ = std::thread::Builder::new().name("lumisound-update-check".into()).spawn(move || loop {
+        if let Some((version, url)) = newer_release(&bridge_base) {
+            log(&format!("Update available: v{version} (you have v{VERSION}) — download {url} (all downloads: {APPS_PAGE})"));
         }
         std::thread::sleep(Duration::from_secs(24 * 3600));
     });
@@ -366,7 +382,7 @@ fn run() -> Result<(), String> {
         return Err("config.json has no access_token — run `lumisound-discord-rpc login`.".into());
     };
     if config["check_updates"].as_bool() != Some(false) {
-        spawn_update_check();
+        spawn_update_check(bridge.base.clone());
     }
     let mut rpc = loop {
         match bridge.get("/user/discord-rpc-config") {
@@ -570,6 +586,22 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_check_reads_the_bridge_and_links_the_mirror() {
+        let base = "https://gallery.xenusanimations.studio/api/projects/lumisound/download?platform=";
+        let answer = |v: &str| serde_json::json!({ "available": true, "version": v, "windows_url": format!("{base}rpcwindows"), "linux_url": format!("{base}rpclinux"), "macos_url": format!("{base}rpcmacos") });
+        let (v, url) = update_from(&answer("99.0.0")).expect("newer release");
+        assert_eq!(v, "99.0.0");
+        let want = if cfg!(target_os = "windows") { "rpcwindows" } else if cfg!(target_os = "macos") { "rpcmacos" } else { "rpclinux" };
+        assert!(url.ends_with(want) && !url.contains("github"), "{url}");
+        assert!(update_from(&answer(VERSION)).is_none(), "same version is not an update");
+        assert!(update_from(&answer("0.0.1")).is_none());
+        assert!(update_from(&serde_json::json!({ "available": false })).is_none());
+        // No link for this computer: the Apps page.
+        let (_, url) = update_from(&serde_json::json!({ "available": true, "version": "99.0.0" })).unwrap();
+        assert_eq!(url, APPS_PAGE);
+    }
 
     fn opts<'a>(large: Option<&'a str>, small: Option<&'a str>, rich: bool) -> CardOpts<'a> {
         CardOpts { large_image: large, small_image: small, show_buttons: true, show_when_paused: false, status_display: StatusDisplay::Title, rich_fields: rich }

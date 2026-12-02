@@ -1429,15 +1429,19 @@ async fn rpc_latest(State(st): State<AppState>) -> Json<Value> {
     let releases = crate::routes::account::fetch_releases(&st).await;
     let rel = releases.as_array().and_then(|l| l.iter().find(|r| r["tag_name"].as_str().is_some_and(|t| t.starts_with("rpc/v")) && r["draft"].as_bool() != Some(true) && r["prerelease"].as_bool() != Some(true)));
     let Some(rel) = rel else { return Json(json!({"available": false})) };
-    let asset = |name: &str| rel["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(name))).and_then(|x| x["browser_download_url"].as_str()).map(str::to_string);
+    let has = |name: &str| rel["assets"].as_array().is_some_and(|a| a.iter().any(|x| x["name"].as_str() == Some(name)));
+    let base = std::env::var("RPC_DOWNLOAD_BASE").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "https://gallery.xenusanimations.studio/api/projects/lumisound/download?platform=".into());
+    let mirror = |platform: &str| format!("{base}{platform}");
     let version = rel["tag_name"].as_str().unwrap_or("").trim_start_matches("rpc/v").to_string();
     Json(json!({
         "available": true,
         "version": version,
         "published_at": rel["published_at"],
-        "windows_url": asset("Lumisound-RPC-Windows.zip").or_else(|| asset("lumisound-discord-rpc-windows-x86_64.exe")),
-        "linux_url": asset("Lumisound-RPC-Linux.zip").or_else(|| asset("lumisound-discord-rpc-linux-x86_64")),
-        "macos_url": asset("Lumisound-RPC-macOS.zip").or_else(|| asset("lumisound-discord-rpc-macos-arm64")),
+        // Served by the hosthub mirror through the gallery: the GitHub asset links
+        // stop working for listeners once the repo is private after a publish.
+        "windows_url": has("Lumisound-RPC-Windows.zip").then(|| mirror("rpcwindows")),
+        "linux_url": has("Lumisound-RPC-Linux.zip").then(|| mirror("rpclinux")),
+        "macos_url": has("Lumisound-RPC-macOS.zip").then(|| mirror("rpcmacos")),
         "notes": rel["body"].as_str().map(|b| b.chars().take(1500).collect::<String>()),
     }))
 }

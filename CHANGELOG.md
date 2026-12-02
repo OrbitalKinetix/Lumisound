@@ -16,9 +16,12 @@ back to the commit titles, so write them here.
 ## Unreleased
 
 ### Added
+- Lumisound on Discord (the desktop companion) can now be downloaded from the Apps page on gallery.xenusanimations.studio, and Settings → Discord on your computer downloads it from there too.
+- [iOS] Settings → Discord on your computer now has the Mac download too.
 - [RPC] Works with Serein and other third-party Discord apps, including Flatpak installs.
 
 ### Changed
+- [RPC] "Update available" notices now link to the download on the Xenus apps site, and keep working when the GitHub repository is private.
 
 ### Fixed
 - [RPC] Your Discord status no longer flips between "Lumisound" and the song's name.
