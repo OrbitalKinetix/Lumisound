@@ -276,6 +276,13 @@ extension AudioPlayerManager {
         // skipped. The next play() restarts the engine + reactivates the
         // session via `startEngineIfNeeded`.
         teardownEngineIfIdle()
+        // Nothing is scheduled anywhere now (Rust deck unloaded, nodes
+        // stopped), whether or not the system engine was running to be
+        // released: resume() must schedule the track again. It used to start
+        // an empty node when only the Rust engine had been playing — 3 s of
+        // silence at 0:00 until the stall guard reloaded it (2.0.0.76
+        // playback_stall_recovered after Stopped → Resumed, two devices).
+        engineReleasedWhileIdle = true
         updateNowPlaying()
     }
 

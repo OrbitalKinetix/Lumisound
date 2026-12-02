@@ -119,6 +119,15 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 - `intro.rs`: custom Skip Silent Intros detector (3 cloud passes over all tracks, tests/intro_cloud.rs).
 - `engine::queue_next_at` (gapless start offset); decoder picks the audio track in video containers.
 
+## Done (2026-12-02) — telemetry follow-ups (2.0.0.75–76)
+- `lock::read_tags_with`: no unlocked export for LMS3 when a reader finds nothing (its metadata section is
+  authoritative); `library::artwork_embedded_info` = embedded picture + `LUMISOUND_THUMBNAIL` URL in one call.
+  Was behind the iOS "excessive disk writes" reports (whole-track exports just to look for a thumbnail).
+- `perf.rs` busy-thread sampler: each stack-sampler tick also walks one other thread that is on a CPU
+  (`stack::walk_running_other`, rotating), perf windows carry `busyThreads` (top 5 stacks by thread label).
+  2.0.0.75–76 showed 45–110 % CPU on "gcd user-initiated" with no way to place it.
+- Open: read the first `busyThreads` windows from 2.0.0.78+ and fix whatever burns the user-initiated pool.
+
 ## Done (2026-12-01) — Music Haptics training pass
 - `haptics.rs` beat layer: Ellis DP beat tracking on the band onset signal; uncovered beats recover their own
   weak kick/snare (≥1 dB rise within ±50 ms), soft pulses fill gaps inside a steady groove (real hits on

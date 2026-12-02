@@ -123,6 +123,13 @@ fn path_lock(key: &str) -> Arc<Mutex<()>> {
 /// cache copy only as a fallback if that ever fails.
 pub fn read_tags_with<T>(path: &str, cache_dir: &str, f: impl Fn(&Path) -> Option<T>) -> Option<T> {
     f(Path::new(path)).or_else(|| {
+        // LMS3 keeps its tags and artwork in its own metadata section, which
+        // every tag reader reads directly; an unlocked export carries nothing
+        // more, so writing one (the whole track, to disk) only to find the
+        // same nothing again was pure disk wear (iOS "excessive disk writes").
+        if lumisound_media::lms3::is_lms3(Path::new(path)) {
+            return None;
+        }
         lms_is_converted(path.to_string()).then(|| lms_playable_path(path.to_string(), cache_dir.to_string())).and_then(|p| f(Path::new(&p)))
     })
 }
@@ -472,6 +479,32 @@ mod convert_tests {
             b.extend_from_slice(&v.to_le_bytes());
         }
         std::fs::write(path, b).unwrap();
+    }
+
+    #[test]
+    fn lms3_tags_and_artwork_never_unlock_the_whole_track() {
+        let d = std::env::temp_dir().join(format!("lmsart-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        let plain = d.join("b.wav");
+        wav(&plain);
+        let cache = d.join("cache");
+        let art: Vec<u8> = std::iter::once(0xFFu8).chain(std::iter::once(0xD8)).chain((0..900).map(|i| i as u8)).collect();
+        let with = d.join("with.wav.lms");
+        let meta = lms3::Meta { thumbnail: Some("https://i.ytimg.com/vi/abc/maxresdefault.jpg".into()), art: Some(art.clone()), art_mime: Some("image/jpeg".into()), ..Default::default() };
+        lms3::write(&plain, &with, &lms3::WriteOpts { flags: None, meta: Some(meta) }).unwrap();
+        let without = d.join("without.wav.lms");
+        lms3::write(&plain, &without, &lms3::WriteOpts::default()).unwrap();
+        let c = cache.to_string_lossy().to_string();
+        let a = crate::library::artwork_embedded_info(with.to_string_lossy().into(), c.clone());
+        assert_eq!(a.image.as_deref(), Some(&art[..]));
+        assert_eq!(a.thumbnail_url.as_deref(), Some("https://i.ytimg.com/vi/abc/maxresdefault.jpg"));
+        // Nothing to find: answered from the metadata section, no export.
+        let b = crate::library::artwork_embedded_info(without.to_string_lossy().into(), c.clone());
+        assert_eq!(b, crate::library::EmbeddedArtwork::default());
+        assert!(read_tags_with(&without.to_string_lossy(), &c, lumisound_media::tags::read_bpm).is_none());
+        let written = std::fs::read_dir(&cache).map(|r| r.count()).unwrap_or(0);
+        assert_eq!(written, 0, "no unlocked copy may be written for LMS3 tag reads");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

@@ -118,8 +118,26 @@ pub struct PerfWindow {
     /// and the most common stacks among them.
     pub main_busy_samples: u32,
     pub main_stacks: Vec<HotStack>,
+    /// Samples of whichever other thread was on a CPU (20 Hz in the foreground,
+    /// 1 Hz in the background) and its most common stacks, by thread label:
+    /// places CPU the main thread doesn't explain (2.0.0.75–76: 45–110 % on
+    /// "gcd user-initiated" with no way to tell what ran there).
+    pub busy_samples: u32,
+    pub busy_stacks: Vec<BusyStack>,
     /// Frame gaps that were the display link paused, not slow frames.
     pub suspended_gaps: u32,
+}
+
+/// A stack of a busy non-main thread and how often the sampler caught it.
+#[derive(uniffi::Record, Clone, Debug, Default, PartialEq)]
+pub struct BusyStack {
+    /// The thread's label ("lumisound-deck", "gcd user-initiated", …).
+    pub thread: String,
+    pub samples: u32,
+    /// Share of all busy-thread samples, 0–100.
+    pub share_pct: f64,
+    /// "Image 0xoffset symbol+delta", innermost first.
+    pub frames: Vec<String>,
 }
 
 /// One main-thread stack and how often the sampler caught it.
@@ -481,6 +499,8 @@ struct Window {
     /// Main-thread stacks (top frames, raw addresses) -> times sampled.
     main_hot: HashMap<Vec<u64>, u32>,
     main_busy: u32,
+    busy_hot: HashMap<(String, Vec<u64>), u32>,
+    busy_samples: u32,
 }
 
 impl Window {
@@ -513,6 +533,8 @@ impl Window {
             suspended_gaps: 0,
             main_hot: HashMap::new(),
             main_busy: 0,
+            busy_hot: HashMap::new(),
+            busy_samples: 0,
         }
     }
 }
@@ -576,7 +598,7 @@ pub fn thermal_name(raw: i64) -> &'static str {
 /// thread's priority (47 user-interactive, 37 user-initiated, 31 default,
 /// 20 utility, 4 background).
 #[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
-fn unnamed_label(is_main: bool, on_queue: bool, priority: i32) -> String {
+pub(crate) fn unnamed_label(is_main: bool, on_queue: bool, priority: i32) -> String {
     if is_main {
         return "main".into();
     }
@@ -745,28 +767,63 @@ const HOT_CAP: usize = 400;
 
 /// 20 Hz in the foreground: when the main thread is on a CPU, record its
 /// stack. Parked (waiting in the run loop) costs one thread_info call.
+/// Each tick (1 Hz in the background) also records whichever other thread
+/// is on a CPU, rotating through them.
 fn main_sampler() {
     let mut buf = [0u64; crate::stack::MAX_FRAMES];
+    let mut pick = 0usize;
     loop {
         let fg = STATE.lock().unwrap().foreground;
         std::thread::sleep(Duration::from_millis(if fg { 50 } else { 1000 }));
-        if !fg || !crate::stack::main_running() {
-            continue;
+        if fg && crate::stack::main_running() {
+            let n = crate::stack::walk_main(&mut buf);
+            if n > 0 {
+                let key: Vec<u64> = buf[..n.min(HOT_DEPTH)].iter().map(|a| crate::stack::strip(*a)).collect();
+                let mut st = STATE.lock().unwrap();
+                let w = &mut st.window;
+                w.main_busy += 1;
+                if let Some(c) = w.main_hot.get_mut(&key) {
+                    *c += 1;
+                } else if w.main_hot.len() < HOT_CAP {
+                    w.main_hot.insert(key, 1);
+                }
+            }
         }
-        let n = crate::stack::walk_main(&mut buf);
-        if n == 0 {
-            continue;
-        }
-        let key: Vec<u64> = buf[..n.min(HOT_DEPTH)].iter().map(|a| crate::stack::strip(*a)).collect();
-        let mut st = STATE.lock().unwrap();
-        let w = &mut st.window;
-        w.main_busy += 1;
-        if let Some(c) = w.main_hot.get_mut(&key) {
-            *c += 1;
-        } else if w.main_hot.len() < HOT_CAP {
-            w.main_hot.insert(key, 1);
+        pick = pick.wrapping_add(1);
+        if let Some((n, label)) = crate::stack::walk_running_other(&mut buf, pick) {
+            let key: Vec<u64> = buf[..n.min(HOT_DEPTH)].iter().map(|a| crate::stack::strip(*a)).collect();
+            record_busy(&mut STATE.lock().unwrap().window, thread_group(&label), key);
         }
     }
+}
+
+/// Fold one busy-thread sample into the window.
+fn record_busy(w: &mut Window, thread: String, key: Vec<u64>) {
+    w.busy_samples += 1;
+    let k = (thread, key);
+    if let Some(c) = w.busy_hot.get_mut(&k) {
+        *c += 1;
+    } else if w.busy_hot.len() < HOT_CAP {
+        w.busy_hot.insert(k, 1);
+    }
+}
+
+/// The 5 most sampled busy-thread stacks, symbolized (enough samples only).
+fn busy_stacks(hot: &HashMap<(String, Vec<u64>), u32>, samples: u32) -> Vec<BusyStack> {
+    if samples < 20 {
+        return Vec::new();
+    }
+    let mut v: Vec<(&(String, Vec<u64>), &u32)> = hot.iter().collect();
+    v.sort_by(|a, b| b.1.cmp(a.1));
+    v.into_iter()
+        .take(5)
+        .map(|((thread, k), c)| BusyStack {
+            thread: thread.clone(),
+            samples: *c,
+            share_pct: *c as f64 / samples as f64 * 100.0,
+            frames: k.iter().take(14).map(|a| crate::stack::describe(*a)).collect(),
+        })
+        .collect()
 }
 
 /// The 3 most sampled stacks (only once there are enough samples to mean
@@ -891,6 +948,7 @@ pub fn perf_take_window() -> PerfWindow {
     };
     let frames = w.frames.stats();
     let main_stacks = hot_stacks(&w.main_hot, w.main_busy);
+    let busy_stacks = busy_stacks(&w.busy_hot, w.busy_samples);
     let mut out = PerfWindow {
         seconds: secs,
         foreground_seconds: w.fg_secs,
@@ -926,6 +984,8 @@ pub fn perf_take_window() -> PerfWindow {
         reasons: Vec::new(),
         main_busy_samples: w.main_busy,
         main_stacks,
+        busy_samples: w.busy_samples,
+        busy_stacks,
         suspended_gaps: w.suspended_gaps,
     };
     judge(&mut out);
@@ -993,6 +1053,8 @@ pub fn perf_window_json(w: PerfWindow) -> String {
         "reasons": w.reasons,
         "mainThread": {"busySamples": w.main_busy_samples,
                        "stacks": w.main_stacks.iter().map(|h| serde_json::json!({"samples": h.samples, "sharePct": r1(h.share_pct), "frames": h.frames})).collect::<Vec<_>>()},
+        "busyThreads": {"samples": w.busy_samples,
+                        "stacks": w.busy_stacks.iter().map(|h| serde_json::json!({"thread": h.thread, "samples": h.samples, "sharePct": r1(h.share_pct), "frames": h.frames})).collect::<Vec<_>>()},
     })
     .to_string()
 }
@@ -1041,6 +1103,29 @@ mod tests {
         assert_eq!(s.frozen, 1);
         assert_eq!(s.dropped, 8 + 6 + 47);
         assert!(s.hitch_ratio > 10.0 && s.rating == "critical", "{}", s.hitch_ratio);
+    }
+
+    #[test]
+    fn busy_thread_stacks_are_ranked_and_published() {
+        let mut w = Window::new();
+        for i in 0..30u64 {
+            let hot = i % 3 != 0; // 20 samples of one stack, 10 of another
+            let thread = if hot { "gcd user-initiated" } else { "lumisound-deck" };
+            record_busy(&mut w, thread_group(thread), vec![0x1000 + hot as u64, 0x2000]);
+        }
+        assert_eq!(w.busy_samples, 30);
+        let top = busy_stacks(&w.busy_hot, w.busy_samples);
+        assert_eq!(top.len(), 2);
+        assert_eq!(top[0].thread, "gcd user-initiated");
+        assert_eq!(top[0].samples, 20);
+        assert!((top[0].share_pct - 66.666).abs() < 0.1);
+        // Too few samples to mean anything: nothing published.
+        assert!(busy_stacks(&w.busy_hot, 10).is_empty());
+        let out = PerfWindow { busy_samples: 30, busy_stacks: top, ..Default::default() };
+        let v: serde_json::Value = serde_json::from_str(&perf_window_json(out)).unwrap();
+        assert_eq!(v["busyThreads"]["samples"], 30);
+        assert_eq!(v["busyThreads"]["stacks"][0]["thread"], "gcd user-initiated");
+        assert_eq!(v["busyThreads"]["stacks"][1]["samples"], 10);
     }
 
     #[test]

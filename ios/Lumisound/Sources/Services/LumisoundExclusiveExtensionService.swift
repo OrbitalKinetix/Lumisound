@@ -314,8 +314,8 @@ enum LumisoundExclusiveExtensionService {
         }
     }
 
-    /// Reads the actual embedded artwork bytes (as JPEG) from a locked
-    /// track's unlocked-on-device view — the only source of real cloud
+    /// Reads the actual embedded artwork bytes (as JPEG) of a locked
+    /// track — the only source of real cloud
     /// artwork for a `.lms` upload, since the server's own extraction
     /// (`ffmpeg` in `/user/music/artwork`) can't decode XOR-masked bytes any
     /// more than ffprobe/loudness analysis can elsewhere in the pipeline.
@@ -325,8 +325,18 @@ enum LumisoundExclusiveExtensionService {
     /// `commonMetadata` and the full metadata item list (same two-pass
     /// approach `ArtworkService.fetchAssetArtwork` uses locally) since
     /// artwork surfaces under different keys depending on container/tagger.
+    ///
+    /// The Rust core reads the picture first: an LMS3 track answers from
+    /// its own metadata section without unlocking anything. This used to
+    /// unlock the whole track to disk for every lookup (2.0.0.76 "excessive
+    /// disk writes" reports pointed here). AVFoundation is only a fallback
+    /// for plain files, read in place.
     static func embeddedThumbnailJPEGData(fileURL: URL) async -> Data? {
-        let asset = AVURLAsset(url: playableURL(for: fileURL))
+        let path = fileURL.path
+        let info = await Task.detached(priority: .utility) { artworkEmbeddedInfo(path: path, cacheDir: CoreAudio.unlockDir) }.value
+        if let raw = info.image, let jpeg = Self.jpegData(from: raw) { return jpeg }
+        guard !isConverted(fileURL) else { return nil }
+        let asset = AVURLAsset(url: fileURL)
 
         if let commonMetadata = try? await asset.load(.commonMetadata) {
             for item in commonMetadata where item.commonKey == .commonKeyArtwork {
@@ -343,6 +353,15 @@ enum LumisoundExclusiveExtensionService {
             }
         }
         return nil
+    }
+
+    /// The `LUMISOUND_THUMBNAIL` source-thumbnail URL a download carries
+    /// instead of a picture (Rust core; LMS3 answers without unlocking).
+    static func embeddedThumbnailURL(fileURL: URL) async -> URL? {
+        let path = fileURL.path
+        return await Task.detached(priority: .utility) {
+            artworkEmbeddedInfo(path: path, cacheDir: CoreAudio.unlockDir).thumbnailUrl.flatMap { URL(string: $0) }
+        }.value
     }
 
     /// Re-encodes whatever image bytes were actually embedded (often PNG)

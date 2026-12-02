@@ -467,6 +467,25 @@ pub fn artwork_embedded(path: String, cache_dir: String) -> Option<Vec<u8>> {
     crate::lock::read_tags_with(&path, &cache_dir, lumisound_media::artwork::embedded)
 }
 
+/// A track's own artwork: the embedded picture and the `LUMISOUND_THUMBNAIL`
+/// source-thumbnail URL (downloads carry the URL, not a picture).
+#[derive(uniffi::Record, Clone, Debug, Default, PartialEq)]
+pub struct EmbeddedArtwork {
+    pub image: Option<Vec<u8>>,
+    pub thumbnail_url: Option<String>,
+}
+
+/// Both at once. LMS3 files answer from their metadata section without
+/// unlocking anything; only legacy locked files are unlocked (once, the
+/// warm copy serves the second read).
+#[uniffi::export]
+pub fn artwork_embedded_info(path: String, cache_dir: String) -> EmbeddedArtwork {
+    EmbeddedArtwork {
+        image: artwork_embedded(path.clone(), cache_dir.clone()),
+        thumbnail_url: crate::lock::read_tags_with(&path, &cache_dir, |p| lumisound_media::tags::read_lumisound(p).1).filter(|u| u.starts_with("http")),
+    }
+}
+
 /// The app's artwork cleanup: trim letterbox bars, square, fit `max_dim`, JPEG.
 #[uniffi::export]
 pub fn artwork_process(image_data: Vec<u8>, max_dim: u32) -> Option<Vec<u8>> {

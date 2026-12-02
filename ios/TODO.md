@@ -352,6 +352,10 @@ Full history and decisions: [`../RUST-PORT.md`](../RUST-PORT.md). Swift is views
   logs a failure at most once a minute, and plays cloud/streamed tracks from their stream-cache copy
   (they had no haptics at all). HapticsBrainService observes streamed tracks the same way.
 - Verify on device: haptics come back after locking the phone / a call / Siri; cloud tracks beat.
+- 2026-12-02: `stop()` marks the track for rescheduling (Resume after Stop played an empty node: 3 s
+  of silence at 0:00 until the stall guard, 2.0.0.76 telemetry). Thumbnail backfill + upload artwork read
+  through `artworkEmbeddedInfo` (no whole-track unlock); ArtworkService no longer unlocks locked audio for
+  its AVFoundation fallback (videos still unlock for the first frame).
 
 ## Done (2026-11-09)
 - `Services/RadioService.swift`: Lumisound Radio sessions (start/refill/feedback), mode picker on Auto-Radio long-press.

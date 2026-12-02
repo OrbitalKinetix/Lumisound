@@ -26,6 +26,11 @@ pub struct HostProcess {
     pub hosted: bool,
 }
 
+/// See `imp::walk_running_other`.
+pub(crate) fn walk_running_other(buf: &mut [u64; MAX_FRAMES], pick: usize) -> Option<(usize, String)> {
+    imp::walk_running_other(buf, pick)
+}
+
 /// Frames of the main thread as "Image 0xoffset symbol+delta", innermost first
 /// (offset from the image's load address — what llvm-symbolizer needs with the
 /// build's dSYM). Empty when it can't be read.
@@ -122,6 +127,14 @@ mod imp {
         (kr == KERN_SUCCESS).then_some(info)
     }
 
+    /// The thread's current scheduling priority (its QoS), as perf labels it.
+    fn priority(thread: mach_port_t) -> i32 {
+        let mut ext: libc::thread_extended_info = unsafe { std::mem::zeroed() };
+        let mut n = libc::THREAD_EXTENDED_INFO_COUNT;
+        let kr = unsafe { libc::thread_info(thread, libc::THREAD_EXTENDED_INFO as _, &mut ext as *mut _ as libc::thread_info_t, &mut n) };
+        if kr == KERN_SUCCESS { ext.pth_priority } else { 0 }
+    }
+
     /// The main thread is on a CPU right now (not parked in the run loop).
     pub(crate) fn main_running() -> bool {
         basic_info(main_port()).is_some_and(|i| i.run_state == libc::TH_STATE_RUNNING as i32)
@@ -139,6 +152,53 @@ mod imp {
             return 0;
         }
         walk(main, buf)
+    }
+
+    /// A thread other than main and the caller that is on a CPU right now:
+    /// the `pick`-th of them (calls with a rising `pick` rotate through all),
+    /// walked into `buf`, with its label: the pthread name, or for an
+    /// unnamed GCD / Swift-concurrency worker "gcd <qos>" (perf's labels).
+    pub(crate) fn walk_running_other(buf: &mut [u64; MAX_FRAMES], pick: usize) -> Option<(usize, String)> {
+        let mut list: libc::thread_act_array_t = std::ptr::null_mut();
+        let mut total: libc::mach_msg_type_number_t = 0;
+        if unsafe { libc::task_threads(task(), &mut list, &mut total) } != KERN_SUCCESS || list.is_null() {
+            return None;
+        }
+        let ports: Vec<mach_port_t> = (0..total as usize).map(|i| unsafe { *list.add(i) }).collect();
+        unsafe { libc::vm_deallocate(task(), list as libc::vm_address_t, total as usize * std::mem::size_of::<libc::thread_act_t>()) };
+        let (me, main) = (self_port(), main_port());
+        let running: Vec<(mach_port_t, i32)> = ports
+            .iter()
+            .filter(|th| **th != me && **th != main)
+            .filter(|th| basic_info(**th).is_some_and(|i| i.run_state == libc::TH_STATE_RUNNING as i32))
+            .map(|th| (*th, priority(*th)))
+            .collect();
+        let mut out = None;
+        if !running.is_empty() {
+            let (th, priority) = running[pick % running.len()];
+            let n = walk(th, buf);
+            if n > 2 {
+                // The thread runs again from here on: naming may allocate.
+                let mut name = [0 as libc::c_char; 64];
+                let p = unsafe { libc::pthread_from_mach_thread_np(th) };
+                if p != 0 as libc::pthread_t {
+                    unsafe { libc::pthread_getname_np(p, name.as_mut_ptr(), name.len()) };
+                }
+                let mut label = unsafe { CStr::from_ptr(name.as_ptr()) }.to_string_lossy().into_owned();
+                if label.trim().is_empty() {
+                    let mut ident: libc::thread_identifier_info = unsafe { std::mem::zeroed() };
+                    let mut n2 = (std::mem::size_of::<libc::thread_identifier_info>() / 4) as libc::mach_msg_type_number_t;
+                    let on_queue = unsafe { libc::thread_info(th, libc::THREAD_IDENTIFIER_INFO as _, &mut ident as *mut _ as libc::thread_info_t, &mut n2) } == KERN_SUCCESS
+                        && ident.dispatch_qaddr != 0;
+                    label = crate::perf::unnamed_label(false, on_queue, priority);
+                }
+                out = Some((n, label));
+            }
+        }
+        for th in ports {
+            unsafe { mach_port_deallocate(task(), th) };
+        }
+        out
     }
 
     /// Suspends `thread`, walks its frame-pointer chain into `buf`, resumes it.
@@ -255,6 +315,9 @@ mod imp {
     }
     pub(crate) fn walk_main(_buf: &mut [u64; MAX_FRAMES]) -> usize {
         0
+    }
+    pub(crate) fn walk_running_other(_buf: &mut [u64; MAX_FRAMES], _pick: usize) -> Option<(usize, String)> {
+        None
     }
     pub(crate) fn describe(address: u64) -> String {
         format!("? 0x{address:x}")

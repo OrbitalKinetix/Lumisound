@@ -325,14 +325,17 @@ final class ArtworkService {
         }
 
         if let url = song.url, url.isFileURL {
-            // Files lofty can't parse: AVFoundation's metadata reader.
-            let readableURL = LumisoundExclusiveExtensionService.playableURL(for: url)
-            if let image = await fetchAVFoundationArtwork(url: readableURL) {
+            let isVideo = Self.videoExtensions.contains(LumisoundExclusiveExtensionService.effectiveExtension(for: url))
+            let locked = LumisoundExclusiveExtensionService.isConverted(url)
+            // Plain files lofty can't parse: AVFoundation's metadata reader, in
+            // place. A locked audio track was already read in full by the core
+            // above; unlocking it to disk to look again (every 5 min for a
+            // track with no art) only wore the disk.
+            if !locked, let image = await fetchAVFoundationArtwork(url: url) {
                 return persistFullArtwork(image, forKey: key)
             }
             // Local video files: the first frame (AVAssetImageGenerator).
-            if Self.videoExtensions.contains(LumisoundExclusiveExtensionService.effectiveExtension(for: url)),
-               let image = await extractVideoFrame(url: readableURL) {
+            if isVideo, let image = await extractVideoFrame(url: locked ? LumisoundExclusiveExtensionService.playableURL(for: url) : url) {
                 return persistFullArtwork(image, forKey: key)
             }
         }

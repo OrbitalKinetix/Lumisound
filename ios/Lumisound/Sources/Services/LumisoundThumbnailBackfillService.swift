@@ -1,4 +1,3 @@
-import AVFoundation
 import Foundation
 
 // MARK: - LumisoundThumbnailBackfillService
@@ -162,37 +161,14 @@ enum LumisoundThumbnailBackfillService {
     }
 
     /// Resolves a track's `LUMISOUND_THUMBNAIL` tag (a URL, not image bytes)
-    /// and downloads it. Mirrors `ArtworkService.fetchEmbeddedThumbnailURL` —
-    /// the tag surfaces under either the identifier or the key depending on
-    /// container, so both are checked.
-    ///
-    /// The file is unlocked first: a `.lms` track's bytes are XOR-masked and
-    /// AVURLAsset can't read metadata off them directly.
+    /// and downloads it. The Rust core reads the tag in place (LMS3 from its
+    /// metadata section; only a legacy locked file is unlocked).
     private static func thumbnailDataFromEmbeddedURL(fileURL: URL) async -> Data? {
-        // BUG FIXED (2026-09-30): `playableURL(for:)` was called HERE, in this
-        // `@MainActor`-isolated function's own body, rather than inside the
-        // detached task below. It is a synchronous full-file XOR unlock that
-        // writes a complete unlocked copy of the track to disk on a cold
-        // cache — so it ran on the main thread, up to `maxPerPass` (100) times
-        // per 5-minute pass. This is the same main-thread-unlock bug
-        // `runLegacyRelockPass` and `convert(fileURL:)` were each fixed for;
-        // this call site never got it. Moved inside the detached task so the
-        // unlock genuinely happens off-main.
-        let remoteURL: URL? = await Task.detached(priority: .utility) {
-            let readableURL = LumisoundExclusiveExtensionService.playableURL(for: fileURL)
-            let asset = AVURLAsset(url: readableURL)
-            guard let allMeta = try? await asset.load(.metadata) else { return nil as URL? }
-            for item in allMeta {
-                let idRaw = item.identifier?.rawValue.lowercased() ?? ""
-                let keyRaw = (item.key as? String)?.lowercased() ?? ""
-                guard idRaw.contains("lumisound_thumbnail") || keyRaw.contains("lumisound_thumbnail") else { continue }
-                if let value = try? await item.load(.stringValue), let url = URL(string: value) {
-                    return url
-                }
-            }
-            return nil as URL?
-        }.value
-        guard let remoteURL else { return nil }
+        // The core reads the tag (an LMS3 track from its metadata section).
+        // This used to unlock the whole track to disk (off-main since
+        // 2026-09-30, but still one full-file write per track per pass) just
+        // to read one URL.
+        guard let remoteURL = await LumisoundExclusiveExtensionService.embeddedThumbnailURL(fileURL: fileURL) else { return nil }
         guard let (data, response) = try? await Core.data(from: remoteURL),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               !data.isEmpty
