@@ -174,6 +174,43 @@ pub struct CardOpts<'a> {
 /// Fields older Discord clients reject; dropped when they do.
 const RICH_FIELDS: [&str; 2] = ["status_display_type", "details_url"];
 
+/// Whether cards carry the newer fields (`status_display_type`, `details_url`).
+/// Before 2.4.1 one refused card turned them off until the program restarted:
+/// the status line then said the app's name instead of the song until the
+/// next restart, so it seemed to switch at random. Now a refusal only costs
+/// that one card unless the client keeps refusing them (3 in a row, each time
+/// taking the same card without them), and every new connection (maybe
+/// another Discord client) starts with them on again.
+pub struct RichFields {
+    wanted: bool,
+    on: bool,
+    refusals: u8,
+}
+
+impl RichFields {
+    pub fn new(wanted: bool) -> Self {
+        Self { wanted, on: wanted, refusals: 0 }
+    }
+    pub fn on(&self) -> bool {
+        self.on
+    }
+    pub fn connected(&mut self) {
+        (self.on, self.refusals) = (self.wanted, 0);
+    }
+    pub fn taken(&mut self) {
+        self.refusals = 0;
+    }
+    /// The card was refused with them and taken without them. True when they
+    /// are now off for this connection.
+    pub fn refused(&mut self) -> bool {
+        self.refusals += 1;
+        if self.refusals >= 3 {
+            self.on = false;
+        }
+        !self.on
+    }
+}
+
 fn without_rich_fields(mut a: Value) -> Value {
     if let Some(o) = a.as_object_mut() {
         for k in RICH_FIELDS {
@@ -344,7 +381,7 @@ fn run() -> Result<(), String> {
     let mut client_id = pick("discord_client_id", &rpc).ok_or("no Discord client id (set discord_client_id)")?;
     let poll = Duration::from_secs_f64(config["poll_interval_seconds"].as_f64().unwrap_or(1.0).max(0.5));
     let status_display = StatusDisplay::from_config(config["status_display"].as_str());
-    let mut rich_fields = config["discord_new_fields"].as_bool().unwrap_or(true);
+    let mut rich = RichFields::new(config["discord_new_fields"].as_bool().unwrap_or(true));
     let mut conn = ipc::Ipc::new(&client_id);
     let (mut last_activity, mut last_sent) = (None::<Value>, 0.0f64);
     let mut last_rpc_check = Instant::now();
@@ -413,8 +450,9 @@ fn run() -> Result<(), String> {
                 continue;
             }
             waiting_logged = false;
-            // A fresh connection has no activity yet.
+            // A fresh connection has no activity yet, and may be another client.
             last_activity = None;
+            rich.connected();
         }
         let Some(st) = state.as_ref() else { continue };
         let (large, small) = (pick("large_image", &rpc), pick("small_image", &rpc));
@@ -424,7 +462,7 @@ fn run() -> Result<(), String> {
             show_buttons: config["show_buttons"].as_bool().or(rpc["show_buttons"].as_bool()).unwrap_or(true),
             show_when_paused: config["show_when_paused"].as_bool().unwrap_or(false),
             status_display,
-            rich_fields,
+            rich_fields: rich.on(),
         };
         let activity = build_activity(st, &bridge.base, &opts);
         let t = now();
@@ -434,10 +472,21 @@ fn run() -> Result<(), String> {
         let changed = needs_send(last_activity.as_ref(), activity.as_ref());
         if changed || (activity.is_some() && t - last_sent >= MIN_SEND_INTERVAL_SECS * 3.0) {
             let mut r = conn.set_activity(activity.clone());
-            if let (Err(ipc::SetError::Rejected(m)), true) = (&r, rich_fields) {
-                log(&format!("Discord refused the newer card fields ({m}); sending the classic card"));
-                rich_fields = false;
+            let refusal = match (&r, rich.on()) {
+                (Err(ipc::SetError::Rejected(m)), true) => Some(m.clone()),
+                _ => None,
+            };
+            if let Some(m) = refusal {
                 r = conn.set_activity(activity.clone().map(without_rich_fields));
+                if r.is_ok() {
+                    if rich.refused() {
+                        log(&format!("Discord keeps refusing the newer card fields ({m}); classic cards until it reconnects"));
+                    } else {
+                        log(&format!("Discord refused the newer card fields once ({m}); sent this card without them"));
+                    }
+                }
+            } else if r.is_ok() && rich.on() {
+                rich.taken();
             }
             match r {
                 Ok(()) => {
@@ -546,6 +595,20 @@ mod tests {
         // No engine reported (older app): still not the title.
         let old = json!({"title": "Song", "is_playing": true, "artwork_url": "https://a/b.jpg"});
         assert_eq!(build_activity(&old, "", &opts(None, None, false)).unwrap()["assets"]["large_text"], "Lumisound");
+    }
+
+    #[test]
+    fn one_refusal_does_not_drop_the_song_title_for_the_session() {
+        let mut r = RichFields::new(true);
+        assert!(!r.refused() && r.on(), "one refusal costs only that card");
+        r.taken();
+        assert!(!r.refused() && !r.refused() && r.on(), "a taken card resets the count");
+        assert!(r.refused() && !r.on(), "three in a row: this client doesn't do them");
+        r.connected();
+        assert!(r.on(), "a new connection (maybe another client) tries again");
+        let mut off = RichFields::new(false);
+        off.connected();
+        assert!(!off.on(), "discord_new_fields: false stays off");
     }
 
     #[test]

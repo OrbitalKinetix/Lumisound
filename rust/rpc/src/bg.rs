@@ -15,4 +15,4 @@ fn main() {
 // The shared modules name crate-root items (`crate::log`, `crate::login`...):
 // in this binary they live in `app`.
 #[allow(unused_imports)]
-pub(crate) use app::{default_config_path, log, login, write_config, DEFAULT_BRIDGE_URL, VERSION};
+pub(crate) use app::{default_config_path, fit_text, log, login, write_config, DEFAULT_BRIDGE_URL, VERSION};

@@ -2,6 +2,17 @@
 
 Discord Rich Presence daemon (`lumisound-discord-rpc`). History: [`RUST-PORT.md`](../../RUST-PORT.md).
 
+## Done (2026-12-02) — v2.4.1: status line flipping between the app's name and the song
+- [x] Cause in the daemon (all OSes): one refused card turned `status_display_type`/`details_url` off
+      until restart, so the status said "Lumisound IOS (Shared Server)" instead of the song until the
+      next restart, then back. Now (`RichFields`) a refusal costs only that card; 3 refusals in a row (card
+      taken without them each time) turn them off for that connection only; every new connection
+      starts with them on.
+- [x] v2.4.0's CI failed on all 3 OSes: the -bg binary (src/bg.rs includes main.rs as `app`) didn't
+      re-export `fit_text` for ipc.rs's test. Run `cargo test -p lumisound-rpc` (both bins), not `--bin`.
+- [ ] Serein never forwards `status_display_type` (checked 912dba1, 2026-12-01): with Serein the status
+      always shows the Discord app's name. Needs a Serein change (ActivityFields → Activity → gateway).
+
 ## Done (2026-12-02) — v2.4.0: third-party Discord clients (Serein)
 - [x] Serein (native Rust client, github.com/ViceVerse-cz/Serein) serves the same `discord-ipc-N` socket
       once its Settings → activity sharing is on (off by default). Differences handled: text fields are
@@ -14,7 +25,6 @@ Discord Rich Presence daemon (`lumisound-discord-rpc`). History: [`RUST-PORT.md`
 - [x] 15 s read/write timeout on the socket: Serein looks the application up online before replying.
 - [x] Live check: `LUMI_RPC_LIVE_CLIENT_ID=<app id> cargo test -p lumisound-rpc live_client_takes_a_card -- --ignored`
       passed against Serein 1.0.0-nightly.20261201. Installed in ~/.local/bin on the PC (service restarted).
-- [ ] Tag rpc/v2.4.0 (with v2.3.0) once Actions are on for OrbitalKinetix/Lumisound.
 
 ## Done (2026-11-30) — v2.3.0: zips, setup code, Windows without a console
 - [x] Setup by code: the app (Settings > Discord on your computer) shows an 8-character code (bridge
