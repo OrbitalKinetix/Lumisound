@@ -218,6 +218,12 @@ struct AudioSettings: Codable, Equatable, Hashable {
     /// perceived-loudness dip a linear fade has at the midpoint — rather than
     /// silently failing to decode). Read via `?? .equalPower`.
     var crossfadeCurve: CrossfadeCurve? = .equalPower
+
+    /// Crossfade style by its core name (`FadeCurve`: sCurve, quickSwap,
+    /// overlap, outThenIn, swell, …). nil = `crossfadeCurve`. A separate
+    /// string so older builds that sync these settings still decode them
+    /// (they only know the two `crossfadeCurve` cases). Read via `fadeCurve`.
+    var fadeStyle: String? = nil
 }
 
 extension AudioSettings {

@@ -9,6 +9,7 @@
 //! the outgoing beat grid.
 
 use lumisound_core::blend::{blend_plan, blend_profile, BlendSettings, BlendStyle};
+use lumisound_core::engine::fade::FadeCurve;
 use lumisound_core::engine::{AudioEngine, EngineListener};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -86,7 +87,7 @@ fn run(a: &str, b: &str, from: f64, plan: &lumisound_core::blend::BlendPlan, tai
     e.load(a.into(), from, 0.0).unwrap();
     std::thread::sleep(Duration::from_millis(300));
     e.play();
-    let id = e.queue_blend(b.into(), plan.clone(), 0.0, true).unwrap();
+    let id = e.queue_blend(b.into(), plan.clone(), 0.0, FadeCurve::EqualPower).unwrap();
     std::thread::sleep(Duration::from_millis(300));
     let rate = e.output_rate() as f64;
     let mut out = Vec::new();

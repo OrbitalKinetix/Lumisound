@@ -90,6 +90,11 @@ final class TrackedPlaylistStore: ObservableObject {
         load()
     }
 
+    /// The account's blob (playlists + removals); merge rules live in the core.
+    func mergeSyncBlob(_ json: String) {
+        if trackedMergeSyncBlob(json: json) > 0 { load() }
+    }
+
     func updateMetadata(id: String, trackCount: Int? = nil, thumbnailURL: String? = nil, name: String? = nil) {
         trackedUpdateMetadata(id: id, trackCount: trackCount.map(Int64.init), thumbnailUrl: thumbnailURL, name: name)
         load()
@@ -213,6 +218,8 @@ final class TrackedPlaylistStore: ObservableObject {
                 appLog("runAutoDownloads: cancelled before \"\(pl.name)\" — leaving it due so the next trigger resumes it", category: "network")
                 return false
             }
+            // Stopped tracking while this pass was running: skip it.
+            guard trackedContains(id: pl.id) else { continue }
             let tracks = await streaming.fetchPlaylistTracks(url: pl.url, existingSongs: [])
 
             // `fetchPlaylistTracks` returns [] for EVERY failure — a dead
@@ -273,7 +280,7 @@ final class TrackedPlaylistStore: ObservableObject {
                     // right up to the last track of the playlist, every one of
                     // them doomed — burning bridge capacity and, worse, making
                     // the pass look like it ran to completion.
-                    guard !Task.isCancelled else { return }
+                    guard !Task.isCancelled, trackedContains(id: pl.id) else { return }
                     let track = toGet[nextIndex]
                     nextIndex += 1
                     group.addTask {
@@ -367,6 +374,8 @@ final class TrackedPlaylistStore: ObservableObject {
                     )
                 }
             }
+            // Removed mid-pass: no metadata write, no "checked" stamp.
+            guard trackedContains(id: pl.id) else { continue }
             if !tracks.isEmpty { updateMetadata(id: pl.id, trackCount: tracks.count) }
 
             // Outcome rules (Rust core): interrupted, or nothing landed while

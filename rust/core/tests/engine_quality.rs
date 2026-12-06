@@ -5,6 +5,7 @@
 //!
 //!   cargo test --release -p lumisound-core --test engine_quality -- --nocapture --test-threads=1
 
+use lumisound_core::engine::fade::FadeCurve;
 use lumisound_core::engine::{AudioEngine, EngineListener};
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
@@ -302,7 +303,7 @@ fn engine_quality_report() {
         e.seek(3.7).unwrap();
         std::thread::sleep(Duration::from_millis(150));
         let seek = left(&pump(&e, 0.4));
-        e.crossfade_to(low2.to_string_lossy().into(), 1.0, 1.234, 0.0, true, 1.0).unwrap();
+        e.crossfade_to(low2.to_string_lossy().into(), 1.0, 1.234, 0.0, FadeCurve::EqualPower, 1.0).unwrap();
         std::thread::sleep(Duration::from_millis(150));
         let xfade = left(&pump(&e, 1.5));
         for (name, x) in [("start", &start), ("pause", &pause), ("resume", &resume), ("seek", &seek), ("crossfade", &xfade)] {

@@ -116,8 +116,23 @@ impl Split {
     }
 }
 
+/// Loudness follower timing and how far above the route profile the band
+/// ceilings sit (see `LumiBoost::with_tuning`).
+#[derive(Clone, Copy, Debug)]
+pub struct BoostTuning {
+    pub attack_ms: f32,
+    pub release_ms: f32,
+    pub ceiling_lift_db: f32,
+}
+
+/// 1.x: 12 ms / 300 ms / +0 dB. The 12 ms follower read every kick and snare
+/// as "loud" and pulled the band down on each hit, so dynamic tracks (the
+/// ones that need a boost most) lost most of it; see `real_tracks_rg`.
+pub const TUNING: BoostTuning = BoostTuning { attack_ms: 45.0, release_ms: 220.0, ceiling_lift_db: 2.0 };
+
 pub struct LumiBoost {
     rate: f32,
+    lift: f32,
     /// Crossover tree: s2k first, then s500 and s120 below, s6k above.
     s2k: Split,
     s500: Split,
@@ -161,8 +176,13 @@ fn route_profile(route: BoostRoute) -> ([(f32, f32, f32); BANDS], f32) {
 
 impl LumiBoost {
     pub fn new(rate: f32) -> Self {
+        Self::with_tuning(rate, TUNING)
+    }
+
+    pub fn with_tuning(rate: f32, t: BoostTuning) -> Self {
         let mut b = Self {
             rate,
+            lift: t.ceiling_lift_db,
             s2k: Split::new(BOOST_SPLITS[2], rate),
             s500: Split::new(BOOST_SPLITS[1], rate),
             s120: Split::new(BOOST_SPLITS[0], rate),
@@ -179,8 +199,8 @@ impl LumiBoost {
             step: 0.0,
             route: BoostRoute::Headphones,
             harmonics: 0.0,
-            attack: 1.0 - (-1.0 / (0.012 * rate)).exp(),
-            release: 1.0 - (-1.0 / (0.30 * rate)).exp(),
+            attack: 1.0 - (-1.0 / (t.attack_ms.max(1.0) / 1000.0 * rate)).exp(),
+            release: 1.0 - (-1.0 / (t.release_ms.max(1.0) / 1000.0 * rate)).exp(),
             reduction_db: 0.0,
         };
         b.set_route(BoostRoute::Headphones);
@@ -206,7 +226,7 @@ impl LumiBoost {
         let (bands, harm) = route_profile(route);
         for (b, (share, ceiling, peak)) in self.bands.iter_mut().zip(bands) {
             b.share = share;
-            b.ceiling = db(ceiling);
+            b.ceiling = db(ceiling + self.lift);
             b.peak = db(peak);
         }
         self.harmonics = harm;
@@ -306,10 +326,15 @@ impl LumiBoost {
 }
 
 /// The boost for one track: the listener's setting, nudged by the track's
-/// measured loudness (LUFS) so boosted tracks come out at an even level. A
-/// quiet master (below -16 LUFS) gets up to 3 dB more; one already mastered
-/// loud (above -9) gets up to half less, since it has little crest left to
-/// trade for loudness. No measurement: the setting as is.
+/// measured loudness (LUFS). The loudness only reaches here with ReplayGain
+/// on, and ReplayGain has already brought the track to -18 LUFS ahead of the
+/// booster, so a loud master is no longer loud by the time it gets here.
+/// (1.x also cut the boost by up to half for masters above -9 LUFS: a second
+/// correction on top of ReplayGain's, which left loud-mastered songs well
+/// below where the listener set them.) A quiet master (below -16 LUFS) keeps
+/// most of its crest after normalisation, which is what the loudness
+/// ceilings hold back hardest, so it gets up to 3 dB more.
+/// No measurement: the setting as is.
 #[uniffi::export]
 pub fn boost_track_amount(setting_db: f32, track_lufs: Option<f32>) -> f32 {
     if setting_db <= 0.0 {
@@ -317,8 +342,7 @@ pub fn boost_track_amount(setting_db: f32, track_lufs: Option<f32>) -> f32 {
     }
     let Some(lufs) = track_lufs.filter(|l| l.is_finite() && *l < 0.0) else { return setting_db.min(MAX_BOOST_DB) };
     let extra = ((-16.0 - lufs) * 0.5).clamp(0.0, 3.0) * (setting_db / MAX_BOOST_DB).sqrt();
-    let scale = 1.0 - ((lufs + 9.0) / 6.0).clamp(0.0, 0.5);
-    ((setting_db + extra) * scale).clamp(0.0, MAX_BOOST_DB)
+    (setting_db + extra).clamp(0.0, MAX_BOOST_DB)
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Default)]
@@ -350,7 +374,8 @@ mod tests {
         assert_eq!(boost_track_amount(6.0, None), 6.0);
         assert_eq!(boost_track_amount(0.0, Some(-20.0)), 0.0);
         assert!(boost_track_amount(6.0, Some(-20.0)) > 6.5);
-        assert!(boost_track_amount(6.0, Some(-6.0)) < 4.5);
+        // A loud master was already turned down by ReplayGain: no second cut.
+        assert_eq!(boost_track_amount(6.0, Some(-6.0)), 6.0);
         assert!(boost_track_amount(12.0, Some(-25.0)) <= MAX_BOOST_DB);
     }
 
@@ -520,6 +545,98 @@ mod tests {
                 println!("{route:?} +{a}: {g:.2} dB peak {p:.3}");
             }
         }
+    }
+
+    /// The real chain on real tracks, both ways listeners run it:
+    /// * ReplayGain on: track to -18 LUFS, LumiBoost at the track's amount
+    ///   (1.x amount + 1.x tuning vs now), master limiter;
+    /// * ReplayGain off (most listeners): the track as mastered, LumiBoost at
+    ///   the setting (1.x tuning vs now), master limiter.
+    /// Prints how much louder than the same chain without boost each got.
+    /// `LUMI_BOOST_DIR=<dir, searched recursively> LUMI_BOOST_N=40 cargo test --release -p lumisound-core --lib boost::tests::real_tracks_rg -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn real_tracks_rg() {
+        let Ok(dir) = std::env::var("LUMI_BOOST_DIR") else { return };
+        let n_max: usize = std::env::var("LUMI_BOOST_N").ok().and_then(|v| v.parse().ok()).unwrap_or(40);
+        let mut files = vec![];
+        let mut stack = vec![std::path::PathBuf::from(dir)];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "lms" || x == "m4a" || x == "mp3" || x == "opus" || x == "flac") {
+                    files.push(p);
+                }
+            }
+        }
+        files.sort();
+        let step = (files.len() / n_max.max(1)).max(1);
+        let old_amount = |setting: f32, lufs: f32| {
+            let extra = ((-16.0 - lufs) * 0.5).clamp(0.0, 3.0) * (setting / MAX_BOOST_DB).sqrt();
+            let scale = 1.0 - ((lufs + 9.0) / 6.0).clamp(0.0, 0.5);
+            ((setting + extra) * scale).clamp(0.0, MAX_BOOST_DB)
+        };
+        let old_t = BoostTuning { attack_ms: 12.0, release_ms: 300.0, ceiling_lift_db: 0.0 };
+        let settings = [3.0f32, 6.0, 9.0, 12.0];
+        // (mode, lufs bucket) -> per setting (old gain sum, new gain sum, count)
+        let mut table: std::collections::BTreeMap<(&str, &str), Vec<(f64, f64, usize)>> = Default::default();
+        let render = |ch: &[Vec<f32>], rate: f32, pre: f32, amount: f32, t: BoostTuning| -> f32 {
+            let mut b = LumiBoost::with_tuning(rate, t);
+            b.set_amount(amount);
+            b.amount = amount; // no glide in a measurement
+            let mut lim = super::super::dsp::Limiter::new(rate);
+            let out: Vec<f32> = (0..ch[0].len())
+                .map(|i| {
+                    let (bl, br) = b.process(ch[0][i] * pre, ch[1][i] * pre);
+                    let (ol, or) = lim.process(bl, br);
+                    (ol + or) * 0.5
+                })
+                .collect();
+            rms_db(&out[out.len() / 4..])
+        };
+        let mut done = 0;
+        for p in files.iter().step_by(step) {
+            if done >= n_max {
+                break;
+            }
+            let Some((rate, ch)) = lumisound_media::decode::planar(p, Some(40.0), Some(20.0)) else { continue };
+            if ch.len() < 2 || ch[0].len() < rate as usize * 10 {
+                continue;
+            }
+            let Some(lufs) = lumisound_media::analysis::integrated_lufs(rate, &ch[..2]) else { continue };
+            let lufs = lufs as f32;
+            let bucket = if lufs > -9.0 { "loud (> -9)" } else if lufs > -14.0 { "mid (-14..-9)" } else { "quiet (< -14)" };
+            let mut line = format!("{lufs:>6.1} LUFS |");
+            for (mode, pre) in [("RG on ", db((-18.0 - lufs).clamp(-20.0, 12.0))), ("RG off", 1.0)] {
+                let base = render(&ch, rate as f32, pre, 0.0, TUNING);
+                let row = table.entry((mode, bucket)).or_insert_with(|| vec![(0.0, 0.0, 0); settings.len()]);
+                line += &format!(" {mode}:");
+                for (k, &st) in settings.iter().enumerate() {
+                    let (a_old, a_new) = if pre == 1.0 { (st, st) } else { (old_amount(st, lufs), boost_track_amount(st, Some(lufs))) };
+                    let g_old = (render(&ch, rate as f32, pre, a_old, old_t) - base) as f64;
+                    let g_new = (render(&ch, rate as f32, pre, a_new, TUNING) - base) as f64;
+                    row[k].0 += g_old;
+                    row[k].1 += g_new;
+                    row[k].2 += 1;
+                    line += &format!(" +{st}:{g_old:.1}->{g_new:.1}");
+                }
+                line += " |";
+            }
+            println!("{line} {}", p.file_name().unwrap().to_string_lossy().chars().take(30).collect::<String>());
+            done += 1;
+        }
+        println!("\nAverage loudness gained by LumiBoost (dB), 1.x -> now:");
+        for ((mode, bucket), row) in &table {
+            let mut line = format!("{mode} {bucket:<14} n={:<3}|", row[0].2);
+            for (k, &st) in settings.iter().enumerate() {
+                let c = row[k].2.max(1) as f64;
+                line += &format!(" +{st}: {:.1}->{:.1} |", row[k].0 / c, row[k].1 / c);
+            }
+            println!("{line}");
+        }
+        assert!(done > 0, "no decodable tracks");
     }
 
     /// Real tracks: `LUMI_BOOST_DIR=<dir> cargo test --release -p lumisound-core --lib boost::tests::real_tracks -- --ignored --nocapture`.

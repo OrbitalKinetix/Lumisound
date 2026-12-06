@@ -264,6 +264,18 @@ pub struct EqSpectralMatch {
 const SPECTRAL_WEIGHTS: [f64; 10] = [0.4, 0.7, 1.0, 1.0, 1.0, 1.0, 1.0, 0.9, 0.7, 0.4];
 const SPECTRAL_MIN_IMPROVEMENT: f64 = 0.10;
 
+/// Presets a measurement alone may not pick: they colour a track strongly in
+/// one direction (Warm Tape rolls off the top end, Woodgrain thickens the
+/// low mids), so a track that merely measures a little brighter or thinner
+/// than the target ended up dull or boxy. They need a genre or title that
+/// names them (lo-fi, acoustic...).
+const NEEDS_EVIDENCE: &[&str] = &["warm_tape", "woodgrain"];
+
+/// What a measured pick falls back to when no preset helps by at least
+/// [`SPECTRAL_MIN_IMPROVEMENT`]: the house sound, unless it would move the
+/// track further from the target than leaving it alone.
+const HOUSE: &str = "lumi_signature";
+
 fn spectral_deviation(spectrum: &[f64], gains: &[f32], target: &[f64]) -> f64 {
     (0..10)
         .map(|i| {
@@ -273,34 +285,58 @@ fn spectral_deviation(spectrum: &[f64], gains: &[f32], target: &[f64]) -> f64 {
         .sum()
 }
 
-#[uniffi::export]
-pub fn eq_spectral_match(spectrum: Vec<f64>, target: Vec<f64>) -> EqSpectralMatch {
+/// The measured match with an optional genre/title hint: the hint may be an
+/// evidence-gated preset, and it wins any near-tie (within 5 %).
+fn spectral_match_hinted(spectrum: &[f64], target: &[f64], hint: Option<&str>) -> EqSpectralMatch {
     let flat = EqSpectralMatch { preset_id: "flat".into(), improvement: 0.0 };
-    if spectrum.len() != 10 || target.len() != 10 || spectrum.iter().chain(&target).any(|x| !x.is_finite()) {
+    if spectrum.len() != 10 || target.len() != 10 || spectrum.iter().chain(target).any(|x| !x.is_finite()) {
         return flat;
     }
-    let flat_score = spectral_deviation(&spectrum, &[0.0; 10], &target);
+    let flat_score = spectral_deviation(spectrum, &[0.0; 10], target);
     if flat_score <= 0.0 {
         return flat;
     }
     let mut best: Option<(&str, f64)> = None;
+    let mut hinted: Option<f64> = None;
     for (id, _, _, cat, gains) in PRESETS.iter() {
         // Device presets describe the listener's gear and Utility ones a
         // situation; Auto EQ only chooses between sound presets.
-        if *cat != "Signature" && *cat != "Genre" {
+        if (*cat != "Signature" && *cat != "Genre") || *id == "flat" {
             continue;
         }
-        let score = spectral_deviation(&spectrum, gains, &target);
-        if score < best.map_or(flat_score, |b| b.1) {
+        if NEEDS_EVIDENCE.contains(id) && hint != Some(*id) {
+            continue;
+        }
+        let score = spectral_deviation(spectrum, gains, target);
+        if hint == Some(*id) {
+            hinted = Some(score);
+        }
+        if best.is_none_or(|b| score < b.1) {
             best = Some((id, score));
         }
     }
-    match best {
-        Some((id, score)) if (flat_score - score) / flat_score >= SPECTRAL_MIN_IMPROVEMENT => {
-            EqSpectralMatch { preset_id: id.to_string(), improvement: ((flat_score - score) / flat_score).max(0.0) }
+    let improvement = |score: f64| ((flat_score - score) / flat_score).max(0.0);
+    if let (Some(h), Some(hs), Some((_, bs))) = (hint, hinted, best) {
+        if improvement(hs) >= SPECTRAL_MIN_IMPROVEMENT && hs <= bs + flat_score * 0.05 {
+            return EqSpectralMatch { preset_id: h.to_string(), improvement: improvement(hs) };
         }
-        _ => flat,
     }
+    match best {
+        Some((id, score)) if improvement(score) >= SPECTRAL_MIN_IMPROVEMENT => EqSpectralMatch { preset_id: id.to_string(), improvement: improvement(score) },
+        _ => {
+            let house = PRESETS.iter().find(|p| p.0 == HOUSE).map(|p| spectral_deviation(spectrum, &p.4, target)).unwrap_or(f64::MAX);
+            if house <= flat_score * 1.05 {
+                EqSpectralMatch { preset_id: HOUSE.into(), improvement: improvement(house) }
+            } else {
+                flat
+            }
+        }
+    }
+}
+
+#[uniffi::export]
+pub fn eq_spectral_match(spectrum: Vec<f64>, target: Vec<f64>) -> EqSpectralMatch {
+    spectral_match_hinted(&spectrum, &target, None)
 }
 
 /// Gains for a preset id (zeros for "custom" or unknown ids).
@@ -341,7 +377,7 @@ pub fn eq_auto_preset(bpm: Option<f64>, genre: Option<String>) -> Option<String>
             (&["classical", "orchestra", "symphony", "baroque", "opera", "soundtrack", "score"], "concert_hall"),
             (&["acoustic", "folk", "singer-songwriter", "unplugged", "country"], "woodgrain"),
             (&["jazz", "blues", "swing", "bebop", "soul", "r&b", "rnb", "lounge"], "late_lounge"),
-            (&["lo-fi", "lofi", "chill", "ambient", "vaporwave"], "warm_tape"),
+            (&["lo-fi", "lofi", "chillhop", "vaporwave", "tape"], "warm_tape"),
             (&["edm", "electronic", "house", "techno", "trance", "dubstep", "dance", "drum and bass", "dnb", "phonk"], "pulse_club"),
             (&["metal", "rock", "punk", "grunge", "alternative"], "arena_rock"),
             (&["pop", "k-pop", "j-pop", "synthpop", "indie pop"], "neon_pop"),
@@ -353,16 +389,11 @@ pub fn eq_auto_preset(bpm: Option<f64>, genre: Option<String>) -> Option<String>
             }
         }
     }
+    // Tempo says little about how a song sounds (a 90 BPM song is as likely
+    // rap or pop as acoustic), so slower tempos get the house sound rather
+    // than a genre colour; only clearly dance-fast tempos lean to the club curve.
     let bpm = bpm.filter(|b| *b > 0.0)?;
-    Some(
-        match bpm {
-            b if b < 70.0 => "concert_hall",
-            b if b < 100.0 => "woodgrain",
-            b if b < 128.0 => "neon_pop",
-            _ => "pulse_club",
-        }
-        .to_string(),
-    )
+    Some(if bpm >= 135.0 { "pulse_club" } else { HOUSE }.to_string())
 }
 
 // ---- Auto EQ: one decision (2026-11-30) ----------------------------------------------------------
@@ -408,7 +439,7 @@ fn title_hint(title: &str, artist: &str) -> Option<&'static str> {
     if has(&["piano", "orchestra", "symphony", " ost", "ost ", "soundtrack", " bgm", "score)", "theme)", " theme"]) {
         return Some("concert_hall");
     }
-    if has(&["acoustic", "unplugged", " live at", "guitar cover"]) {
+    if has(&["acoustic", "unplugged", "guitar cover"]) {
         return Some("woodgrain");
     }
     if has(&["acapella", "a cappella", "vocals only", "choir"]) {
@@ -447,10 +478,16 @@ pub fn eq_auto_pick(spectrum: Option<Vec<f64>>, target: Option<Vec<f64>>, genre:
             Some(t) => (t, true),
             None => (DEFAULT_TARGET.to_vec(), false),
         };
-        let m = eq_spectral_match(sp, t);
+        // A genre or title hint can unlock (and break ties toward) the preset it names.
+        let hint = real_genre(genre.as_deref())
+            .and_then(|g| eq_auto_preset(None, Some(g)))
+            .or_else(|| title_hint(title.as_deref().unwrap_or(""), artist.as_deref().unwrap_or("")).map(str::to_string));
+        let m = spectral_match_hinted(&sp, &t, hint.as_deref());
         let whose = if own { "your library's typical tone" } else { "a typical well-mastered track" };
         let reason = if m.preset_id == "flat" {
-            format!("Measured from this track's own mix: it already sits close to {whose}")
+            format!("Measured from this track's own mix: it already sits close to {whose}, and any preset would pull it away")
+        } else if m.preset_id == HOUSE && m.improvement < SPECTRAL_MIN_IMPROVEMENT {
+            format!("Measured from this track's own mix: it already sits close to {whose}, so it gets the house sound")
         } else {
             format!("Measured from this track's own mix: {} gets it {:.0}% closer to {whose}", name(&m.preset_id), m.improvement * 100.0)
         };
@@ -469,6 +506,34 @@ pub fn eq_auto_pick(spectrum: Option<Vec<f64>>, target: Option<Vec<f64>>, genre:
         Some(id) => EqAutoPick { reason: format!("Picked from this track's tempo (~{} BPM); it hasn't been measured yet", bpm.unwrap_or(0.0).round()), preset_id: id, method: "tempo".into(), improvement: 0.0 },
         None => EqAutoPick { preset_id: String::new(), method: "none".into(), reason: String::new(), improvement: 0.0 },
     }
+}
+
+/// Bass-minus-treble balance (live analyzer, 0…1 levels) of typical music:
+/// the median of 527 measurements in iOS telemetry (2026-11/12; 10th–90th
+/// percentile 0.00–0.66). Music is bass-heavier than treble by nature, so
+/// measuring against 0 cut the bass on nearly every track.
+pub const ANALYZER_TYPICAL_BALANCE: f32 = 0.39;
+const ANALYZER_TOLERANCE: f32 = 0.22;
+
+/// The analyzer's small low-end correction on top of an Auto EQ pick, or
+/// None when the track's balance is within the normal range. Applied to the
+/// gains Auto EQ set (`auto_gains`), never stacked on an earlier correction.
+#[uniffi::export]
+pub fn eq_analyzer_correction(auto_gains: Vec<f32>, bass_level: f32, treble_level: f32) -> Option<Vec<f32>> {
+    if auto_gains.len() != 10 || !bass_level.is_finite() || !treble_level.is_finite() {
+        return None;
+    }
+    let dev = (bass_level - treble_level) - ANALYZER_TYPICAL_BALANCE;
+    if dev.abs() <= ANALYZER_TOLERANCE {
+        return None;
+    }
+    // Only the part past the tolerance counts, so the correction starts at 0.
+    let excess = dev - ANALYZER_TOLERANCE.copysign(dev);
+    let c = (-excess * 5.0).clamp(-2.5, 2.5);
+    let mut g = auto_gains;
+    g[0] = (g[0] + c).clamp(-EQ_MAX_DB, EQ_MAX_DB);
+    g[1] = (g[1] + c * 0.7).clamp(-EQ_MAX_DB, EQ_MAX_DB);
+    Some(g)
 }
 
 /// The curve `gains` produces, in dB at `points` log-spaced frequencies from
@@ -518,12 +583,54 @@ mod tests {
         let m = super::eq_spectral_match(thin, target.clone());
         assert_eq!(m.preset_id, "deep_current");
         assert!((m.improvement - 1.0).abs() < 1e-9);
-        // Already on target, or a tiny deviation: leave it alone.
+        // Already on target: the house sound unless it pulls the track away
+        // (exactly on target it does, by its own curve) -> flat.
         assert_eq!(super::eq_spectral_match(target.clone(), target.clone()).preset_id, "flat");
-        let mut near = vec![0.0; 10];
-        near[5] = 0.05;
-        assert_eq!(super::eq_spectral_match(near, target.clone()).preset_id, "flat");
-        assert_eq!(super::eq_spectral_match(vec![1.0; 3], target).preset_id, "flat");
+        // A little short of the house curve: the house sound, not Reference.
+        let lumi = PRESETS.iter().find(|p| p.0 == "lumi_signature").unwrap().4;
+        // Half the house curve short: no preset is clearly better, but the house
+        // sound doesn't pull it away either -> not Reference.
+        let near: Vec<f64> = lumi.iter().map(|g| -(*g as f64) * 0.5).collect();
+        assert_ne!(super::eq_spectral_match(near, target.clone()).preset_id, "flat");
+        assert_eq!(super::eq_spectral_match(vec![1.0; 3], target.clone()).preset_id, "flat");
+    }
+
+    #[test]
+    fn analyzer_correction_is_relative_to_typical_music() {
+        let base = vec![2.0f32; 10];
+        // A typical mix (bass 0.39 above treble) is left alone.
+        assert_eq!(super::eq_analyzer_correction(base.clone(), 0.69, 0.30), None);
+        assert_eq!(super::eq_analyzer_correction(base.clone(), 0.6, 0.3), None);
+        // Even bass and treble is lighter than typical music: a small lift.
+        assert!(super::eq_analyzer_correction(base.clone(), 0.5, 0.5).unwrap()[0] > 2.0);
+        // Clearly bass-heavy: a cut, at most 2.5 dB, from the pick's own gains.
+        let g = super::eq_analyzer_correction(base.clone(), 0.98, 0.02).unwrap();
+        assert!(g[0] < 2.0 && g[0] >= -0.5 && g[2] == 2.0, "{g:?}");
+        // Clearly bass-light: a lift.
+        let g = super::eq_analyzer_correction(base.clone(), 0.1, 0.5).unwrap();
+        assert!(g[0] > 2.0 && g[0] <= 4.5, "{g:?}");
+        // Same input twice gives the same answer (nothing accumulates).
+        assert_eq!(super::eq_analyzer_correction(base.clone(), 0.98, 0.02), super::eq_analyzer_correction(base, 0.98, 0.02));
+    }
+
+    #[test]
+    fn colouring_presets_need_a_genre_or_title() {
+        let target = vec![0.0; 10];
+        // A track exactly Warm Tape's inverse (bright, thin low mids).
+        let tape = PRESETS.iter().find(|p| p.0 == "warm_tape").unwrap().4;
+        let bright: Vec<f64> = tape.iter().map(|g| -(*g as f64)).collect();
+        let m = super::eq_spectral_match(bright.clone(), target.clone());
+        assert!(m.preset_id != "warm_tape" && m.preset_id != "woodgrain", "{m:?}");
+        // With a lo-fi title it may.
+        let p = super::eq_auto_pick(Some(bright), Some(target.clone()), None, Some("late night lofi beats".into()), None, None);
+        assert_eq!(p.preset_id, "warm_tape");
+        let wood = PRESETS.iter().find(|p| p.0 == "woodgrain").unwrap().4;
+        let thin: Vec<f64> = wood.iter().map(|g| -(*g as f64)).collect();
+        assert_ne!(super::eq_spectral_match(thin.clone(), target.clone()).preset_id, "woodgrain");
+        let p = super::eq_auto_pick(Some(thin), Some(target), Some("Folk".into()), None, None, None);
+        assert_eq!(p.preset_id, "woodgrain");
+        // Live concert titles aren't acoustic.
+        assert_eq!(super::title_hint("Song (Live at Wembley)", "Band"), None);
     }
 
     use super::*;
@@ -571,6 +678,7 @@ mod tests {
         assert_eq!(eq_preset_resolve("Custom".into()), "custom");
         assert_eq!(eq_auto_preset(None, Some("UK Drill".into())).as_deref(), Some("808_engine"));
         assert_eq!(eq_auto_preset(Some(140.0), None).as_deref(), Some("pulse_club"));
+        assert_eq!(eq_auto_preset(Some(90.0), None).as_deref(), Some("lumi_signature"));
         assert_eq!(eq_auto_preset(None, None), None);
     }
 

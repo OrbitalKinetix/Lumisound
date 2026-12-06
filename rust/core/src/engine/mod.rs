@@ -7,6 +7,7 @@
 pub mod boost;
 pub mod chain;
 pub mod eq;
+pub mod fade;
 pub mod fx;
 pub mod space;
 pub mod health;
@@ -173,7 +174,7 @@ impl AudioEngine {
     /// tempo ratio (pitch kept) for the first 60% of the fade, so its beats
     /// run at the outgoing track's tempo, then eases to its own tempo by the
     /// end. Use `beatmatch_ratio` to pick it.
-    pub fn crossfade_to(&self, path: String, secs: f64, start_secs: f64, gain_db: f32, equal_power: bool, tempo_match: f64) -> Result<u64, EngineError> {
+    pub fn crossfade_to(&self, path: String, secs: f64, start_secs: f64, gain_db: f32, curve: fade::FadeCurve, tempo_match: f64) -> Result<u64, EngineError> {
         let frames = (secs.max(0.0) * self.output_rate() as f64) as u64;
         let nudge = ((tempo_match - 1.0).abs() > 1e-4 && frames > 0).then(|| {
             let hold = frames * 3 / 5;
@@ -182,7 +183,7 @@ impl AudioEngine {
         let d = self.open_with(&path, start_secs, gain_db, nudge)?;
         let id = d.id;
         *self.current.lock().unwrap() = Some((path, gain_db));
-        self.send(Cmd::Crossfade { deck: Box::new(d), frames, equal_power });
+        self.send(Cmd::Crossfade { deck: Box::new(d), frames, curve });
         Ok(id)
     }
 
@@ -191,7 +192,7 @@ impl AudioEngine {
     /// now; the mixer starts the fade the frame the playing track reaches
     /// `plan.out_start`, so a bar-locked fade lands exactly on the downbeat.
     /// `on_track_started` fires when the fade begins.
-    pub fn queue_blend(&self, path: String, plan: crate::blend::BlendPlan, gain_db: f32, equal_power: bool) -> Result<u64, EngineError> {
+    pub fn queue_blend(&self, path: String, plan: crate::blend::BlendPlan, gain_db: f32, curve: fade::FadeCurve) -> Result<u64, EngineError> {
         let speed = self.tempo.lock().unwrap().0.clamp(0.25, 4.0);
         let frames = ((plan.fade_secs.max(0.05) / speed) * self.output_rate() as f64) as u64;
         let nudge = ((plan.tempo_match - 1.0).abs() > 1e-4 && frames > 0).then(|| {
@@ -205,8 +206,10 @@ impl AudioEngine {
             let len = (frames / 8).clamp(self.output_rate() as u64 / 8, self.output_rate() as u64 / 2);
             ((frames as f64 * plan.swap_at.clamp(0.1, 0.9)) as u64, len)
         });
-        let equal_power = equal_power || plan.style != crate::blend::BlendStyle::EqualPower;
-        self.send(Cmd::QueueBlend { deck: Box::new(d), cue: mixer::BlendCue { at_pos: plan.out_start, frames, equal_power, swap } });
+        // Bass swap / filter blends shape the fade themselves on equal power;
+        // a plain blend uses the listener's style.
+        let curve = if plan.style == crate::blend::BlendStyle::EqualPower { curve } else { fade::FadeCurve::EqualPower };
+        self.send(Cmd::QueueBlend { deck: Box::new(d), cue: mixer::BlendCue { at_pos: plan.out_start, frames, curve, swap } });
         Ok(id)
     }
 
@@ -799,6 +802,7 @@ mod output {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::fade::FadeCurve;
 
     struct L(Mutex<Vec<String>>);
     impl EngineListener for L {
@@ -929,7 +933,7 @@ mod tests {
         e.play();
         pump(&e, 0.3);
         // 1 s fade at 1.08x: 0.6 s held + 0.4 s easing back = 0.6*1.08 + 0.4*1.04.
-        e.crossfade_to(b.to_string_lossy().into(), 1.0, 0.0, 0.0, true, 1.08).unwrap();
+        e.crossfade_to(b.to_string_lossy().into(), 1.0, 0.0, 0.0, FadeCurve::EqualPower, 1.08).unwrap();
         std::thread::sleep(Duration::from_millis(150));
         let mut out = pump(&e, 1.0);
         // pump renders whole 1024-frame chunks; integrate the planned tempo.
@@ -966,7 +970,7 @@ mod tests {
         // Cue past the end of `a`: the blend can never start. 6 s fade at
         // 1.08x would hold the stretch for 3.6 s.
         let plan = crate::blend::BlendPlan { out_start: 30.0, fade_secs: 6.0, in_start: 0.0, tempo_match: 1.08, style: crate::blend::BlendStyle::EqualPower, swap_at: 0.5, bars: 0, reason: String::new() };
-        let ib = e.queue_blend(b.to_string_lossy().into(), plan, 0.0, true).unwrap();
+        let ib = e.queue_blend(b.to_string_lossy().into(), plan, 0.0, FadeCurve::EqualPower).unwrap();
         std::thread::sleep(Duration::from_millis(250));
         e.play();
         pump(&e, 0.6);
@@ -996,7 +1000,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(150));
         e.play();
         let mut out = pump(&e, 0.4);
-        let ib = e.crossfade_to(b.to_string_lossy().into(), 0.3, 0.0, 0.0, true, 1.0).unwrap();
+        let ib = e.crossfade_to(b.to_string_lossy().into(), 0.3, 0.0, 0.0, FadeCurve::EqualPower, 1.0).unwrap();
         std::thread::sleep(Duration::from_millis(150));
         out.extend(pump(&e, 0.6));
         std::thread::sleep(Duration::from_millis(60));

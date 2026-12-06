@@ -223,7 +223,7 @@ extension AudioPlayerManager {
         guard CoreAudio.canDecode(path: inPath) else { return }
         let gen = scheduleGeneration
         let base = max(1, audioSettings.crossfadeDuration)
-        let equalPower = (audioSettings.crossfadeCurve ?? .equalPower) == .equalPower
+        let fadeCurve = audioSettings.fadeCurve
         let beatMatch = audioSettings.beatMatchActive
         let nextID = next.id
         rustBlendTask?.cancel()
@@ -235,7 +235,7 @@ extension AudioPlayerManager {
             await MainActor.run { [weak self] in
                 guard let self, self.scheduleGeneration == gen, self.rustNextDeckID == nil,
                       self.peekNextSong()?.id == nextID, self.currentSong?.url == curURL else { return }
-                guard let id = try? Self.rust.queueBlend(path: inPath, plan: plan, gainDb: self.rustStartGainDB(path: inPath), equalPower: equalPower) else { return }
+                guard let id = try? Self.rust.queueBlend(path: inPath, plan: plan, gainDb: self.rustStartGainDB(path: inPath), curve: fadeCurve) else { return }
                 self.rustNextDeckID = id
                 self.rustNextPath = inPath
                 self.rustNextStart = plan.inStart
@@ -449,7 +449,7 @@ extension AudioPlayerManager {
         Self.rust.clearNext()
         rustNextDeckID = nil
         rustNextPath = nil
-        let equalPower = (audioSettings.crossfadeCurve ?? .equalPower) == .equalPower
+        let fadeCurve = audioSettings.fadeCurve
         // Beat-match (opt-in): the incoming track runs at the outgoing tempo
         // through the overlap, then eases to its own.
         var tempoMatch = 1.0
@@ -460,7 +460,7 @@ extension AudioPlayerManager {
         let introStart = SilenceTrimService.openingOffset(for: nextURL)
         let inGain = rustStartGainDB(path: path)
         guard let id = try? Self.rust.crossfadeTo(path: path, secs: fade, startSecs: introStart, gainDb: inGain,
-                                                  equalPower: equalPower, tempoMatch: tempoMatch) else {
+                                                  curve: fadeCurve, tempoMatch: tempoMatch) else {
             skipToNext(); return
         }
         rustDeckID = id

@@ -1015,7 +1015,8 @@ pub fn tracked_default_name(url: &str) -> String {
 
 fn tracked_add_locked(v: &mut Vec<TrackedPlaylistRecord>, url: &str, name: &str, thumb: &str) -> bool {
     let url = url.trim();
-    if url.is_empty() || v.iter().any(|p| p.url.to_lowercase() == url.to_lowercase()) {
+    let key = tracked_key(url);
+    if url.is_empty() || v.iter().any(|p| p.url.to_lowercase() == url.to_lowercase() || tracked_key(&p.url) == key) {
         return false;
     }
     let name = name.trim();
@@ -1041,29 +1042,76 @@ pub fn tracked_add(url: String, name: String, thumbnail_url: String) -> bool {
     let ok = tracked_add_locked(&mut v, &url, &name, &thumbnail_url);
     if ok {
         store::save(TRACKED, &v);
+        // Tracking it again by hand outranks the earlier removal.
+        let mut gone: HashMap<String, f64> = store::load(TRACKED_REMOVED);
+        if gone.remove(&tracked_key(&url)).is_some() {
+            store::save(TRACKED_REMOVED, &gone);
+        }
     }
     ok
 }
 
+/// Stops tracking a playlist. The removal is remembered (by URL) and synced, so
+/// the account's copy, or another device that still has it, can't put it back:
+/// a plain union merge used to re-add every removed playlist on the next pull,
+/// and removing the last one pushed `null`, which the bridge treats as "keep".
 #[uniffi::export]
 pub fn tracked_remove(id: String) {
     let _g = LOCK.lock().unwrap();
     let mut v: Vec<TrackedPlaylistRecord> = store::load(TRACKED);
+    let mut gone: HashMap<String, f64> = store::load(TRACKED_REMOVED);
+    let t = now();
+    for p in v.iter().filter(|p| p.id == id) {
+        gone.insert(tracked_key(&p.url), t);
+    }
     v.retain(|p| p.id != id);
     store::save(TRACKED, &v);
+    store::save(TRACKED_REMOVED, &gone);
 }
 
-/// Adds remote playlists not tracked here yet (keeping their auto-download
-/// choice and folder).
-#[uniffi::export]
-pub fn tracked_merge(remote: Vec<TrackedPlaylistRecord>) {
-    let _g = LOCK.lock().unwrap();
-    let mut v: Vec<TrackedPlaylistRecord> = store::load(TRACKED);
+/// Removed playlists (normalised URL -> unix time removed), kept this long.
+const TRACKED_REMOVED: &str = "tracked_playlists_removed";
+const TRACKED_TOMBSTONE_SECS: f64 = 365.0 * 86_400.0;
+
+/// Same playlist whatever the host spelling, scheme or tracking params.
+fn tracked_key(url: &str) -> String {
+    let u = url.trim();
+    if let Ok(p) = url::Url::parse(u) {
+        if let Some((_, list)) = p.query_pairs().find(|(k, _)| k == "list") {
+            if !list.is_empty() {
+                return format!("list:{list}");
+            }
+        }
+        let host = p.host_str().unwrap_or("").trim_start_matches("www.").trim_start_matches("m.").to_lowercase();
+        return format!("{host}{}", p.path().trim_end_matches('/').to_lowercase());
+    }
+    u.to_lowercase()
+}
+
+fn tracked_merge_locked(v: &mut Vec<TrackedPlaylistRecord>, gone: &mut HashMap<String, f64>, remote: Vec<TrackedPlaylistRecord>, remote_gone: HashMap<String, f64>) {
+    // Removals from elsewhere: newest removal per URL wins, and it drops a local
+    // copy that was added before it (a copy added after it is a re-add).
+    for (k, at) in remote_gone {
+        let e = gone.entry(k).or_insert(at);
+        if *e < at {
+            *e = at;
+        }
+    }
+    v.retain(|p| gone.get(&tracked_key(&p.url)).is_none_or(|at| p.date_added > *at));
     for r in remote {
-        if !tracked_add_locked(&mut v, &r.url, &r.name, &r.thumbnail_url) {
+        let key = tracked_key(&r.url);
+        if let Some(at) = gone.get(&key) {
+            if r.date_added <= *at {
+                continue; // removed after this copy was added
+            }
+            gone.remove(&key); // re-added on another device after the removal
+        }
+        if v.iter().any(|p| tracked_key(&p.url) == key) || !tracked_add_locked(v, &r.url, &r.name, &r.thumbnail_url) {
             continue;
         }
         let last = v.last_mut().unwrap();
+        last.date_added = if r.date_added > 0.0 { r.date_added } else { last.date_added };
+        last.last_track_count = r.last_track_count;
         if r.auto_download.is_some() {
             last.auto_download = r.auto_download;
         }
@@ -1071,7 +1119,97 @@ pub fn tracked_merge(remote: Vec<TrackedPlaylistRecord>) {
             last.destination_folder = r.destination_folder;
         }
     }
+    let cutoff = now() - TRACKED_TOMBSTONE_SECS;
+    gone.retain(|_, at| *at > cutoff);
+}
+
+/// Adds remote playlists not tracked here yet (keeping their auto-download
+/// choice and folder), except ones this device removed after they were added.
+#[uniffi::export]
+pub fn tracked_merge(remote: Vec<TrackedPlaylistRecord>) {
+    let _g = LOCK.lock().unwrap();
+    let mut v: Vec<TrackedPlaylistRecord> = store::load(TRACKED);
+    let mut gone: HashMap<String, f64> = store::load(TRACKED_REMOVED);
+    tracked_merge_locked(&mut v, &mut gone, remote, HashMap::new());
     store::save(TRACKED, &v);
+    store::save(TRACKED_REMOVED, &gone);
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct TrackedBlob {
+    v: u32,
+    playlists: Vec<TrackedPlaylistRecord>,
+    #[serde(default)]
+    removed: HashMap<String, f64>,
+}
+
+/// Records from the 1.x blob: the Swift `[TrackedPlaylist]` Codable array
+/// (camelCase keys, Apple-epoch dates).
+fn tracked_parse_legacy(v: Vec<serde_json::Value>) -> Vec<TrackedPlaylistRecord> {
+    v.into_iter()
+        .filter_map(|e| {
+            Some(TrackedPlaylistRecord {
+                id: e["id"].as_str()?.to_string(),
+                url: e["url"].as_str()?.to_string(),
+                name: e["name"].as_str().unwrap_or("").to_string(),
+                thumbnail_url: e["thumbnailURL"].as_str().unwrap_or("").to_string(),
+                date_added: e["dateAdded"].as_f64().map_or(0.0, |d| d + APPLE_EPOCH),
+                last_track_count: e["lastTrackCount"].as_i64().unwrap_or(0),
+                auto_download: e["autoDownload"].as_bool(),
+                last_auto_check: None,
+                destination_folder: e["destinationFolder"].as_str().map(str::to_string),
+            })
+        })
+        .collect()
+}
+
+/// The sync blob (`tracked_playlists_json`): this device's playlists plus its
+/// removals. `None` only when nothing was ever tracked or removed here.
+/// Never `null` after a removal, so the account copy is replaced.
+#[uniffi::export]
+pub fn tracked_sync_blob() -> Option<String> {
+    let _g = LOCK.lock().unwrap();
+    let playlists: Vec<TrackedPlaylistRecord> = store::load(TRACKED);
+    let removed: HashMap<String, f64> = store::load(TRACKED_REMOVED);
+    if playlists.is_empty() && removed.is_empty() {
+        return None;
+    }
+    let playlists = playlists.into_iter().map(|p| TrackedPlaylistRecord { last_auto_check: None, ..p }).collect();
+    serde_json::to_string(&TrackedBlob { v: 2, playlists, removed }).ok()
+}
+
+/// Merges the account's blob (v2 object or the 1.x array). Returns how many
+/// playlists changed here (added or dropped).
+#[uniffi::export]
+pub fn tracked_merge_sync_blob(json: String) -> u32 {
+    let parsed: serde_json::Value = match serde_json::from_str(&json) {
+        Ok(v) => v,
+        Err(_) => return 0,
+    };
+    let (remote, remote_gone) = match parsed {
+        serde_json::Value::Array(a) => (tracked_parse_legacy(a), HashMap::new()),
+        o @ serde_json::Value::Object(_) => match serde_json::from_value::<TrackedBlob>(o) {
+            Ok(b) => (b.playlists, b.removed),
+            Err(_) => return 0,
+        },
+        _ => return 0,
+    };
+    let _g = LOCK.lock().unwrap();
+    let mut v: Vec<TrackedPlaylistRecord> = store::load(TRACKED);
+    let mut gone: HashMap<String, f64> = store::load(TRACKED_REMOVED);
+    let before: HashSet<String> = v.iter().map(|p| p.id.clone()).collect();
+    tracked_merge_locked(&mut v, &mut gone, remote, remote_gone);
+    let after: HashSet<String> = v.iter().map(|p| p.id.clone()).collect();
+    store::save(TRACKED, &v);
+    store::save(TRACKED_REMOVED, &gone);
+    before.symmetric_difference(&after).count() as u32
+}
+
+/// Still tracked (an auto-download pass checks this before each playlist and
+/// track, so "Stop tracking" takes effect mid-pass).
+#[uniffi::export]
+pub fn tracked_contains(id: String) -> bool {
+    store::load::<Vec<TrackedPlaylistRecord>>(TRACKED).iter().any(|p| p.id == id)
 }
 
 fn tracked_edit(id: &str, f: impl FnOnce(&mut TrackedPlaylistRecord)) {
@@ -1145,6 +1283,60 @@ pub fn tracked_batch_verdict(got: u32, failed: u32, cancelled: bool, reachable: 
 #[uniffi::export]
 pub fn tracked_mark_checked(id: String) {
     tracked_edit(&id, |p| p.last_auto_check = Some(now()));
+}
+
+#[cfg(test)]
+mod tracked_sync_tests {
+    use super::*;
+
+    #[test]
+    fn removed_playlist_stays_removed_across_sync() {
+        let (_g, _d) = store::test_store();
+        assert!(tracked_add("https://www.youtube.com/playlist?list=PLabc".into(), "Mix".into(), String::new()));
+        assert!(tracked_add("https://youtube.com/playlist?list=PLkeep".into(), "Keep".into(), String::new()));
+        let blob_before = tracked_sync_blob().unwrap();
+        let id = tracked_all().into_iter().find(|p| p.name == "Mix").unwrap().id;
+        tracked_remove(id.clone());
+        assert!(!tracked_contains(id));
+        // The account still holds the old copy (old blob, or the 1.x array an
+        // older device pushed): pulling it must not bring the playlist back.
+        assert_eq!(tracked_merge_sync_blob(blob_before), 0);
+        let legacy = r#"[{"id":"X","url":"https://m.youtube.com/playlist?list=PLabc&si=zz","name":"Mix","thumbnailURL":"","dateAdded":10,"lastTrackCount":3}]"#;
+        assert_eq!(tracked_merge_sync_blob(legacy.into()), 0);
+        tracked_merge(vec![TrackedPlaylistRecord {
+            id: "Y".into(), url: "https://youtube.com/playlist?list=PLabc".into(), name: "Mix".into(), thumbnail_url: String::new(),
+            date_added: 5.0, last_track_count: 0, auto_download: Some(true), last_auto_check: None, destination_folder: None,
+        }]);
+        assert_eq!(tracked_all().len(), 1);
+        // Removing the last one still produces a blob (not null), with the removals.
+        let id = tracked_all()[0].id.clone();
+        tracked_remove(id);
+        let blob = tracked_sync_blob().expect("a removal must still be pushed");
+        assert!(blob.contains("list:PLabc") && blob.contains("list:PLkeep"));
+    }
+
+    #[test]
+    fn removal_from_another_device_and_readd() {
+        let (_g, _d) = store::test_store();
+        assert!(tracked_add("https://youtube.com/playlist?list=PLx".into(), "X".into(), String::new()));
+        let added = tracked_all()[0].date_added;
+        // Another device removed it later.
+        let remote = format!(r#"{{"v":2,"playlists":[],"removed":{{"list:PLx":{}}}}}"#, added + 60.0);
+        assert_eq!(tracked_merge_sync_blob(remote), 1);
+        assert!(tracked_all().is_empty());
+        // A device that re-added it after that removal wins.
+        let readd = format!(
+            r#"{{"v":2,"playlists":[{{"id":"Z","url":"https://youtube.com/playlist?list=PLx","name":"X","thumbnail_url":"","date_added":{},"last_track_count":4,"auto_download":true,"last_auto_check":null,"destination_folder":null}}],"removed":{{}}}}"#,
+            added + 120.0
+        );
+        assert_eq!(tracked_merge_sync_blob(readd), 1);
+        assert_eq!(tracked_all()[0].auto_download, Some(true));
+        // And adding it by hand after a local removal clears the tombstone.
+        let id = tracked_all()[0].id.clone();
+        tracked_remove(id);
+        assert!(tracked_add("https://www.youtube.com/playlist?list=PLx".into(), "X".into(), String::new()));
+        assert!(!tracked_sync_blob().unwrap().contains("\"removed\":{\"list:PLx\""));
+    }
 }
 
 #[cfg(test)]

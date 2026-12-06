@@ -139,20 +139,38 @@ pub fn ear_presets() -> Vec<EarPreset> {
 struct Taste {
     offset: Vec<f32>,
     count: u32,
+    /// 2 = learned only from the listener's own changes. Before (no version),
+    /// the app compared the final EQ with the bare preset, so the learned
+    /// offset fed back into itself and the analyzer's bass cuts were learned
+    /// as if the listener made them: offsets drifted to the cap. Those are
+    /// dropped once.
+    #[serde(default)]
+    version: u32,
+}
+
+const TASTE_VERSION: u32 = 2;
+
+fn taste_load() -> Taste {
+    let t: Taste = crate::store::load(TASTE_NS);
+    if t.version < TASTE_VERSION {
+        return Taste { offset: vec![0.0; 10], count: 0, version: TASTE_VERSION };
+    }
+    t
 }
 
 const TASTE_NS: &str = "eq_taste";
 /// Per-band cap on what's learned (dB).
 const TASTE_MAX: f32 = 6.0;
 
-/// The listener settled on `final_gains` for a track whose automatic pick
-/// was `auto_gains` (ten bands, dB): learn from the difference.
+/// The listener settled on `final_gains` for a track whose automatic EQ was
+/// `auto_gains` (ten bands, dB: everything Auto EQ applied, learned offset
+/// and analyzer correction included): learn from the difference.
 #[uniffi::export]
 pub fn eq_taste_learn(auto_gains: Vec<f32>, final_gains: Vec<f32>) {
     if auto_gains.len() != 10 || final_gains.len() != 10 {
         return;
     }
-    let mut t: Taste = crate::store::load(TASTE_NS);
+    let mut t = taste_load();
     if t.offset.len() != 10 {
         t.offset = vec![0.0; 10];
     }
@@ -169,20 +187,20 @@ pub fn eq_taste_learn(auto_gains: Vec<f32>, final_gains: Vec<f32>) {
 /// What's been learned (ten bands, dB) and from how many tracks.
 #[uniffi::export]
 pub fn eq_taste_offset() -> Vec<f32> {
-    let t: Taste = crate::store::load(TASTE_NS);
+    let t = taste_load();
     if t.offset.len() == 10 { t.offset } else { vec![0.0; 10] }
 }
 
 #[uniffi::export]
 pub fn eq_taste_count() -> u32 {
-    crate::store::load::<Taste>(TASTE_NS).count
+    taste_load().count
 }
 
 /// An automatic pick with the learned taste on top. Confidence grows with
 /// the number of tracks learned from (full after 4).
 #[uniffi::export]
 pub fn eq_taste_apply(auto_gains: Vec<f32>) -> Vec<f32> {
-    let t: Taste = crate::store::load(TASTE_NS);
+    let t = taste_load();
     if t.offset.len() != 10 || auto_gains.len() != 10 {
         return auto_gains;
     }
@@ -192,7 +210,7 @@ pub fn eq_taste_apply(auto_gains: Vec<f32>) -> Vec<f32> {
 
 #[uniffi::export]
 pub fn eq_taste_reset() {
-    crate::store::save(TASTE_NS, &Taste::default());
+    crate::store::save(TASTE_NS, &Taste { offset: vec![0.0; 10], count: 0, version: TASTE_VERSION });
 }
 
 // ---------------------------------------------------------------------------

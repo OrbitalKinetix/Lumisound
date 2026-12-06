@@ -296,13 +296,9 @@ extension AudioPlayerManager {
     /// noticeably dips in the middle, since `(1-x)+x=1` is constant in
     /// *amplitude*, not perceived (roughly power/energy) loudness.
     func crossfadeGains(atProgress progress: Float) -> (outgoing: Float, incoming: Float) {
-        switch audioSettings.crossfadeCurve ?? .equalPower {
-        case .linear:
-            return (1 - progress, progress)
-        case .equalPower:
-            let theta = Double(progress) * Double.pi / 2
-            return (Float(cos(theta)), Float(sin(theta)))
-        }
+        // Curves live in the core (engine/fade.rs) so every player fades alike.
+        let g = Lumisound.crossfadeGains(curve: audioSettings.fadeCurve, progress: progress)
+        return (g.outgoing, g.incoming)
     }
 
     /// Adjusts `base` (the user's configured crossfade duration) to the nearest
@@ -506,28 +502,39 @@ extension AudioPlayerManager {
                 // instant the tap actually comes down.
                 defer { AudioVisualizerService.shared.stop(for: .autoEQ) }
                 let analyzer = AudioVisualizerService.shared
-                // Bass vs. treble balance, roughly -1...1 (negative = measured
-                // bass-light, positive = measured bass-heavy relative to
-                // treble). Only correct on a real, clearly-measured imbalance —
-                // small differences are just normal spectral variation between
-                // tracks, not something to "fix".
-                let balance = analyzer.bassLevel - analyzer.trebleLevel
-                guard abs(balance) > 0.15 else {
-                    appLog(String(format: "scheduleAnalyzerEQCorrection: generation \(generation) measured bass=%.2f treble=%.2f (balance=%.2f) — within tolerance, no correction", analyzer.bassLevel, analyzer.trebleLevel, balance), category: "audio")
+                // Rule in the core (`eq_analyzer_correction`): measured against
+                // typical music's bass/treble balance (not 0, which cut the bass on
+                // nearly every song), applied to what Auto EQ set for this song,
+                // never on top of an earlier correction or the listener's own change.
+                let songID = self.currentSong?.id ?? ""
+                guard let auto = SoundLabService.shared.autoEQGains(songID: songID),
+                      self.audioSettings.eqBands == auto else {
+                    appLog("scheduleAnalyzerEQCorrection: generation \(generation) skipped (EQ changed since the automatic pick)", category: "audio")
                     return
                 }
-                let correction = max(-3.0, min(3.0, Double(-balance) * 6))
-                var bands = self.audioSettings.eqBands
-                guard bands.indices.contains(1) else { return }
-                let oldBand0 = bands[0], oldBand1 = bands[1]
-                bands[0] = Float(min(max(Double(bands[0]) + correction, -12), 12))
-                bands[1] = Float(min(max(Double(bands[1]) + correction * 0.7, -12), 12))
-                self.audioSettings.eqBands = bands
+                guard let corrected = eqAnalyzerCorrection(autoGains: auto, bassLevel: analyzer.bassLevel, trebleLevel: analyzer.trebleLevel) else {
+                    appLog(String(format: "scheduleAnalyzerEQCorrection: generation \(generation) measured bass=%.2f treble=%.2f, typical balance, no correction", analyzer.bassLevel, analyzer.trebleLevel), category: "audio")
+                    return
+                }
+                SoundLabService.shared.autoEQAdjusted(songID: songID, gains: corrected)
+                self.audioSettings.eqBands = corrected
                 appLog(
-                    String(format: "scheduleAnalyzerEQCorrection: generation \(generation) measured balance=%.2f -> correction=%.2fdB — band0 %.1f->%.1f, band1 %.1f->%.1f", balance, correction, oldBand0, bands[0], oldBand1, bands[1]),
+                    String(format: "scheduleAnalyzerEQCorrection: generation \(generation) measured bass=%.2f treble=%.2f, band0 %.1f->%.1f, band1 %.1f->%.1f", analyzer.bassLevel, analyzer.trebleLevel, auto[0], corrected[0], auto[1], corrected[1]),
                     category: "audio"
                 )
             }
+        }
+    }
+}
+
+extension AudioSettings {
+    /// The crossfade style. Setting it also keeps `crossfadeCurve` on the
+    /// nearest of its two legacy values for older builds.
+    var fadeCurve: FadeCurve {
+        get { fadeCurveFromName(name: fadeStyle ?? (crossfadeCurve ?? .equalPower).rawValue) }
+        set {
+            fadeStyle = fadeCurveName(curve: newValue)
+            crossfadeCurve = newValue == .linear ? .linear : .equalPower
         }
     }
 }

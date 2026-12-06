@@ -517,22 +517,32 @@ private struct AdvancedSoundSummary: View {
 /// only re-renders on `player`'s own — much less frequent — publishes.
 struct FadeCurvePickerRow: View {
     @ObservedObject var player: AudioPlayerManager
+    /// Styles and their descriptions come from the core (engine/fade.rs).
+    private static let options = fadeCurveOptions()
 
     var body: some View {
-        HStack {
-            Label("Fade Curve", systemImage: "waveform.path")
-                .foregroundStyle(AppTheme.textSecondary)
-                .font(AppTheme.bodyFont(size: 14))
-            Spacer()
-            LumiPicker("", selection: Binding(
-                get: { player.audioSettings.crossfadeCurve ?? .equalPower },
-                set: { player.audioSettings.crossfadeCurve = $0 }
-            )) {
-                ForEach(CrossfadeCurve.allCases) { curve in
-                    Text(curve.displayName).lumiOptionLabel(String(describing: curve.displayName)).tag(curve)
+        let current = player.audioSettings.fadeCurve
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label("Fade Style", systemImage: "waveform.path")
+                    .foregroundStyle(AppTheme.textSecondary)
+                    .font(AppTheme.bodyFont(size: 14))
+                Spacer()
+                LumiPicker("", selection: Binding(
+                    get: { current },
+                    set: { player.audioSettings.fadeCurve = $0 }
+                )) {
+                    ForEach(Self.options, id: \.name) { o in
+                        Text(o.title).lumiOptionLabel("\(o.title) \(o.subtitle)").tag(o.curve)
+                    }
                 }
+                .tint(.teal)
             }
-            .tint(.teal)
+            if let o = Self.options.first(where: { $0.curve == current }) {
+                Text(o.subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(AppTheme.textSecondary)
+            }
         }
         .padding(.leading, 16)
     }

@@ -95,6 +95,7 @@ struct Inner {
     play: bool,
     state: SessionState,
     crossfade: f64,
+    fade_curve: super::fade::FadeCurve,
     fail_streak: usize,
     rng: u64,
     /// Smart Crossfade (Lumisound Blend): a planned, beat-aligned transition
@@ -297,7 +298,7 @@ impl Inner {
             return;
         }
         // A track shorter than two fades just hands over.
-        let r = if dur > self.crossfade * 2.0 { eng.crossfade_to(path, (dur - pos).min(self.crossfade), item.start_secs, item.gain_db, true, 1.0) } else { eng.queue_next_at(path, item.start_secs, item.gain_db) };
+        let r = if dur > self.crossfade * 2.0 { eng.crossfade_to(path, (dur - pos).min(self.crossfade), item.start_secs, item.gain_db, self.fade_curve, 1.0) } else { eng.queue_next_at(path, item.start_secs, item.gain_db) };
         match r {
             Ok(id) => self.next = Some(Prepared { index: n, deck: id }),
             Err(e) => {
@@ -483,7 +484,7 @@ impl PlaySession {
             }
             let item = i.items[next].clone();
             let Some(path) = i.sources.get(&item.key).cloned() else { return };
-            match eng.queue_blend(path, plan, item.gain_db, true) {
+            match eng.queue_blend(path, plan, item.gain_db, i.fade_curve) {
                 Ok(id) => i.next = Some(Prepared { index: next, deck: id }),
                 Err(e) => {
                     i.failed.insert(item.key.clone());
@@ -518,6 +519,7 @@ impl PlaySession {
                 play: false,
                 state: SessionState::Idle,
                 crossfade: 0.0,
+                fade_curve: super::fade::FadeCurve::EqualPower,
                 fail_streak: 0,
                 rng: seed,
                 smart: false,
@@ -700,6 +702,11 @@ impl PlaySession {
             i.crossfade = secs.clamp(0.0, 30.0);
             i.renext(eng, out);
         });
+    }
+
+    /// Crossfade style (see `fade::FadeCurve`); takes effect from the next fade.
+    pub fn set_fade_curve(&self, curve: super::fade::FadeCurve) {
+        self.with(|i, _, _| i.fade_curve = curve);
     }
 
     /// Smart Crossfade (Lumisound Blend): with a crossfade length set, plan

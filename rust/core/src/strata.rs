@@ -1395,7 +1395,7 @@ fn settings(page: &str, v: &Values) -> StrataScreen {
                 toggle("audio.smartCrossfade", "Smart Crossfade", "Bar-aligned, beat-matched blends with bass swaps", v),
                 toggle("audio.crossfade", "Fixed crossfade", "A plain fade of a set length", v),
                 slider("audio.crossfadeDuration", "Fade length", 1.0, 12.0, 0.5, "s", 4.0, v),
-                choice("audio.crossfadeCurve", "Fade curve", &[("equalPower", "Equal power"), ("linear", "Linear")], "equalPower", v),
+                choice("audio.crossfadeCurve", "Fade curve", &[("equalPower", "Equal power"), ("linear", "Linear"), ("sCurve", "Smooth S"), ("quickSwap", "Quick swap"), ("overlap", "Overlap"), ("outThenIn", "Out, then in"), ("swell", "Swell")], "equalPower", v),
                 toggle("intro.skip", "Skip silent intros", "Starts songs at the music", v),
             ]),
             controls("order", Some("What plays next"), vec![

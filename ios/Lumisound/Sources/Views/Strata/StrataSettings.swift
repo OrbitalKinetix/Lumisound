@@ -38,7 +38,7 @@ enum StrataSettings {
             flag("audio.smartCrossfade", a.smartCrossfadeEnabled)
             flag("audio.crossfade", a.crossfadeEnabled)
             num("audio.crossfadeDuration", a.crossfadeDuration)
-            text("audio.crossfadeCurve", (a.crossfadeCurve ?? .equalPower).rawValue)
+            text("audio.crossfadeCurve", fadeCurveName(curve: a.fadeCurve))
             flag("audio.haptics", a.musicHapticsEnabled == true)
         }
         flag("intro.skip", SilenceTrimService.shared?.isEnabled ?? d.bool(forKey: "silenceTrim.enabled"))
@@ -101,7 +101,7 @@ enum StrataSettings {
             audio { $0.smartCrossfadeEnabled = on; if on { $0.crossfadeEnabled = false } }
         case "audio.crossfade": audio { $0.crossfadeEnabled = on; if on { $0.smartCrossfadeEnabled = false } }
         case "audio.crossfadeDuration": audio { $0.crossfadeDuration = n }
-        case "audio.crossfadeCurve": if let c = CrossfadeCurve(rawValue: t) { audio { $0.crossfadeCurve = c } }
+        case "audio.crossfadeCurve": audio { $0.fadeCurve = fadeCurveFromName(name: t) }
         case "audio.haptics": audio { $0.musicHapticsEnabled = on }
         case "intro.skip":
             if let svc = SilenceTrimService.shared { svc.isEnabled = on } else { d.set(on, forKey: "silenceTrim.enabled") }

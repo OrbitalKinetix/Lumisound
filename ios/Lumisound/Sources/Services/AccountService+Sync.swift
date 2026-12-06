@@ -72,14 +72,14 @@ extension AccountService {
         }()
         let history = PlayHistoryStore.shared.entries
         let smart = SmartPlaylistStore.shared.playlists
-        let tracked = TrackedPlaylistStore.shared.playlists
         let bookmarks = BookmarkStore.shared.bookmarksBySong
         let blobs = SyncBlobs(
             audioSettingsJson: json(audioSettings),
             trackAudioSettingsJson: json(trackAudioSettings),
             playHistoryJson: history.isEmpty ? nil : json(history),
             smartPlaylistsJson: smart.isEmpty ? nil : json(smart),
-            trackedPlaylistsJson: tracked.isEmpty ? nil : json(tracked),
+            // Core-built: playlists + removals, so "Stop tracking" reaches the account.
+            trackedPlaylistsJson: trackedSyncBlob(),
             bookmarksJson: bookmarks.isEmpty ? nil : json(bookmarks))
         let bpm = library.allSongs.compactMap { song -> BpmEntry? in
             guard let id = song.sourceTrackID, let bpm = song.bpm else { return nil }
@@ -258,7 +258,7 @@ extension AccountService {
             }
             if let r = decode(plan.blobs.playHistoryJson, as: [String: PlayHistoryEntry].self) { PlayHistoryStore.shared.mergeFromSync(r) }
             if let r = decode(plan.blobs.smartPlaylistsJson, as: [SmartPlaylist].self) { SmartPlaylistStore.shared.mergeFromSync(r) }
-            if let r = decode(plan.blobs.trackedPlaylistsJson, as: [TrackedPlaylist].self) { TrackedPlaylistStore.shared.mergeFromSync(r) }
+            if let j = plan.blobs.trackedPlaylistsJson { TrackedPlaylistStore.shared.mergeSyncBlob(j) }
             if let r = decode(plan.blobs.bookmarksJson, as: [String: [TrackBookmark]].self) { BookmarkStore.shared.mergeFromSync(r) }
             if !plan.bpmBySource.isEmpty {
                 let remote = Dictionary(plan.bpmBySource.map { ($0.sourceTrackId, $0.bpm) }, uniquingKeysWith: { a, _ in a })

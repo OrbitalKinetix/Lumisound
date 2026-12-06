@@ -9,6 +9,7 @@
 //! plays real converted library tracks. Every failure is collected and
 //! reported together.
 
+use lumisound_core::engine::fade::FadeCurve;
 use lumisound_core::engine::{AudioEngine, EngineListener};
 use lumisound_media::{decode, lms3, lms3_export};
 use std::path::{Path, PathBuf};
@@ -203,7 +204,7 @@ fn transitions(a: &Path, b: &Path) -> Result<String, String> {
         return Err(format!("gapless: {quiet} silent 10 ms window(s)"));
     }
     // Crossfade back into A.
-    let id_x = e.crossfade_to(a.to_string_lossy().into(), 1.5, 2.0, 0.0, true, 1.0).map_err(|x| format!("{x:?}"))?;
+    let id_x = e.crossfade_to(a.to_string_lossy().into(), 1.5, 2.0, 0.0, FadeCurve::EqualPower, 1.0).map_err(|x| format!("{x:?}"))?;
     std::thread::sleep(Duration::from_millis(200));
     for _ in 0..((2.5 * rate) as usize / CHUNK) {
         e.render_offline(CHUNK);

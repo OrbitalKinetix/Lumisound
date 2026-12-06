@@ -9,6 +9,7 @@
 //! track position must keep pace with the output), and a measurement that
 //! shows the effect is doing what it should. Skipped when the env var is unset.
 
+use lumisound_core::engine::fade::FadeCurve;
 use lumisound_core::engine::{AudioEngine, EngineListener};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -495,7 +496,7 @@ fn cloud_tracks_through_engine_and_effects() {
             }
         };
         pump(&e, 2.0, &mut out);
-        let id = e.crossfade_to(pair[1].to_string_lossy().into(), 4.0, START, 0.0, true, 1.06).unwrap();
+        let id = e.crossfade_to(pair[1].to_string_lossy().into(), 4.0, START, 0.0, FadeCurve::EqualPower, 1.06).unwrap();
         let mark = out.len();
         pump(&e, 6.0, &mut out);
         let w = (rate * 0.05) as usize;

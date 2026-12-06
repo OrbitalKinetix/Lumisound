@@ -335,7 +335,7 @@ final class TVPlayerModel: ObservableObject {
                     }
                     let plan = blendPlan(out: a, inc: b, settings: BlendSettings(baseSecs: base, beatMatch: true, bassSwap: true))
                     guard self.currentDeck == deck, self.transitionArmed else { return }
-                    let id = try self.core.queueBlend(path: file.path, plan: plan, gainDb: 0, equalPower: true)
+                    let id = try self.core.queueBlend(path: file.path, plan: plan, gainDb: 0, curve: .equalPower)
                     self.pendingNext = (id, nextIndex, true)
                     tvLog(String(format: "Blend planned: %.1fs at %.1fs into %@ (%@)", plan.fadeSecs, plan.outStart, nextItem.title, plan.reason), category: "playback")
                     TVRemoteLogger.log(category: "playback", event: "crossfade_planned",
@@ -344,7 +344,7 @@ final class TVPlayerModel: ObservableObject {
                                                 "reason": plan.reason, "auto": true])
                 } else if crossfade {
                     let id = try self.core.crossfadeTo(path: file.path, secs: base, startSecs: 0,
-                                                       gainDb: 0, equalPower: true, tempoMatch: 0)
+                                                       gainDb: 0, curve: .equalPower, tempoMatch: 0)
                     self.pendingNext = (id, nextIndex, true)
                     tvLog("Crossfade started into: \(nextItem.title)", category: "playback")
                     TVRemoteLogger.log(category: "playback", event: "crossfade_started",

@@ -192,8 +192,22 @@ final class SoundLabService: ObservableObject {
            final.count == 10, zip(prev.gains, final).contains(where: { abs($0 - $1) > 0.4 }) {
             eqTasteLearn(autoGains: prev.gains, finalGains: final)
         }
+        // Remember what Auto EQ itself applied (learned offset included), so
+        // only the listener's own changes are learned from next time.
+        let applied = learn ? eqTasteApply(autoGains: gains) : gains
+        autoPick = (songID, applied)
+        return applied
+    }
+
+    /// The analyzer adjusted this song's automatic EQ: still automatic, not a nudge.
+    func autoEQAdjusted(songID: String, gains: [Float]) {
+        guard autoPick?.songID == songID else { return }
         autoPick = (songID, gains)
-        return learn ? eqTasteApply(autoGains: gains) : gains
+    }
+
+    /// The gains Auto EQ applied to `songID`, if it's the current pick.
+    func autoEQGains(songID: String) -> [Float]? {
+        autoPick?.songID == songID ? autoPick?.gains : nil
     }
 
     // MARK: Haptics

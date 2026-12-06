@@ -3,6 +3,7 @@
 //! atomics, so the callback never blocks.
 
 use super::deck::Deck;
+use super::fade::FadeCurve;
 use super::boost::{BoostRoute, LumiBoost};
 use super::dsp::{Biquad, Compressor, Limiter, Ramp, Reverb, Shape, Vibrato};
 use super::eq::LumiEq;
@@ -36,7 +37,7 @@ pub enum Cmd {
     QueueNext(Box<Deck>),
     ClearNext,
     /// Fade the current deck out and `deck` in over `frames`.
-    Crossfade { deck: Box<Deck>, frames: u64, equal_power: bool },
+    Crossfade { deck: Box<Deck>, frames: u64, curve: FadeCurve },
     /// Queued successor with a planned blend (Smart Crossfade): the fade
     /// starts the frame the playing deck reaches `cue.at_pos`.
     QueueBlend { deck: Box<Deck>, cue: BlendCue },
@@ -72,7 +73,7 @@ pub struct BlendCue {
     /// Playing-deck track time (s) at which the fade starts.
     pub at_pos: f64,
     pub frames: u64,
-    pub equal_power: bool,
+    pub curve: FadeCurve,
     /// Bass swap: (frame into the fade where the bass changes hands, frames it takes).
     pub swap: Option<(u64, u64)>,
 }
@@ -159,11 +160,6 @@ pub struct Telemetry {
     pub health: Health,
 }
 
-/// Crossfade gain curve: equal power (constant loudness) or linear.
-#[inline]
-fn shape(x: f32, equal_power: bool) -> f32 {
-    if equal_power { (x * std::f32::consts::FRAC_PI_2).sin() } else { x }
-}
 
 pub struct Mixer {
     rate: u32,
@@ -176,7 +172,9 @@ pub struct Mixer {
     blend: Option<BlendCue>,
     swap: Option<Swap>,
     fade_in: Ramp,
-    equal_power: bool,
+    /// Style of the running fade (`fade_in` = incoming progress, the
+    /// fading deck's ramp = 1 − progress).
+    curve: FadeCurve,
     master: Ramp,
     volume: f32,
     playing: bool,
@@ -232,7 +230,7 @@ struct Monitor {
 
 impl Mixer {
     pub fn new(rate: u32, cmds: rtrb::Consumer<Cmd>, events: rtrb::Producer<Event>, tele: Arc<Telemetry>) -> Self {
-        Self { rate, cur: None, next: None, fading: None, retune: None, blend: None, swap: None, fade_in: Ramp::new(1.0), equal_power: true, master: Ramp::new(0.0), volume: 1.0, playing: false, pausing: false, eq: LumiEq::new(rate as f32), character: Character::new(rate as f32), boost: LumiBoost::new(rate as f32), reverb: Reverb::new(rate as f32), reverb_preset: String::new(), spatial_yaw: 0.0, comp: Compressor::new(rate as f32), limiter: Limiter::new(rate as f32), mono: false, spatial: LumiSpace::new(rate as f32), pan_hz: 0.0, pan_phase: 0.0, trem_hz: 0.0, trem_depth: 0.0, trem_phase: 0.0, vibrato: Vibrato::new(rate as f32), pure: false, true_peak: false, ceiling_db: -0.3, contour: Contour::new(rate as f32), contour_set: (false, 1.0), correction: Correction::new(rate as f32), correction_spec: None, upmix: Upmix::new(rate as f32), orbit: Orbit::new(rate as f32), immersive: (false, 0.0, OrbitFocus::Full, true), head: (HEAD_RADIUS, 8200.0), cmds, events, tele, mon: Monitor::default() }
+        Self { rate, cur: None, next: None, fading: None, retune: None, blend: None, swap: None, fade_in: Ramp::new(1.0), curve: FadeCurve::EqualPower, master: Ramp::new(0.0), volume: 1.0, playing: false, pausing: false, eq: LumiEq::new(rate as f32), character: Character::new(rate as f32), boost: LumiBoost::new(rate as f32), reverb: Reverb::new(rate as f32), reverb_preset: String::new(), spatial_yaw: 0.0, comp: Compressor::new(rate as f32), limiter: Limiter::new(rate as f32), mono: false, spatial: LumiSpace::new(rate as f32), pan_hz: 0.0, pan_phase: 0.0, trem_hz: 0.0, trem_depth: 0.0, trem_phase: 0.0, vibrato: Vibrato::new(rate as f32), pure: false, true_peak: false, ceiling_db: -0.3, contour: Contour::new(rate as f32), contour_set: (false, 1.0), correction: Correction::new(rate as f32), correction_spec: None, upmix: Upmix::new(rate as f32), orbit: Orbit::new(rate as f32), immersive: (false, 0.0, OrbitFocus::Full, true), head: (HEAD_RADIUS, 8200.0), cmds, events, tele, mon: Monitor::default() }
     }
 
     fn retire(&mut self, d: Box<Deck>) {
@@ -341,7 +339,7 @@ impl Mixer {
                         let mut down = Ramp::new(1.0);
                         down.to(0.0, xf);
                         self.fading = Some((old, down));
-                        self.equal_power = true;
+                        self.curve = FadeCurve::EqualPower;
                         self.fade_in = Ramp::new(0.0);
                         self.fade_in.to(1.0, xf);
                     }
@@ -372,7 +370,7 @@ impl Mixer {
                     self.retire(old);
                 }
             }
-            Cmd::Crossfade { deck, frames, equal_power } => {
+            Cmd::Crossfade { deck, frames, curve } => {
                 self.swap = None;
                 if let Some(old) = self.retune.take() {
                     self.retire(old);
@@ -381,7 +379,7 @@ impl Mixer {
                     self.end_cur_starve(o.0, o.1);
                 }
                 self.mon.fade_starve = 0;
-                self.equal_power = equal_power;
+                self.curve = curve;
                 if let Some((f, _)) = self.fading.take() {
                     self.retire(f);
                 }
@@ -597,7 +595,7 @@ impl Mixer {
         let mut down = Ramp::new(1.0);
         down.to(0.0, xf);
         self.fading = Some((old, down));
-        self.equal_power = true;
+        self.curve = FadeCurve::EqualPower;
         self.fade_in = Ramp::new(0.0);
         self.fade_in.to(1.0, xf);
     }
@@ -620,7 +618,7 @@ impl Mixer {
         }
         self.blend = None;
         let deck = self.next.take().unwrap();
-        self.apply(Cmd::Crossfade { deck, frames: cue.frames.max(1), equal_power: cue.equal_power });
+        self.apply(Cmd::Crossfade { deck, frames: cue.frames.max(1), curve: cue.curve });
         if let Some((at, len)) = cue.swap {
             let lp = Biquad::new(Shape::LowPass, 180.0, 0.0, std::f32::consts::FRAC_1_SQRT_2, self.rate as f32);
             let total = cue.frames.max(1);
@@ -712,7 +710,7 @@ impl Mixer {
                     d.glide_gain();
                     let a = d.ring.pop().unwrap_or(0.0);
                     let b = d.ring.pop().unwrap_or(0.0);
-                    let fi = shape(self.fade_in.next(), self.equal_power) * d.gain;
+                    let fi = self.curve.incoming(self.fade_in.next()) * d.gain;
                     if let Some(sw) = self.swap.as_mut() {
                         let (la, lb) = (sw.lp_in.process(0, a), sw.lp_in.process(1, b));
                         let gl = sw.in_low() * d.gain;
@@ -757,7 +755,7 @@ impl Mixer {
             }
             let mut fade_done = false;
             if let Some((d, ramp)) = self.fading.as_mut() {
-                let fg = shape(ramp.next(), self.equal_power) * d.gain;
+                let fg = self.curve.outgoing(1.0 - ramp.next()) * d.gain;
                 if d.ring.slots() >= 2 {
                     let a = d.ring.pop().unwrap_or(0.0);
                     let b = d.ring.pop().unwrap_or(0.0);

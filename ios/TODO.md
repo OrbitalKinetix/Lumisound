@@ -751,3 +751,32 @@ the synced default settings held pitch −0.6386; one track override held −2.5
 - [ ] (next build slot, 2026-12-02) Settings → Discord on your computer: macOS download row (was Windows + Linux
       only; the core already had `macosUrl`); settings blurb says "Windows, Mac or Linux computer". Type-check
       against bindings, then push (CI builds + releases).
+
+## Done (2026-12-06, owner's report: tracked playlists, LumiBoost, fade styles, Auto EQ)
+- [x] Tracked playlists: "Stop tracking" came back after sync. `tracked_merge` was a plain union and an
+      empty list pushed `null` (bridge keeps the stored blob on null). Core now keeps removals
+      (`tracked_playlists_removed`, by normalised URL / `list=` id, 1 year) and syncs a v2 blob
+      `{v:2, playlists, removed}` (`tracked_sync_blob` / `tracked_merge_sync_blob`, reads the 1.x
+      array too). `runAutoDownloads` checks `trackedContains` before each playlist and track.
+- [x] LumiBoost hold-back: with ReplayGain on, the track amount was cut by up to 50 % for loud
+      masters that ReplayGain had already turned down (double correction). Removed; band
+      loudness follower 12 ms/300 ms → 45 ms/220 ms, ceilings +2 dB (`boost::TUNING`).
+      Measure with `boost::tests::real_tracks_rg` (ignored; LUMI_BOOST_DIR).
+- [x] Fade styles: `engine/fade.rs` `FadeCurve` (Linear, EqualPower, SCurve, QuickSwap, Overlap,
+      OutThenIn, Swell) through mixer/session/tvOS; the AVAudioEngine fallback reads the core's
+      `crossfadeGains`. Setting `AudioSettings.fadeStyle` (string, so older builds still decode
+      synced settings; `crossfadeCurve` keeps the nearest legacy value). Test: tests/fade_cloud.rs.
+- [x] Auto EQ: Warm Tape / Woodgrain need a genre or title hint (`NEEDS_EVIDENCE`), no-help
+      fallback is Lumi Signature unless it pulls the track away (then Reference), tempo-only picks
+      are Lumi Signature (Pulse Club ≥ 135 BPM), " live at" no longer means acoustic.
+
+- [x] Auto EQ analyzer correction (telemetry: 189/189 corrections were bass cuts, some to -12 dB):
+      measured bass-treble against 0 (typical music = +0.39, median of 527 log lines) and stacked on the
+      current bands; the taste learner compared the final EQ with the bare preset, so the learned offset
+      fed back into itself. Now `eq_analyzer_correction` (core) on the pick's own gains, learner sees
+      what Auto EQ applied (`autoEQAdjusted`), Taste v2 resets the polluted offset once.
+
+## Open (2026-12-06)
+- [ ] tvOS: crossfade style picker (uses Equal power).
+- [ ] Pending server downloads don't record which tracked playlist queued them, so jobs started
+      before "Stop tracking" still land. Add a playlist id to ios_pending_downloads if it matters.
