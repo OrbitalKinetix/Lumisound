@@ -45,7 +45,7 @@ concurrency:
 
 jobs:
   screenshots:
-    runs-on: macos-latest
+    runs-on: ${{ fromJSON(github.run_attempt) >= 3 && 'macos-15-intel' || fromJSON(github.run_attempt) == 2 && 'macos-15' || 'macos-latest' }}
     timeout-minutes: 60
 
     env:
