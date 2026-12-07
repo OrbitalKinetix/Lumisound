@@ -3,6 +3,21 @@
 Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 
 
+## Done (2026-12-07) — Auto EQ learns from the cloud library (`engine/eq.rs`)
+- `model_current` / `eq_model_refresh` / `eq_model_set`: downloads the bridge's
+  tonal-family model (`GET /api/eq/model?have=<rev>`), at most every 6 h, in the
+  background from inside a pick (no Swift needed); kept in the store (`eq_model_v1`).
+- `eq_auto_pick` measured path: a track is placed in its family
+  (`lumisound_media::eqmodel`), corrected toward family centre ⨉ confidence
+  blended with the library median, and the family's voted preset is a hint
+  (wins within 15% of the best; Spoken Word at confidence ≥ 0.5).
+- Spoken titles now win on measured tracks (`podcast_clarity` was never a candidate).
+- Bass guard: Vocal Spotlight / Crystal Air only when the low end is ≥ 3 dB over target.
+- `eq_model_summary` / `eq_model_info` for Settings.
+- Blind harness: `tests/eq_model_train.rs` (`LUMI_EQ_TRACKS=<tsv>`, 5-fold, titles hidden).
+- Open: listener corrections (`eq_preset_changed`, SoundLab taste) as votes on the
+  server once there is real telemetry (4 events so far); per-user family weights.
+
 ## Done (2026-12-07) — SponsorBlock (`sponsorblock.rs`)
 - Catalogue (8 categories, 4 on by default), presets (music / standard / everything / custom), `sponsorblock_param`,
   `sponsorblock_toggle`, `sponsorblock_summary`; prefs synced (`sync.rs` EXTRA); Strata rows.

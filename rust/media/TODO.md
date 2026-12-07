@@ -2,6 +2,12 @@
 
 Shared media primitives (lock format, artwork, decode). History: [`RUST-PORT.md`](../../RUST-PORT.md).
 
+## Done (2026-12-07) — `eqmodel.rs`
+- Shared trainer for Auto EQ (bridge trains, core applies): k-means++ (deterministic
+  xorshift, 6 restarts) over weighted ten-band profiles, 1 family per 400 tracks
+  (4–12), title-word votes → family prior (≥ 5 votes and ≥ 25%), `place()` gives
+  target + prior + confidence. `title_hint` lives here now (core calls it).
+
 ## Done (2026-11-23)
 - `tags::read_replaygain_db` (any container, LMS3 extra keys) + `parse_gain_db`.
 

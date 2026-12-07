@@ -291,29 +291,72 @@ fn spectral_deviation(spectrum: &[f64], gains: &[f32], target: &[f64]) -> f64 {
         .sum()
 }
 
-/// The measured match with an optional genre/title hint: the hint may be an
-/// evidence-gated preset, and it wins any near-tie (within 5 %).
+/// A bass-cutting preset (Vocal Spotlight, Crystal Air) is only a
+/// measured pick when the track's low end sits at least this far above its
+/// target (dB, sub/bass bands weighted as in the matcher): cutting the
+/// bass of music that is bass-heavy *by nature* was most of what made
+/// Auto EQ sound thin (41% of music picks on 5,153 cloud tracks; 18% with
+/// this guard, 6% with the learned families too, `tests/eq_model_train.rs`).
+const BASS_GUARD_DB: f64 = 3.0;
+/// A learned family's preset wins over the closest measured preset when
+/// within this share of the unchanged track's distance (a genre tag's
+/// near-tie is 5%: a family vote is weaker evidence per track but is
+/// backed by its whole family).
+const FAMILY_TIE: f64 = 0.15;
+/// A family's Spoken Word hint needs this much confidence (it re-voices a
+/// track completely).
+const SPOKEN_CONFIDENCE: f64 = 0.5;
+const SPOKEN: &str = "podcast_clarity";
+
+fn cuts_bass(gains: &[f32; 10]) -> bool {
+    (gains[0] + gains[1]) / 2.0 < -0.5
+}
+
+/// The measured match with an optional genre/title `hint` (may name an
+/// evidence-gated preset; wins near-ties within 5 %) and an optional
+/// learned-family `prior` with its confidence (`eqmodel::Placement`).
 fn spectral_match_hinted(spectrum: &[f64], target: &[f64], hint: Option<&str>) -> EqSpectralMatch {
+    spectral_match_full(spectrum, target, hint, None, 0.0)
+}
+
+fn spectral_match_full(spectrum: &[f64], target: &[f64], hint: Option<&str>, prior: Option<&str>, confidence: f64) -> EqSpectralMatch {
     let house_only = EqSpectralMatch { preset_id: HOUSE.into(), improvement: 0.0 };
     if spectrum.len() != 10 || target.len() != 10 || spectrum.iter().chain(target).any(|x| !x.is_finite()) {
         return house_only;
     }
+    // Speech is a content type, not a tone to correct toward music: a title
+    // or genre that says so wins outright (before 2026-12-07 a measured
+    // track could never get Spoken Word: 0 of 105 spoken cloud tracks did).
+    let spoken = hint == Some(SPOKEN) || (hint.is_none() && prior == Some(SPOKEN) && confidence >= SPOKEN_CONFIDENCE);
+    if spoken {
+        return EqSpectralMatch { preset_id: SPOKEN.into(), improvement: 0.0 };
+    }
     let flat_score = spectral_deviation(spectrum, &[0.0; 10], target);
     let house_score = PRESETS.iter().find(|p| p.0 == HOUSE).map(|p| spectral_deviation(spectrum, &p.4, target)).unwrap_or(f64::MAX);
+    let low_excess = (SPECTRAL_WEIGHTS[0] * (spectrum[0] - target[0]) + SPECTRAL_WEIGHTS[1] * (spectrum[1] - target[1])) / (SPECTRAL_WEIGHTS[0] + SPECTRAL_WEIGHTS[1]);
+    let prior = prior.filter(|p| *p != SPOKEN && PRESETS.iter().any(|x| x.0 == *p && (x.3 == "Signature" || x.3 == "Genre")));
     let mut best: Option<(&str, f64)> = None;
     let mut hinted: Option<f64> = None;
+    let mut prior_score: Option<f64> = None;
     for (id, _, _, cat, gains) in PRESETS.iter() {
         // Device presets describe the listener's gear and Utility ones a
         // situation; Auto EQ only chooses between sound presets.
         if (*cat != "Signature" && *cat != "Genre") || *id == "flat" {
             continue;
         }
-        if NEEDS_EVIDENCE.contains(id) && hint != Some(*id) {
+        let named = hint == Some(*id) || prior == Some(*id);
+        if NEEDS_EVIDENCE.contains(id) && !named {
+            continue;
+        }
+        if cuts_bass(gains) && low_excess < BASS_GUARD_DB && !named {
             continue;
         }
         let score = spectral_deviation(spectrum, gains, target);
         if hint == Some(*id) {
             hinted = Some(score);
+        }
+        if prior == Some(*id) {
+            prior_score = Some(score);
         }
         if best.is_none_or(|b| score < b.1) {
             best = Some((id, score));
@@ -324,6 +367,14 @@ fn spectral_match_hinted(spectrum: &[f64], target: &[f64], hint: Option<&str>) -
         if improvement(hs) >= SPECTRAL_MIN_IMPROVEMENT && hs <= bs + flat_score * 0.05 {
             return EqSpectralMatch { preset_id: h.to_string(), improvement: improvement(hs) };
         }
+    }
+    // The family's preset: what tracks that sound like this are, unless it
+    // would take this one clearly further off or another fits clearly better.
+    if let (None, Some(p), Some(ps), Some((_, bs))) = (hint, prior, prior_score, best)
+        && ps <= flat_score * HOUSE_MAX_DRIFT + 1e-9
+        && ps <= bs + flat_score * FAMILY_TIE
+    {
+        return EqSpectralMatch { preset_id: p.to_string(), improvement: improvement(ps) };
     }
     match best {
         Some((id, score)) if improvement(score) >= SPECTRAL_MIN_IMPROVEMENT => EqSpectralMatch { preset_id: id.to_string(), improvement: improvement(score) },
@@ -421,38 +472,10 @@ pub fn real_genre(g: Option<&str>) -> Option<String> {
     (!g.is_empty() && !NOT_GENRES.contains(&g.as_str())).then_some(g)
 }
 
-/// Words in a title/artist that say what kind of track it is.
+/// Words in a title/artist that say what kind of track it is (shared with
+/// the bridge's trainer, where they are the families' votes).
 fn title_hint(title: &str, artist: &str) -> Option<&'static str> {
-    let t = format!(" {} {} ", title.to_lowercase(), artist.to_lowercase());
-    let has = |w: &[&str]| w.iter().any(|x| t.contains(x));
-    if has(&["podcast", "audiobook", "episode ", " interview", "sermon"]) {
-        return Some("podcast_clarity");
-    }
-    if has(&["lofi", "lo-fi", "lo fi", "chillhop", "study beats", "vaporwave"]) {
-        return Some("warm_tape");
-    }
-    if has(&["phonk", "nightcore", "edm", " remix", "techno", " house", "dubstep", "drum and bass", "dnb", "hardstyle"]) {
-        return Some("pulse_club");
-    }
-    if has(&[" type beat", "freestyle", " rap", "drill", " trap", "808"]) {
-        return Some("808_engine");
-    }
-    if has(&["piano", "orchestra", "symphony", " ost", "ost ", "soundtrack", " bgm", "score)", "theme)", " theme"]) {
-        return Some("concert_hall");
-    }
-    if has(&["acoustic", "unplugged", "guitar cover"]) {
-        return Some("woodgrain");
-    }
-    if has(&["acapella", "a cappella", "vocals only", "choir"]) {
-        return Some("vocal_spotlight");
-    }
-    if has(&[" jazz", "blues", "bossa", "lounge"]) {
-        return Some("late_lounge");
-    }
-    if has(&[" metal", " rock", "punk"]) {
-        return Some("arena_rock");
-    }
-    None
+    lumisound_media::eqmodel::title_hint(title, artist)
 }
 
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
@@ -483,8 +506,42 @@ pub fn eq_auto_pick(spectrum: Option<Vec<f64>>, target: Option<Vec<f64>>, genre:
         let hint = real_genre(genre.as_deref())
             .and_then(|g| eq_auto_preset(None, Some(g)))
             .or_else(|| title_hint(title.as_deref().unwrap_or(""), artist.as_deref().unwrap_or("")).map(str::to_string));
-        let m = spectral_match_hinted(&sp, &t, hint.as_deref());
-        let whose = if own { "your library's typical tone" } else { "a typical well-mastered track" };
+        // The learned model (trained on the cloud library, `eqmodel`): which
+        // tonal family this recording belongs to, corrected toward what
+        // tracks like it sound like, with the family's preset as a hint.
+        let placed = sp.as_slice().try_into().ok().and_then(|p: [f64; 10]| {
+            let base: Option<[f64; 10]> = own.then(|| t.as_slice().try_into().ok()).flatten();
+            model_current().and_then(|m| {
+                let pl = m.place(&p, base.as_ref())?;
+                let fam = m.families[pl.family].clone();
+                Some((pl, fam))
+            })
+        });
+        let (target, prior, confidence) = match &placed {
+            Some((pl, _)) => (pl.target.to_vec(), pl.prior.clone(), pl.confidence),
+            None => (t.clone(), None, 0.0),
+        };
+        let m = spectral_match_full(&sp, &target, hint.as_deref(), prior.as_deref(), confidence);
+        if m.preset_id == SPOKEN {
+            let why = if hint.as_deref() == Some(SPOKEN) { "its title or genre says it's spoken word" } else { "it measures like the spoken tracks in the cloud library" };
+            return EqAutoPick { preset_id: m.preset_id, method: "measured".into(), reason: format!("Spoken Word: {why}"), improvement: 0.0 };
+        }
+        if let (Some((_, fam)), Some(p)) = (&placed, prior.as_deref())
+            && m.preset_id == p
+        {
+            let kind = family_words(p);
+            return EqAutoPick {
+                reason: format!("Measured from this track's own mix: it sounds like the {kind} in the cloud library ({} tracks), so it gets {}", fam.size, name(p)),
+                preset_id: m.preset_id,
+                method: "measured".into(),
+                improvement: m.improvement,
+            };
+        }
+        let whose = match (&placed, own) {
+            (Some(_), _) => "tracks that sound like it",
+            (None, true) => "your library's typical tone",
+            (None, false) => "a typical well-mastered track",
+        };
         let reason = if m.improvement < SPECTRAL_MIN_IMPROVEMENT && m.preset_id != HOUSE {
             format!("Measured from this track's own mix: it already sits close to {whose}; {} is the gentlest sound for it", name(&m.preset_id))
         } else if m.preset_id == HOUSE && m.improvement < SPECTRAL_MIN_IMPROVEMENT {
@@ -508,6 +565,163 @@ pub fn eq_auto_pick(spectrum: Option<Vec<f64>>, target: Option<Vec<f64>>, genre:
         // Nothing known about the track yet: the house sound (never Reference).
         None => EqAutoPick { preset_id: HOUSE.into(), method: "default".into(), reason: "Nothing measured or known about this track yet, so it gets the house sound".into(), improvement: 0.0 },
     }
+}
+
+// ---- the learned model (2026-12-07) -------------------------------------------------------------
+
+use lumisound_media::eqmodel::EqModel;
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
+
+const MODEL_NS: &str = "eq_model_v1";
+/// How often the app asks the bridge for a newer model (it retrains itself
+/// as uploads are measured: at most a few times a day).
+const MODEL_REFRESH_SECS: f64 = 6.0 * 3600.0;
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct ModelStore {
+    model: Option<EqModel>,
+    checked_at: f64,
+}
+
+static MODEL: LazyLock<RwLock<Option<Arc<EqModel>>>> = LazyLock::new(|| {
+    let s: ModelStore = crate::store::load(MODEL_NS);
+    RwLock::new(s.model.filter(EqModel::valid).map(Arc::new))
+});
+static REFRESHING: Mutex<bool> = Mutex::new(false);
+/// When the bridge was last asked (kept in memory; the store has it too).
+static CHECKED_AT: LazyLock<Mutex<f64>> = LazyLock::new(|| Mutex::new(crate::store::load::<ModelStore>(MODEL_NS).checked_at));
+
+/// The model in use; asks the bridge for a newer one in the background when
+/// the last check is old (never blocks a pick).
+fn model_current() -> Option<Arc<EqModel>> {
+    let checked: f64 = *CHECKED_AT.lock().unwrap();
+    if !cfg!(test) && crate::store::now() - checked > MODEL_REFRESH_SECS {
+        let mut busy = REFRESHING.lock().unwrap();
+        if !*busy {
+            *busy = true;
+            crate::RT.spawn(async {
+                let _ = eq_model_refresh().await;
+                *REFRESHING.lock().unwrap() = false;
+            });
+        }
+    }
+    MODEL.read().unwrap().clone()
+}
+
+fn family_words(preset: &str) -> &'static str {
+    match preset {
+        "concert_hall" => "orchestral, piano and soundtrack pieces",
+        "pulse_club" => "club tracks and remixes",
+        "808_engine" => "hip-hop and trap tracks",
+        "arena_rock" => "rock tracks",
+        "late_lounge" => "jazz and lounge tracks",
+        "warm_tape" => "lo-fi tracks",
+        "woodgrain" => "acoustic tracks",
+        "vocal_spotlight" => "vocal tracks",
+        "neon_pop" => "pop tracks",
+        _ => "tracks like it",
+    }
+}
+
+/// Installs a model (JSON from the bridge's `/api/eq/model`); false if this
+/// core can't use it.
+#[uniffi::export]
+pub fn eq_model_set(json: String) -> bool {
+    let Ok(m) = serde_json::from_str::<EqModel>(&json) else { return false };
+    if !m.valid() {
+        return false;
+    }
+    let now = crate::store::now();
+    *CHECKED_AT.lock().unwrap() = now;
+    crate::store::save(MODEL_NS, &ModelStore { model: Some(m.clone()), checked_at: now });
+    *MODEL.write().unwrap() = Some(Arc::new(m));
+    true
+}
+
+/// Fetches the newest model from the bridge (when signed in). True when a
+/// newer one was installed.
+#[uniffi::export]
+pub async fn eq_model_refresh() -> bool {
+    crate::on_rt(async {
+        let have = MODEL.read().unwrap().as_ref().map_or(0, |m| m.revision);
+        let now = crate::store::now();
+        *CHECKED_AT.lock().unwrap() = now;
+        let mut s: ModelStore = crate::store::load(MODEL_NS);
+        s.checked_at = now;
+        crate::store::save(MODEL_NS, &s);
+        let Ok((200, body)) = crate::bridge::call("GET", &format!("/api/eq/model?have={have}"), None, 15.0).await else { return false };
+        #[derive(serde::Deserialize)]
+        struct R {
+            model: EqModel,
+        }
+        match serde_json::from_slice::<R>(&body) {
+            Ok(r) if r.model.revision > have && r.model.valid() => eq_model_set(serde_json::to_string(&r.model).unwrap_or_default()),
+            _ => false,
+        }
+    })
+    .await
+}
+
+/// What the learned model knows, for the Auto EQ screen.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct EqModelInfo {
+    pub revision: u64,
+    /// Unix seconds.
+    pub trained_at: f64,
+    pub tracks: u32,
+    pub families: u32,
+    /// "Concert Hall (1,190 tracks)"... for families with a learned preset.
+    pub learned: Vec<String>,
+}
+
+#[uniffi::export]
+pub fn eq_model_info() -> Option<EqModelInfo> {
+    let m = MODEL.read().unwrap().clone()?;
+    let name = |id: &str| PRESETS.iter().find(|p| p.0 == id).map(|p| p.1).unwrap_or(id).to_string();
+    Some(EqModelInfo {
+        revision: m.revision,
+        trained_at: m.trained_at,
+        tracks: m.tracks,
+        families: m.families.len() as u32,
+        learned: m.families.iter().filter_map(|f| f.prior.as_deref().map(|p| format!("{} ({} tracks)", name(p), f.size))).collect(),
+    })
+}
+
+/// One line for the Auto EQ settings: what the learned model knows, e.g.
+/// "Learned from 5,153 cloud tracks: 10 sound families, including Concert
+/// Hall and Spoken Word." None until a model has been downloaded.
+#[uniffi::export]
+pub fn eq_model_summary() -> Option<String> {
+    let m = MODEL.read().unwrap().clone()?;
+    let name = |id: &str| PRESETS.iter().find(|p| p.0 == id).map(|p| p.1).unwrap_or(id).to_string();
+    let mut learned: Vec<String> = Vec::new();
+    for f in &m.families {
+        if let Some(n) = f.prior.as_deref().map(name).filter(|n| !learned.contains(n)) {
+            learned.push(n);
+        }
+    }
+    let tracks = m.tracks.to_string();
+    let grouped: String = {
+        let mut out = String::new();
+        for (i, c) in tracks.chars().enumerate() {
+            if i > 0 && (tracks.len() - i) % 3 == 0 {
+                out.push(',');
+            }
+            out.push(c);
+        }
+        out
+    };
+    let including = match learned.len() {
+        0 => String::new(),
+        1 => format!(", including {}", learned[0]),
+        n => format!(", including {} and {}", learned[..n - 1].join(", "), learned[n - 1]),
+    };
+    Some(format!("Learned from {grouped} cloud tracks: {} sound families{including}. Updates itself as new uploads are measured.", m.families.len()))
+}
+
+#[cfg(test)]
+pub(crate) fn model_install_for_test(m: Option<EqModel>) {
+    *MODEL.write().unwrap() = m.map(Arc::new);
 }
 
 /// Bass-minus-treble balance (live analyzer, 0…1 levels) of typical music:
@@ -555,8 +769,83 @@ pub fn eq_response_curve(gains: Vec<f32>, points: u32, loudness_match: bool) -> 
 
 #[cfg(test)]
 mod tests {
+    use lumisound_media::eqmodel::{Sample, train};
+
+    /// The learned model is global: tests that pick hold this.
+    static MODEL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// A made-up cloud library: dark piano/OST, bassy remixes, thin spoken.
+    fn library() -> Vec<Sample> {
+        let shapes: [([f64; 10], &str); 3] = [
+            ([0.0, 10.0, 12.0, 12.0, 10.0, 0.0, -12.0, -26.0, -42.0, -55.0], "piano theme"),
+            ([18.0, 20.0, 14.0, 8.0, 4.0, 0.0, 0.0, -5.0, -10.0, -16.0], "song remix"),
+            ([-12.0, -4.0, 10.0, 14.0, 12.0, 6.0, 0.0, -8.0, -16.0, -26.0], "asmr roleplay"),
+        ];
+        (0..450)
+            .map(|i| {
+                let (shape, words) = shapes[i % 3];
+                let mut p = shape;
+                for (b, v) in p.iter_mut().enumerate() {
+                    *v += ((i * 7 + b * 13) % 17) as f64 / 17.0 * 4.0 - 2.0;
+                }
+                let title = if i % 9 < 3 { format!("track {i} {words}") } else { format!("track {i}") };
+                Sample { profile: p, title, artist: String::new() }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_learned_model_corrects_toward_a_tracks_own_family() {
+        let _g = MODEL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let piano = vec![1.0, 9.0, 12.0, 11.0, 10.0, 1.0, -12.0, -25.0, -41.0, -56.0];
+        let asmr = vec![-11.0, -5.0, 10.0, 13.0, 12.0, 6.0, 1.0, -8.0, -15.0, -27.0];
+        // Without a model, the dark piano piece is pulled toward the typical
+        // (much brighter) track; spoken audio gets a music preset.
+        super::model_install_for_test(None);
+        let before = super::eq_auto_pick(Some(piano.clone()), None, None, Some("Untitled".into()), None, None);
+        assert_ne!(before.preset_id, "concert_hall");
+        assert_ne!(super::eq_auto_pick(Some(asmr.clone()), None, None, None, None, None).preset_id, "podcast_clarity");
+        // With the model learned from the library, no titles needed.
+        super::model_install_for_test(train(&library(), 3));
+        let p = super::eq_auto_pick(Some(piano), None, None, Some("Untitled".into()), None, None);
+        assert_eq!((p.method.as_str(), p.preset_id.as_str()), ("measured", "concert_hall"), "{p:?}");
+        assert!(p.reason.contains("orchestral"), "{}", p.reason);
+        let s = super::eq_auto_pick(Some(asmr), None, None, None, None, None);
+        assert_eq!(s.preset_id, "podcast_clarity", "{s:?}");
+        let line = super::eq_model_summary().unwrap();
+        assert!(line.starts_with("Learned from 450 cloud tracks: 4 sound families, including "), "{line}");
+        let info = super::eq_model_info().unwrap();
+        assert_eq!(info.tracks, 450);
+        assert!(info.learned.iter().any(|l| l.starts_with("Concert Hall")), "{:?}", info.learned);
+        super::model_install_for_test(None);
+    }
+
+    #[test]
+    fn spoken_titles_win_and_bass_is_only_cut_when_it_is_heavy() {
+        let _g = MODEL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        super::model_install_for_test(None);
+        let t = super::DEFAULT_TARGET.to_vec();
+        // A measured spoken track named as such: Spoken Word (was impossible).
+        let p = super::eq_auto_pick(Some(t.clone()), None, None, Some("[ASMR] a quiet evening [F4A]".into()), None, None);
+        assert_eq!(p.preset_id, "podcast_clarity");
+        // Thin mids and a normal low end: never a bass cut.
+        let mut scooped = t.clone();
+        for v in scooped.iter_mut().skip(3).take(4) {
+            *v -= 6.0;
+        }
+        let m = super::eq_spectral_match(scooped.clone(), t.clone());
+        assert!(m.preset_id != "vocal_spotlight" && m.preset_id != "crystal_air", "{m:?}");
+        // The same mids under a clearly boomy low end: cutting it is right.
+        for v in scooped.iter_mut().take(2) {
+            *v += 6.0;
+        }
+        assert_eq!(super::eq_spectral_match(scooped, t).preset_id, "vocal_spotlight");
+    }
+
     #[test]
     fn auto_pick_prefers_measurement_and_ignores_youtube_categories() {
+        let _g = MODEL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        super::model_install_for_test(None);
         // A measured track always uses the measurement (default target).
         let mut thin = super::DEFAULT_TARGET.to_vec();
         for v in thin.iter_mut().take(3) {

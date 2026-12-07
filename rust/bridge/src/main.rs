@@ -43,6 +43,7 @@ mod recovery;
 mod housekeeping;
 mod routestats;
 mod sponsorblock;
+mod eqtrain;
 
 use std::net::SocketAddr;
 use tracing_subscriber::EnvFilter;
@@ -104,6 +105,7 @@ async fn main() -> anyhow::Result<()> {
     lms3_cloud::spawn(&state);
     recovery::spawn(&state);
     housekeeping::spawn(&state);
+    eqtrain::spawn(&state);
 
     let app = routes::router(state.clone());
     let addr: SocketAddr = format!("{}:{}", state.cfg.host, state.cfg.port).parse()?;

@@ -1,5 +1,10 @@
 # ios — to do
 
+## Done (2026-12-07) — Auto EQ learns from the cloud library
+- All logic in Rust (core `engine/eq.rs`, media `eqmodel.rs`, bridge `eqtrain.rs`); the core
+  fetches the model by itself. Swift only shows `eqModelSummary()` under the Auto EQ
+  toggle (Settings → Audio and the Settings home card); help topic and description updated.
+
 ## Done (2026-12-07) — SponsorBlock in the yt-dlp system
 - `SponsorBlockPrefs.swift` (keys `sponsorblock_enabled` default on, `sponsorblock_categories` CSV, empty =
   recommended): `queryItem` adds `sponsorblock=` to `/api/download` (DownloadToLibrary), `/api/download/relay`

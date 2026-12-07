@@ -22,6 +22,7 @@ pub mod media;
 pub mod radio;
 pub mod haptics;
 pub mod passkeys;
+pub mod eq;
 
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -40,6 +41,7 @@ pub fn router(state: AppState) -> Router {
         .merge(media::routes())
         .merge(radio::routes())
         .merge(haptics::routes())
+        .merge(eq::routes())
         .merge(passkeys::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)

@@ -487,6 +487,9 @@ extension SettingsView {
                     if s.autoEQEnabled, let reason = player.autoEQReason {
                         LKNote(reason)
                     }
+                    if s.autoEQEnabled, let learned = eqModelSummary() {
+                        LKNote(learned)
+                    }
                     if !s.autoEQEnabled {
                         EQPresetPickerRow(player: player).padding(.leading, 42).padding(.vertical, 4)
                     }

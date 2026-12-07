@@ -3,6 +3,15 @@
 Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 
 
+## Done (2026-12-07) — Auto EQ self-training (`eqtrain.rs`, `routes/eq.rs`)
+- Background job: 2 min after start, then every 6 h; retrains when there's no model,
+  ≥ 50 (or 3%) more/fewer measured tracks, or a week old with any change.
+  Rejects invalid models and a library that shrank by more than half.
+- `ios_eq_model` (migration 0012): one row, `revision` is the apps' cache key.
+- `GET /api/eq/model?have=N` (signed in): `{revision, model|null}`.
+  `POST /api/eq/model/retrain` (admin): retrain now, returns the families.
+- Logs `eq/model_trained` / `eq/model_rejected` to the app event log.
+
 ## Done (2026-12-07) — SponsorBlock (`sponsorblock.rs`)
 - Hash-prefix lookups (4 hex of SHA-256, k-anonymity) to sponsor.ajay.app, raw "skip" segments cached per video
   (6 h hits / 1 h misses, 4096 videos); per request: chosen categories, length check (3 s slack vs

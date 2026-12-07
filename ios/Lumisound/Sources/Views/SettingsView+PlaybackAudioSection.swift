@@ -173,11 +173,18 @@ extension SettingsView {
                 }
 
                 if player.audioSettings.autoEQEnabled {
-                    Text("Automatically picks the best EQ preset for each track from its genre tag (falling back to its analyzed BPM when untagged), then fine-tunes the bass/treble balance a couple seconds into each track based on a live analysis of how it actually sounds.")
+                    Text("Picks the best EQ preset for each track from how it actually sounds: it compares the track with the kind of music it belongs to, learned from every track uploaded to the cloud, and uses its title or genre when they say more. Untagged, unmeasured tracks fall back to their tempo.")
                         .font(.caption)
                         .foregroundStyle(AppTheme.textSecondary)
                         .padding(.leading, 16)
                         .transition(.opacity.combined(with: .move(edge: .top)))
+
+                    if let learned = eqModelSummary() {
+                        Label(learned, systemImage: "brain")
+                            .font(.caption2)
+                            .foregroundStyle(AppTheme.textSecondary)
+                            .padding(.leading, 16)
+                    }
 
                     // "Why this pick" — the specific reason for the CURRENT
                     // track, not just the general description above. Same

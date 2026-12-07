@@ -16,6 +16,7 @@ back to the commit titles, so write them here.
 ## Unreleased
 
 ### Added
+- [iOS] Auto EQ now learns from the cloud library: every measured upload teaches it the kinds of sound music falls into, and each song is tuned toward what music like it should sound like. A dark piano piece is no longer brightened and a bass-heavy remix no longer loses its bass. It retrains itself as new songs are uploaded, and Settings → Audio → Auto EQ shows what it has learned.
 - [iOS] SponsorBlock: YouTube downloads now arrive without the skits, talking and story scenes many music videos open or close with, and without sponsor reads and subscribe reminders. The cut is lossless. Choose what to skip, or turn it off, in Settings → yt-dlp → SponsorBlock.
 - [iOS] Streamed YouTube songs now jump past those same parts, with a short notice. Each part is skipped once, so scrubbing back into it plays it.
 - [tvOS] Skip Non-Music Parts (Settings → Playback): streamed YouTube songs jump past music-video skits, sponsors and subscribe reminders.
@@ -39,6 +40,8 @@ back to the commit titles, so write them here.
 - [RPC] "Update available" notices now link to the download on the Xenus apps site, and keep working when the GitHub repository is private.
 
 ### Fixed
+- [iOS] Auto EQ now picks Spoken Word for podcasts, audiobooks and ASMR in your library. Before, it couldn't once a track had been measured.
+- [iOS] Auto EQ cuts the bass far less often: only when a song really has too much of it.
 - [iOS] The Live Activity no longer shows up twice (or more) on the Lock Screen: leftover and duplicate cards are closed, including ones from before the app was restarted.
 - [iOS] The Live Activity now keeps up with the app: it changes track, play/pause and progress with the music again, also in the background and after crossfades and Smart Crossfade blends.
 - [iOS] Closing Lumisound from the app switcher now removes its Live Activity, and a card you swipe away stays away until the next song.
