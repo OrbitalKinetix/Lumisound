@@ -1419,6 +1419,10 @@ fn settings(page: &str, v: &Values) -> StrataScreen {
                 slider("ytdlp.fragments", "Parallel fragments", 1.0, 16.0, 1.0, "", 8.0, v),
                 toggle("ytdlp.aria2", "Use aria2", "Faster downloads for long videos", v),
             ]),
+            controls("sponsorblock", Some("SponsorBlock"), vec![
+                toggle("sponsorblock.enabled", "Skip non-music parts", "Cuts skits, sponsors and subscribe reminders out of YouTube downloads and skips them in streams", v),
+                choice("sponsorblock.preset", "What to skip", &[("music", "Non-music parts only"), ("standard", "Recommended"), ("everything", "Everything"), ("custom", "Custom")], "standard", v),
+            ]),
             controls("maint", Some("Maintenance"), vec![
                 link("rescan", "Rescan library", "arrow.clockwise", StrataAction::SetSetting { key: "library.rescan".into(), value: StrataValue::Flag { on: true } }),
             ]),

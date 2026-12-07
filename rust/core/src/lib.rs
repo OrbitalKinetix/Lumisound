@@ -53,6 +53,7 @@ pub mod rpc;
 pub mod shuffle;
 pub mod signin;
 pub mod sing;
+pub mod sponsorblock;
 pub mod strata;
 pub mod search;
 pub mod smart;

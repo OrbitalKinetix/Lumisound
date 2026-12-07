@@ -291,6 +291,11 @@ extension StreamingService {
         if concurrentFrags != 8 {
             queryItems.append(URLQueryItem(name: "concurrent_fragments", value: String(max(1, min(16, concurrentFrags)))))
         }
+        // SponsorBlock (Settings → yt-dlp): the bridge has yt-dlp cut these
+        // parts (non-music skits, sponsors, …) out of YouTube downloads.
+        if let sponsorBlock = SponsorBlockPrefs.queryItem {
+            queryItems.append(sponsorBlock)
+        }
         // Defense-in-depth: also tell the bridge what the client already has, so
         // a stale/incomplete `existingSongs` snapshot still gets server-side dedupe.
         // (manifest computed earlier, alongside the fast-path block above.)
@@ -624,6 +629,11 @@ extension StreamingService {
         // device, not yet in this device's local library).
         if !existingIDs.isEmpty {
             queryItems.append(URLQueryItem(name: "existing_ids", value: existingIDs))
+        }
+        // The relay can't cut: with SponsorBlock parts to drop it answers 409
+        // and this falls back to the job-based download, which cuts them.
+        if let sponsorBlock = SponsorBlockPrefs.queryItem {
+            queryItems.append(sponsorBlock)
         }
         var components = URLComponents()
         components.path = "/api/download/relay"

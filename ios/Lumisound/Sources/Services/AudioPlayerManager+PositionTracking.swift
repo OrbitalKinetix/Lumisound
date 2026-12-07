@@ -55,6 +55,9 @@ extension AudioPlayerManager {
         checkForPlaybackStall()
         checkForOpusPlayerStall()
 
+        // SponsorBlock: jump past the parts the listener skips (streams only).
+        checkSponsorBlockSkip()
+
         // AB Repeat enforcement
         if abRepeatEnabled,
            let start = abRepeatStart,

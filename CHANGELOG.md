@@ -16,6 +16,9 @@ back to the commit titles, so write them here.
 ## Unreleased
 
 ### Added
+- [iOS] SponsorBlock: YouTube downloads now arrive without the skits, talking and story scenes many music videos open or close with, and without sponsor reads and subscribe reminders. The cut is lossless. Choose what to skip, or turn it off, in Settings → yt-dlp → SponsorBlock.
+- [iOS] Streamed YouTube songs now jump past those same parts, with a short notice. Each part is skipped once, so scrubbing back into it plays it.
+- [tvOS] Skip Non-Music Parts (Settings → Playback): streamed YouTube songs jump past music-video skits, sponsors and subscribe reminders.
 - [iOS] Scrub from the Lock Screen and Dynamic Island: tap anywhere on the Live Activity's progress bar to jump there, or use the new 15-second back and forward buttons.
 - [iOS] Your Audio Devices (Advanced Sound Options): every pair of earbuds, headphones, speaker and car you use, of any brand, is recognised and tuned on its own, with its own LumiBoost level, headphone correction and lyrics timing.
 - [iOS] Headphone correction now knows 140 models, including Samsung Galaxy Buds, Sony, Bose, JBL, Soundcore, Jabra, Sennheiser, Nothing, Google Pixel Buds, OnePlus, Skullcandy and more.

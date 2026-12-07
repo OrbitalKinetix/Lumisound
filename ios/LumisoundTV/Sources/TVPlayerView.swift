@@ -203,6 +203,13 @@ final class TVPlayerModel: ObservableObject {
         let playing = core.isPlaying()
         if playing != isPlaying { isPlaying = playing }
         if playing { engine.restartIfNeeded() }
+        if playing, let item = current,
+           let skip = sponsorblockSkip(url: item.streamURL.absoluteString, position: position, duration: duration) {
+            tvBreadcrumb("SponsorBlock: skipped \(skip.category)")
+            // A part running to the end: let the track end as it normally would.
+            seek(to: skip.endOfTrack ? duration - 0.25 : skip.to)
+            return
+        }
         checkTransition()
         updateNowPlayingInfo()
     }
@@ -228,6 +235,15 @@ final class TVPlayerModel: ObservableObject {
             TVAria.shared.requestTransition(from: previousTrack, to: item, token: token)
         }
         previousTrack = item
+        // SponsorBlock: the parts to skip in this YouTube stream (rust/core/src/sponsorblock.rs).
+        let sponsorBlockOn = UserDefaults.standard.object(forKey: "sponsorblock_enabled") as? Bool ?? true
+        if let video = sponsorblockTrackStarted(url: item.streamURL.absoluteString, enabled: sponsorBlockOn) {
+            let categories = UserDefaults.standard.string(forKey: "sponsorblock_categories") ?? ""
+            let length = item.durationSeconds
+            Task.detached(priority: .utility) {
+                _ = await sponsorblockLoad(video: video, duration: length, categories: categories)
+            }
+        }
 
         Task { [weak self] in
             guard let self else { return }

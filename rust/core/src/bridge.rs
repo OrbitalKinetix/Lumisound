@@ -53,7 +53,7 @@ fn headers(s: &Session, json: bool) -> Vec<HttpHeader> {
     h
 }
 
-async fn call(method: &str, path: &str, body: Option<Vec<u8>>, timeout: f64) -> CoreResult<(u16, Vec<u8>)> {
+pub(crate) async fn call(method: &str, path: &str, body: Option<Vec<u8>>, timeout: f64) -> CoreResult<(u16, Vec<u8>)> {
     let s = session().ok_or(CoreError::Unauthorized)?;
     let ex = http_send(method.into(), format!("{}{path}", s.base), headers(&s, body.is_some()), body, timeout).await?;
     Ok((ex.status, ex.body))

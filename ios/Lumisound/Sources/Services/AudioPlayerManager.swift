@@ -47,6 +47,7 @@ final class AudioPlayerManager: ObservableObject {
                 WidgetDataService.shared.trackChanged(song: currentSong, isPlaying: isPlaying, isFavorite: isFavoriteNow)
                 Task { await updateNowPlayingArtwork(for: currentSong) }
                 applyTrackAudioSettings(previousID: oldValue?.id)
+                sponsorBlockTrackChanged()
                 pushPlaybackStateToBridge()
                 scheduleHistoryLog()
             } else if currentSong?.displayName != oldValue?.displayName

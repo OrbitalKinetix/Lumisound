@@ -107,7 +107,7 @@ final class QualityUpgradeService: ObservableObject {
             guard await HeatGovernor.waitForHeadroom(job: "Premium quality upgrade") else { break }
             // The listener may have started this one meanwhile.
             if AudioPlayerManager.shared?.currentSong?.url?.path == c.path { continue }
-            guard let file = await download(youtubeID: c.youtubeId, streaming: streaming) else {
+            guard let file = await download(youtubeID: c.youtubeId, existingDuration: c.duration, streaming: streaming) else {
                 skipped.insert(c.path)
                 continue
             }
@@ -133,7 +133,7 @@ final class QualityUpgradeService: ObservableObject {
 
     /// The track as Lumisound Audio from the bridge, into a temp file (not
     /// the library). Nil on any failure (logged).
-    private func download(youtubeID: String, streaming: StreamingService) async -> String? {
+    private func download(youtubeID: String, existingDuration: Double, streaming: StreamingService) async -> String? {
         var components = URLComponents()
         components.path = "/api/download"
         components.queryItems = [
@@ -142,6 +142,13 @@ final class QualityUpgradeService: ObservableObject {
             URLQueryItem(name: "format", value: "lumi"),
             URLQueryItem(name: "title", value: "upgrade-\(youtubeID)"),
         ]
+        // The better copy must keep the old one's timeline (the swap checks
+        // the length): the bridge cuts SponsorBlock parts only when the file
+        // being replaced was cut the same way.
+        if let sponsorBlock = SponsorBlockPrefs.queryItem, existingDuration > 0 {
+            components.queryItems?.append(sponsorBlock)
+            components.queryItems?.append(URLQueryItem(name: "sponsorblock_match", value: String(format: "%.2f", existingDuration)))
+        }
         guard var request = streaming.makeRequest(components.string ?? "/api/download"), let url = request.url?.absoluteString else { return nil }
         if let token = AccountService.shared?.token {
             request.setValue(token, forHTTPHeaderField: "X-Account-Token")

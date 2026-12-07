@@ -3,6 +3,17 @@
 Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 
 
+## Done (2026-12-07) — SponsorBlock (`sponsorblock.rs`)
+- Hash-prefix lookups (4 hex of SHA-256, k-anonymity) to sponsor.ajay.app, raw "skip" segments cached per video
+  (6 h hits / 1 h misses, 4096 videos); per request: chosen categories, length check (3 s slack vs
+  `videoDuration`), clip, merge. Never blocks: any failure = nothing to cut.
+- `/api/download`: `sponsorblock=` → `--sponsorblock-remove <cats>` only when our lookup found parts; the
+  integrity check expects `duration - removed`; tag `LUMISOUND_SPONSORBLOCK=<cats>:<secs>`.
+  `sponsorblock_match=<secs>` (quality upgrades): cut only if the existing file is the cut length.
+- `/api/download/relay`: 409 when there is something to cut. `/api/download/batch`: `sponsorblock=` too.
+- `GET /api/sponsorblock?id=&categories=&duration=` for the players; `/api/stream/prefetch` warms the cache.
+- Verified in the container (yt-dlp 2026.12.06): 9bZkp7q19f0 Opus 252.2 s → 218.6 s, stream copy.
+
 ## Done (2026-12-06) — bug reports reach Discord again, with logs and device detail
 - Root cause: the bug-report webhook had been deleted (Discord 10015 "Unknown Webhook") and `post_discord`
   logged failures at debug, so every report since ~10-27 was stored but never posted. New webhook is in

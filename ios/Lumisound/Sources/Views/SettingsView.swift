@@ -64,6 +64,12 @@ struct SettingsView: View {
     @AppStorage("ytdlp_download_folder") var ytdlpDownloadFolder: String = ""
     /// Inter-request throttle (yt-dlp --sleep-interval). 0 = fastest. Default 5.
     @AppStorage("ytdlp_throttle_seconds") var ytdlpThrottleSeconds: Int = 5
+    /// SponsorBlock (Settings → yt-dlp): cut non-music parts, sponsors and
+    /// the like out of YouTube downloads and skip them in streams. Synced;
+    /// see `SponsorBlockPrefs` and rust/core/src/sponsorblock.rs.
+    @AppStorage(SponsorBlockPrefs.enabledKey) var sponsorBlockEnabled: Bool = true
+    /// Comma list of SponsorBlock categories; empty = the recommended set.
+    @AppStorage(SponsorBlockPrefs.categoriesKey) var sponsorBlockCategories: String = ""
     /// Parallel DASH fragments (yt-dlp -N). Bridge default is 4 (was 1) — a
     /// meaningful download speedup for fragmented/DASH audio at negligible
     /// memory cost. Matches the bridge's own Query(8, ...) default in

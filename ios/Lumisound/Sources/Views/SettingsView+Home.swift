@@ -683,6 +683,24 @@ extension SettingsView {
                     Stepper("", value: $ytdlpConcurrentFragments, in: 1...16).labelsHidden()
                 }
             }
+            LKCard(title: "SponsorBlock", footer: "Cuts the parts you pick out of YouTube downloads and skips them in streams. Pick each category in Settings → yt-dlp.") {
+                LKToggle(icon: "scissors", tint: .green, title: "Skip Non-Music Parts",
+                         subtitle: sponsorblockSummary(enabled: sponsorBlockEnabled, categories: sponsorBlockCategories),
+                         isOn: $sponsorBlockEnabled)
+                if sponsorBlockEnabled {
+                    LKDivider()
+                    LKControlRow(icon: "list.bullet", tint: .green, title: "What to Skip", value: sponsorBlockPresetTitle) {
+                        Menu {
+                            Button("Non-music parts only") { sponsorBlockCategories = sponsorblockPresetCategories(preset: "music") }
+                            Button("Recommended") { sponsorBlockCategories = sponsorblockPresetCategories(preset: "standard") }
+                            Button("Everything") { sponsorBlockCategories = sponsorblockPresetCategories(preset: "everything") }
+                        } label: {
+                            Image(systemName: "chevron.up.chevron.down")
+                                .foregroundStyle(AppTheme.textSecondary)
+                        }
+                    }
+                }
+            }
             LKCard(title: "Where downloads go", footer: "New downloads land in Imported Music/<folder>. Tracked playlists can choose their own.") {
                 HStack(spacing: 12) {
                     LKIcon(symbol: "folder.fill", tint: .brown)

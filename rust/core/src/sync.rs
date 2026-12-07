@@ -145,6 +145,8 @@ const EXTRA: &[(&str, PrefKind)] = &[
     ("ytdlp_download_folder", PrefKind::Str),
     ("ytdlp_throttle_seconds", PrefKind::Int),
     ("ytdlp_concurrent_fragments", PrefKind::Int),
+    ("sponsorblock_enabled", PrefKind::Bool),
+    ("sponsorblock_categories", PrefKind::Str),
     ("autoCloudBackup", PrefKind::Bool),
     ("navbarDisplayMode", PrefKind::Str),
     ("navbarShowTabLabels", PrefKind::Bool),

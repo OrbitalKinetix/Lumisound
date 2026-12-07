@@ -33,6 +33,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/download/retry", get(download_retry_list))
         .route("/api/download/retry/ack", post(download_retry_ack))
         .route("/api/download/relay", get(download_relay))
+        .route("/api/sponsorblock", get(sponsorblock_segments))
         .route("/api/download", get(download))
         .route("/api/download/status", get(download_status))
         .route("/api/download/result", get(download_result))
@@ -341,6 +342,8 @@ struct StreamQ {
     existing_ids: Option<String>,
     /// "1" when the app plays the stream through the Lumisound engine.
     engine: Option<String>,
+    /// SponsorBlock categories to cut (`sponsorblock::parse_categories`).
+    sponsorblock: Option<String>,
 }
 
 async fn stream(State(st): State<AppState>, _k: ApiKey, headers: HeaderMap, Q(p): Q<StreamQ>) -> ApiResult<Json<Value>> {
@@ -402,6 +405,15 @@ async fn stream_prefetch(State(st): State<AppState>, k: ApiKey, Json(b): Json<Pr
             continue;
         }
         let source = lower(&t.source, "youtube");
+        // Warm the SponsorBlock answer too, so the app's skip list for this
+        // track is a cache hit when it starts playing.
+        if source == "youtube" && crate::sponsorblock::valid_video_id(&t.id) {
+            let (http, id) = (st.http.clone(), t.id.clone());
+            tokio::spawn(async move {
+                let all: Vec<String> = crate::sponsorblock::CATEGORIES.iter().map(|c| c.to_string()).collect();
+                let _ = crate::sponsorblock::segments(&http, &id, &all, None).await;
+            });
+        }
         let (format, client) = stream_format(&st, Some(&k.user), &source, &lower(&b.format, "m4a"), b.engine).await;
         let key = format!("{source}:{}:{format}", t.id);
         if st.stream_urls.get(&key).is_some() || st.stream_failures.get(&key).is_some() {
@@ -779,6 +791,13 @@ async fn download_relay(State(st): State<AppState>, _k: ApiKey, headers: HeaderM
         tracing::info!("download_relay: skipping {key} — already in the device's manifest");
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
+    // The relay hands over YouTube's file byte for byte, so it can't cut:
+    // a video with parts to cut goes through /api/download (the app falls
+    // back to it on any relay error).
+    let cut = crate::sponsorblock::parse_categories(p.sponsorblock.as_deref());
+    if source == "youtube" && !crate::sponsorblock::segments(&st.http, &id, &cut, None).await.is_empty() {
+        return Err(AppError::new(409, "This track has SponsorBlock segments to cut; use /api/download"));
+    }
     let cache_key = format!("{source}:{id}:{format}");
     let (raw_url, _) = st.resolve_stream_url(&source, &id, &format, &target, user.as_deref()).await?;
     st.wait_until_usable(&cache_key).await;
@@ -818,6 +837,28 @@ pub struct Job {
     pub state: JobState,
 }
 
+#[derive(Deserialize)]
+struct SponsorQ {
+    id: Option<String>,
+    categories: Option<String>,
+    duration: Option<f64>,
+}
+
+/// The parts of a YouTube video to skip while it streams, for the app's
+/// player: `{"segments": [{"start", "end", "category"}], "removed_secs"}`.
+/// `categories` as in `sponsorblock::parse_categories` (absent = the
+/// defaults); `duration` (seconds) drops segments timed against another
+/// cut of the video.
+async fn sponsorblock_segments(State(st): State<AppState>, _k: ApiKey, Q(p): Q<SponsorQ>) -> ApiResult<Json<Value>> {
+    let id = p.id.ok_or_else(|| invalid("id", "Field required"))?;
+    if !crate::sponsorblock::valid_video_id(&id) {
+        return Err(invalid("id", "Not a YouTube video id"));
+    }
+    let cats = crate::sponsorblock::parse_categories(Some(p.categories.as_deref().unwrap_or("default")));
+    let segs = crate::sponsorblock::segments(&st.http, &id, &cats, p.duration.filter(|d| d.is_finite() && *d > 0.0)).await;
+    Ok(Json(json!({ "id": id, "segments": segs, "removed_secs": crate::sponsorblock::removed_secs(&segs) })))
+}
+
 #[derive(Deserialize, Clone)]
 struct DownloadQ {
     id: Option<String>,
@@ -834,6 +875,12 @@ struct DownloadQ {
     use_aria2: Option<bool>,
     throttle_seconds: Option<i64>,
     concurrent_fragments: Option<i64>,
+    /// SponsorBlock categories to cut out (`sponsorblock::parse_categories`;
+    /// absent = none, so older apps download exactly as before).
+    sponsorblock: Option<String>,
+    /// A replacement for an existing file of this length (seconds; quality
+    /// upgrades): cut only if that file was cut, so the timelines match.
+    sponsorblock_match: Option<f64>,
 }
 
 fn sweep_jobs(st: &AppState) {
@@ -972,7 +1019,30 @@ async fn do_download_job(
     let use_aria2 = p.use_aria2.unwrap_or(false);
     let throttle = p.throttle_seconds.unwrap_or(5);
     let fragments = p.concurrent_fragments.unwrap_or(8);
-    let expected_duration = p.duration.filter(|d| *d > 0).map(|d| d as f64);
+    let full_duration = p.duration.filter(|d| *d > 0).map(|d| d as f64);
+    // SponsorBlock: yt-dlp cuts the chosen parts (stream copy, after the
+    // download); our own lookup says how much shorter the file will be, so
+    // the integrity check below expects the cut length, not the video's.
+    let cut_categories = if source == "youtube" { crate::sponsorblock::parse_categories(p.sponsorblock.as_deref()) } else { Vec::new() };
+    let replacing = p.sponsorblock_match.filter(|d| d.is_finite() && *d > 0.0);
+    let (cut, expected_duration) = match replacing {
+        // A quality upgrade: same cut as the file it replaces, same length.
+        Some(existing) => {
+            let segs = crate::sponsorblock::segments(&st.http, id, &cut_categories, None).await;
+            let video = crate::sponsorblock::cached_video_duration(id);
+            let keep = crate::sponsorblock::existing_was_cut(existing, video, crate::sponsorblock::removed_secs(&segs));
+            (if keep { segs } else { Vec::new() }, Some(existing))
+        }
+        None => {
+            let segs = crate::sponsorblock::segments(&st.http, id, &cut_categories, full_duration).await;
+            let removed = crate::sponsorblock::removed_secs(&segs);
+            (segs, full_duration.map(|d| (d - removed).max(1.0)))
+        }
+    };
+    let cut_secs = crate::sponsorblock::removed_secs(&cut);
+    if !cut.is_empty() {
+        tracing::info!("SponsorBlock: cutting {} segment(s), {cut_secs:.1}s, from {id} ({})", cut.len(), cut_categories.join(","));
+    }
     let mut cookies = jars[0].args.clone();
     let mut forced_global = false;
     // Set when YouTube asked for age verification: the remaining attempts use
@@ -993,6 +1063,11 @@ async fn do_download_job(
             cmd.extend(["--extractor-args".into(), format!("youtube:player_client={c}")]);
         }
         cmd.extend(["--no-playlist", "--embed-metadata", "--embed-thumbnail"].map(String::from));
+        // Only when our lookup found something: yt-dlp asks SponsorBlock
+        // again itself, and a video with nothing to cut shouldn't pay for it.
+        if !cut.is_empty() {
+            cmd.extend(["--sponsorblock-remove".into(), cut_categories.join(",")]);
+        }
         if fragments > 1 {
             cmd.extend(["-N".into(), fragments.to_string()]);
             if !aria2 {
@@ -1129,6 +1204,12 @@ async fn do_download_job(
     tag.extend(["-metadata".into(), format!("LUMISOUND_ID={source_id}")]);
     if let Some(q) = &quality {
         tag.extend(["-metadata".into(), format!("LUMISOUND_QUALITY={q}")]);
+    }
+    // What was cut ("music_offtopic,sponsor:35.2"), so the app never skips
+    // inside a file that no longer has those parts.
+    if !cut.is_empty() {
+        let cats: Vec<&str> = cut.iter().map(|s| s.category.as_str()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+        tag.extend(["-metadata".into(), format!("LUMISOUND_SPONSORBLOCK={}:{cut_secs:.1}", cats.join(","))]);
     }
     if !display.is_empty() {
         tag.extend(["-metadata".into(), format!("title={display}")]);
@@ -1823,6 +1904,8 @@ struct BatchQ {
     format: Option<String>,
     limit: Option<i64>,
     job_id: Option<String>,
+    /// SponsorBlock categories to cut from every video (absent = none).
+    sponsorblock: Option<String>,
 }
 
 pub struct BatchJob {
@@ -1877,7 +1960,8 @@ async fn batch_download(State(st): State<AppState>, user: User, headers: HeaderM
     let archive = build_download_archive(&st, &music_dir).await;
     tracing::debug!("batch from {source}");
     let (st2, jid) = (st.clone(), job_id.clone());
-    tokio::spawn(async move { run_batch(st2, jid, links_path, music_dir, format, cookies, archive).await });
+    let cut = crate::sponsorblock::parse_categories(q.sponsorblock.as_deref());
+    tokio::spawn(async move { run_batch(st2, jid, links_path, music_dir, format, cookies, archive, cut).await });
     Ok((StatusCode::ACCEPTED, Json(json!({"job_id": job_id, "total": items.len()}))).into_response())
 }
 
@@ -1907,7 +1991,8 @@ async fn build_download_archive(st: &AppState, dir: &Path) -> Option<PathBuf> {
     Some(archive)
 }
 
-async fn run_batch(st: AppState, job_id: String, links: PathBuf, music_dir: PathBuf, format: String, cookies: Vec<String>, archive: Option<PathBuf>) {
+#[allow(clippy::too_many_arguments)]
+async fn run_batch(st: AppState, job_id: String, links: PathBuf, music_dir: PathBuf, format: String, cookies: Vec<String>, archive: Option<PathBuf>, cut: Vec<String>) {
     let (extra, _) = ytdlp::download_format_args(&format);
     let before = { let d = music_dir.clone(); tokio::task::spawn_blocking(move || audio_files(&d)).await.unwrap_or_default() };
     let mut cmd: Vec<String> = st.ytdlp.network_args().to_vec();
@@ -1921,6 +2006,10 @@ async fn run_batch(st: AppState, job_id: String, links: PathBuf, music_dir: Path
     );
     if let Some(a) = &archive {
         cmd.extend(["--download-archive".into(), a.to_string_lossy().into()]);
+    }
+    // SponsorBlock: yt-dlp looks each video up and cuts what it finds.
+    if !cut.is_empty() {
+        cmd.extend(["--sponsorblock-remove".into(), cut.join(",")]);
     }
     cmd.extend(cookies);
     cmd.extend(extra.iter().map(|s| s.to_string()));

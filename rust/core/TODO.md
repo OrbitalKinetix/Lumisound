@@ -3,6 +3,13 @@
 Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 
 
+## Done (2026-12-07) — SponsorBlock (`sponsorblock.rs`)
+- Catalogue (8 categories, 4 on by default), presets (music / standard / everything / custom), `sponsorblock_param`,
+  `sponsorblock_toggle`, `sponsorblock_summary`; prefs synced (`sync.rs` EXTRA); Strata rows.
+- Streams: `sponsorblock_video_for_url` (only `/api/stream[/proxy]?source=youtube` URLs; files never),
+  `sponsorblock_track_started` (sync reset, so a late answer for an old track is dropped), `sponsorblock_load`
+  (bridge `/api/sponsorblock`), `sponsorblock_skip` (once per part per play, not in its last 0.5 s, `end_of_track`).
+
 ## Done (2026-12-06) — Live Activity planner + seek targets (`live_activity.rs`)
 - `LiveActivityPlanner` (UniFFI object): all Live Activity decisions for the iOS `LiveActivityManager` —
   one primary card (adopts an earlier run's, newest revision), never requests while one exists or a request is

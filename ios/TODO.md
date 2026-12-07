@@ -1,5 +1,20 @@
 # ios — to do
 
+## Done (2026-12-07) — SponsorBlock in the yt-dlp system
+- `SponsorBlockPrefs.swift` (keys `sponsorblock_enabled` default on, `sponsorblock_categories` CSV, empty =
+  recommended): `queryItem` adds `sponsorblock=` to `/api/download` (DownloadToLibrary), `/api/download/relay`
+  (bridge answers 409 when it would have to cut, the app falls back to the job path) and quality upgrades
+  (`QualityUpgradeService`, with `sponsorblock_match=<existing duration>` so the swap keeps the timeline).
+- Streams: `AudioPlayerManager+SponsorBlock.swift` (track change → `sponsorblockTrackStarted` +
+  `sponsorblockLoad`; `timerTick` → `sponsorblockSkip` → `seek`, toast). A part to the end seeks to
+  `duration - 0.25` so the natural end handles crossfade/gapless/radio/repeat.
+- Settings: classic/Lumen yt-dlp section (switch + per-category toggles from `sponsorblockCatalogue()`), Home
+  "SponsorBlock" card (presets), Strata rows (`sponsorblock.enabled`, `sponsorblock.preset`), Help topic.
+- tvOS: `TVPlayerView` load + tick, Settings → Playback "Skip Non-Music Parts".
+- [ ] On device: a music video with a `music_offtopic` intro (e.g. YQHsXMglC9A, 75 s) skips at the start of a
+      stream, and the toast shows; a download of 9bZkp7q19f0 is ~218 s (video 252 s).
+- [ ] Optional: per-song "don't skip in this song" from the toast.
+
 ## Done (2026-12-06) — Live Activity: duplicates, not following the app, scrubbing
 Owner report (many releases): "Live Activity cards spawning multiple and just in general not switching with the
 app and tracks", plus "add scrubbing". 2.0.0.82 telemetry: 39,634 `update_sent` in 203 summaries, `resend_bg`

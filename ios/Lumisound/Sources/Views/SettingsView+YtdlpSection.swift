@@ -77,6 +77,37 @@ extension SettingsView {
             }
             .listRowBackground(tintedRowBackground(.gray))
 
+            // SponsorBlock — what yt-dlp cuts out of YouTube downloads (and
+            // what the player skips in streams).
+            Section {
+                Toggle(isOn: $sponsorBlockEnabled) {
+                    Label("Skip non-music parts", systemImage: "scissors")
+                        .foregroundStyle(AppTheme.textPrimary)
+                }
+                .tint(.green)
+                if sponsorBlockEnabled {
+                    ForEach(sponsorblockCatalogue(), id: \.key) { category in
+                        Toggle(isOn: sponsorBlockBinding(category.key)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(category.title)
+                                    .foregroundStyle(AppTheme.textPrimary)
+                                Text(category.detail)
+                                    .font(.caption)
+                                    .foregroundStyle(AppTheme.textSecondary)
+                            }
+                        }
+                        .tint(.green)
+                    }
+                }
+            } header: {
+                sectionHeader("SponsorBlock", icon: "scissors", tint: .green)
+            } footer: {
+                Text("Uses the community SponsorBlock database. YouTube downloads come without the parts you pick (cut losslessly, no re-encode); streamed songs jump past them, once, so going back plays them. Songs already downloaded stay as they are.")
+                    .font(AppTheme.bodyFont(size: 12))
+                    .foregroundStyle(AppTheme.textSecondary)
+            }
+            .listRowBackground(tintedRowBackground(.green))
+
             // Custom download folder — downloads land in Imported Music/<folder>.
             Section {
                 HStack {
@@ -116,5 +147,24 @@ extension SettingsView {
             }
         }
         .animation(LumiMotion.fade(0.22), value: ytdlpUseAria2)
+        .animation(LumiMotion.fade(0.22), value: sponsorBlockEnabled)
+    }
+
+    /// The compact screens' name for the current choice.
+    var sponsorBlockPresetTitle: String {
+        switch sponsorblockPresetOf(categories: sponsorBlockCategories) {
+        case "music": return "Non-music only"
+        case "standard": return "Recommended"
+        case "everything": return "Everything"
+        default: return "Custom"
+        }
+    }
+
+    /// One SponsorBlock category's switch (the list is kept in the core).
+    func sponsorBlockBinding(_ key: String) -> Binding<Bool> {
+        Binding(
+            get: { (sponsorblockParam(enabled: true, categories: sponsorBlockCategories) ?? "").split(separator: ",").contains { $0 == key } },
+            set: { sponsorBlockCategories = sponsorblockToggle(categories: sponsorBlockCategories, key: key, on: $0) }
+        )
     }
 }

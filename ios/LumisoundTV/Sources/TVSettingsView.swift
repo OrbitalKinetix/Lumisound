@@ -14,6 +14,8 @@ struct TVSettingsView: View {
     @ObservedObject private var aria = TVAria.shared
     @ObservedObject private var themeStore = TVThemeStore.shared
     @AppStorage("tv.nowPlaying.artworkStyle") private var artworkStyleRaw = TVArtworkStyle.classic.rawValue
+    /// SponsorBlock on this Apple TV (same key as the phone's setting).
+    @AppStorage("sponsorblock_enabled") private var sponsorBlockEnabled = true
     @Environment(\.tvTheme) private var theme
 
     var body: some View {
@@ -41,6 +43,12 @@ struct TVSettingsView: View {
                                 detail: "Starts a track at its first real sound, skipping a silent or fading-in lead-in.",
                                 systemImage: "scissors",
                                 isOn: $settings.skipSilentIntros
+                            )
+                            toggleRow(
+                                title: "Skip Non-Music Parts",
+                                detail: "Jumps past music-video skits, sponsors and subscribe reminders (SponsorBlock), once each.",
+                                systemImage: "forward.end",
+                                isOn: $sponsorBlockEnabled
                             )
                             toggleRow(
                                 title: "Crossfade",

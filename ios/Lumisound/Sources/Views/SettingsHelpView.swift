@@ -409,6 +409,11 @@ struct SettingsHelpView: View {
                 title: "Wi-Fi Only Downloads",
                 body: "Settings → Streaming → Wi-Fi Only Downloads blocks new downloads (streamed track downloads, background job pickups, tracked-playlist auto-downloads) whenever the device is on cellular with no Wi-Fi available, so you don't burn cellular data without meaning to. Off by default. Streaming playback itself is never affected — only saving a track to your library is."
             ),
+            HelpTopic(
+                icon: "scissors",
+                title: "SponsorBlock: Skip Non-Music Parts",
+                body: "Many music videos open or close with a skit, a phone call or a story scene, and some videos carry a sponsor read or a \"like and subscribe\". SponsorBlock is a community database of where those parts are. With Settings → yt-dlp → SponsorBlock on (the default), YouTube downloads arrive without the parts you pick, cut losslessly with no re-encode, and streamed songs jump past them with a short notice. Each part is skipped once: scrub back into it and it plays. Recommended skips non-music parts, sponsors, self-promotion and subscribe reminders; you can also skip intro cards, end screens, previews and filler, or only non-music parts. Songs you downloaded before stay as they are. Premium quality upgrades keep a song's cut exactly as it was."
+            ),
         ]),
         HelpCategory(icon: "person.crop.circle", title: "Account", topics: [
             HelpTopic(

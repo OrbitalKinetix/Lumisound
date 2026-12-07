@@ -50,6 +50,8 @@ enum StrataSettings {
         flag("downloads.wifiOnly", d.bool(forKey: "wifiOnlyDownloads.enabled"))
         num("ytdlp.fragments", Double(d.object(forKey: "ytdlp_concurrent_fragments") as? Int ?? 8))
         flag("ytdlp.aria2", d.bool(forKey: "ytdlp_use_aria2"))
+        flag("sponsorblock.enabled", SponsorBlockPrefs.enabled)
+        text("sponsorblock.preset", sponsorblockPresetOf(categories: SponsorBlockPrefs.categories))
         text("ui.edition", InterfaceEdition.current.rawValue)
         text("strata.accent", StrataStore.accentHex())
         flag("ui.reduceMotion", d.bool(forKey: "app_reduce_motion"))
@@ -113,6 +115,10 @@ enum StrataSettings {
         case "downloads.wifiOnly": d.set(on, forKey: "wifiOnlyDownloads.enabled")
         case "ytdlp.fragments": d.set(Int(n), forKey: "ytdlp_concurrent_fragments")
         case "ytdlp.aria2": d.set(on, forKey: "ytdlp_use_aria2")
+        case "sponsorblock.enabled": d.set(on, forKey: SponsorBlockPrefs.enabledKey)
+        case "sponsorblock.preset":
+            // "Custom" is the per-category list in Settings → yt-dlp; picking it here changes nothing.
+            if t != "custom" { d.set(sponsorblockPresetCategories(preset: t), forKey: SponsorBlockPrefs.categoriesKey) }
         case "library.rescan":
             library?.scanLocalDocuments()
             ToastCenter.shared.show("Rescanning your library", icon: "arrow.clockwise")

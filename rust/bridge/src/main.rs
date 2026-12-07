@@ -42,6 +42,7 @@ mod ytmusic;
 mod recovery;
 mod housekeeping;
 mod routestats;
+mod sponsorblock;
 
 use std::net::SocketAddr;
 use tracing_subscriber::EnvFilter;
