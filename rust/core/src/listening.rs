@@ -63,6 +63,8 @@ pub fn headphone_bands(name: &str) -> Option<(Vec<PeqBand>, f32)> {
 
 fn tokens(s: &str) -> Vec<String> {
     s.to_lowercase()
+        // "Buds+" / "Buds +" is a different model from "Buds".
+        .replace('+', " plus ")
         .replace("’s", " ")
         .replace("'s", " ")
         .split(|c: char| !c.is_alphanumeric())
@@ -77,8 +79,21 @@ fn tokens(s: &str) -> Vec<String> {
 /// never a different model of the same brand. None when nothing fits.
 #[uniffi::export]
 pub fn headphone_match(port_name: String) -> Option<String> {
-    const BRANDS: &[&str] = &["apple", "sony", "bose", "samsung", "google", "sennheiser", "beats", "audio", "technica", "beyerdynamic", "jabra", "jbl", "anker", "soundcore", "skullcandy", "hyperx", "logitech", "razer", "nothing", "wireless", "headphones", "generation"];
-    let port = tokens(&port_name);
+    const BRANDS: &[&str] = &["apple", "sony", "bose", "samsung", "google", "sennheiser", "beats", "audio", "technica", "beyerdynamic", "jabra", "jbl", "anker", "soundcore", "skullcandy", "hyperx", "logitech", "razer", "nothing", "wireless", "headphones", "generation", "xiaomi", "huawei", "oneplus", "edifier", "philips", "marshall", "bang", "olufsen", "koss", "shure", "tozo", "earfun", "jlab", "raycon", "soundpeats"];
+    let mut port = tokens(&port_name);
+    // Short forms Bluetooth names use for words in the model names
+    // ("Bose QC45", "MOMENTUM TW 3", "Bose NC 700 HP").
+    for (short, long) in [("qc", &["quietcomfort"][..]), ("tw", &["true", "wireless"][..]), ("tws", &["true", "wireless"][..]), ("nc", &["noise", "cancelling"][..]), ("anc", &["noise", "cancelling"][..])] {
+        if port.iter().any(|t| t == short || (t.starts_with(short) && t[short.len()..].chars().all(|c| c.is_ascii_digit()) && t.len() > short.len())) {
+            port.extend(long.iter().map(|w| w.to_string()));
+        }
+    }
+    // "QC45" -> also "45".
+    let digits: Vec<String> = port.iter().filter_map(|t| {
+        let n = t.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+        (n.len() < t.len() && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) && matches!(&t[..t.len() - n.len()], "qc" | "nc" | "tw")).then(|| n.to_string())
+    }).collect();
+    port.extend(digits);
     let joined = port.concat();
     let mut best: Option<(usize, usize, &str)> = None;
     for m in CATALOGUE.iter() {
@@ -92,8 +107,12 @@ pub fn headphone_match(port_name: String) -> Option<String> {
         if !ok {
             continue;
         }
+        // ...unless the parentheses hold the model itself ("Nothing ear (a)",
+        // "(2)", "(stick)"): every word of them in the output name counts.
+        let paren: Vec<String> = m.name.split_once('(').map(|(_, p)| tokens(p)).unwrap_or_default();
+        let paren_hit = if !paren.is_empty() && paren.iter().all(|t| port.contains(t)) { paren.len() } else { 0 };
         let extra = tokens(&m.name).len();
-        let score = (need.len(), usize::MAX - extra);
+        let score = (need.len() + paren_hit, usize::MAX - extra);
         if best.is_none_or(|b| (b.0, b.1) < score) {
             best = Some((score.0, score.1, m.name.as_str()));
         }
@@ -306,6 +325,27 @@ mod tests {
         assert!(headphone_match("Desmond's AirPods Pro".into()).unwrap().contains("AirPods Pro"));
         assert_eq!(headphone_match("WH-1000XM5".into()).as_deref(), Some("Sony WH-1000XM5"));
         assert_eq!(headphone_match("Galaxy Buds2 Pro (1A2B)".into()).as_deref(), Some("Samsung Galaxy Buds2 Pro"));
+        // Non-Apple earbuds and headphones by the names they advertise over Bluetooth.
+        for (port, model) in [
+            ("Bose QC45", "Bose QuietComfort 45"),
+            ("MOMENTUM TW 3", "Sennheiser Momentum True Wireless 3"),
+            ("Beats Studio Buds+", "Beats Studio Buds+"),
+            ("Beats Studio Buds", "Beats Studio Buds"),
+            ("Pixel Buds A-Series", "Google Pixel Buds A-Series"),
+            ("soundcore Life Q30", "Anker Soundcore Life Q30"),
+            ("Jabra Elite 75t", "Jabra Elite 75t"),
+            ("JBL TUNE510BT", "JBL Tune 510BT"),
+            ("Galaxy Buds Live (A1B2)", "Samsung Galaxy Buds Live"),
+            ("Nothing Ear (a)", "Nothing ear (a)"),
+            ("Nothing Ear (2)", "Nothing ear (2)"),
+            ("Nothing Ear", "Nothing ear"),
+            ("WF-C700N", "Sony WF-C700N"),
+            ("OnePlus Buds Pro 2", "OnePlus Buds Pro 2"),
+            ("Bose NC 700 HP", "Bose Noise Cancelling Headphones 700"),
+        ] {
+            assert_eq!(headphone_match(port.into()).as_deref(), Some(model), "{port}");
+        }
+        assert!(headphone_models().len() >= 130);
         assert_eq!(headphone_match("Car Bluetooth".into()), None);
         assert_eq!(headphone_match("Speaker".into()), None);
         let (bands, pre) = headphone_bands("Apple AirPods Max").unwrap();

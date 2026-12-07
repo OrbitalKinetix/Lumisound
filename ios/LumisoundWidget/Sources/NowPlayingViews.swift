@@ -75,6 +75,44 @@ struct NowPlayingProgressBar: View {
     }
 }
 
+/// The Live Activity's tap-to-seek bar. A Live Activity can't host a
+/// Slider, so the usual self-animating timer bar sits under a row of
+/// invisible buttons, one per segment, each jumping (in the app's process,
+/// `SeekToFractionIntent`) to where its segment starts. The bar moves on its
+/// own between updates; a tap lands within one segment of the finger.
+struct NowPlayingScrubber: View {
+    let snapshot: NowPlayingSnapshot
+    var barHeight: CGFloat = 4
+    /// Height of the touch strip (the bar is centred in it).
+    var hitHeight: CGFloat = 18
+    /// 16 segments: about 20 pt each on a Lock Screen card, 6.25 % of the track.
+    static let segments = 16
+
+    var body: some View {
+        ZStack {
+            NowPlayingProgressBar(snapshot: snapshot, height: barHeight)
+                .accessibilityHidden(true)
+            if snapshot.duration > 0 {
+                HStack(spacing: 0) {
+                    ForEach(0..<Self.segments, id: \.self) { i in
+                        let fraction = Double(i) / Double(Self.segments)
+                        Button(intent: SeekToFractionIntent(fraction: fraction, trackID: snapshot.trackID)) {
+                            Color.clear
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Jump to \(NowPlayingFormat.time(fraction * snapshot.duration))")
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Seek bar")
+            }
+        }
+        .frame(height: hitHeight)
+    }
+}
+
 /// Small circular progress ring (compact Dynamic Island, Lock Screen circle).
 struct NowPlayingRing: View {
     let snapshot: NowPlayingSnapshot
@@ -151,6 +189,8 @@ struct NowPlayingControls: View {
     var spacing: CGFloat = 26
     var showsFavorite = false
     var showsSkips = true
+    /// ±15 s on the outside (Live Activity / Dynamic Island).
+    var showsSeekButtons = false
 
     var body: some View {
         HStack(spacing: spacing) {
@@ -162,6 +202,10 @@ struct NowPlayingControls: View {
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(snapshot.isFavorite ? "Remove from Favorites" : "Add to Favorites")
+            }
+            if showsSeekButtons {
+                seekButton(seconds: -15, symbol: "gobackward.15", label: "Back 15 seconds")
             }
             if showsSkips {
                 Button(intent: SkipPreviousIntent()) {
@@ -169,6 +213,7 @@ struct NowPlayingControls: View {
                         .font(.system(size: size * 0.82, weight: .semibold))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Previous track")
             }
             Button(intent: TogglePlaybackIntent()) {
                 Image(systemName: snapshot.isPlaying ? "pause.fill" : "play.fill")
@@ -177,15 +222,33 @@ struct NowPlayingControls: View {
                     .frame(width: size * 1.6, height: size * 1.6)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(snapshot.isPlaying ? "Pause" : "Play")
             if showsSkips {
                 Button(intent: SkipNextIntent()) {
                     Image(systemName: "forward.fill")
                         .font(.system(size: size * 0.82, weight: .semibold))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Next track")
+            }
+            if showsSeekButtons {
+                seekButton(seconds: 15, symbol: "goforward.15", label: "Forward 15 seconds")
             }
         }
         .foregroundStyle(.white)
+    }
+
+    private func seekButton(seconds: Double, symbol: String, label: String) -> some View {
+        Button(intent: SeekByIntent(seconds: seconds)) {
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.78, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.8))
+                .frame(width: size * 1.4, height: size * 1.6)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(snapshot.duration <= 0)
+        .accessibilityLabel(label)
     }
 }
 

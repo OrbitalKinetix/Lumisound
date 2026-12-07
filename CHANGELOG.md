@@ -16,18 +16,31 @@ back to the commit titles, so write them here.
 ## Unreleased
 
 ### Added
+- [iOS] Scrub from the Lock Screen and Dynamic Island: tap anywhere on the Live Activity's progress bar to jump there, or use the new 15-second back and forward buttons.
+- [iOS] Your Audio Devices (Advanced Sound Options): every pair of earbuds, headphones, speaker and car you use, of any brand, is recognised and tuned on its own, with its own LumiBoost level, headphone correction and lyrics timing.
+- [iOS] Headphone correction now knows 140 models, including Samsung Galaxy Buds, Sony, Bose, JBL, Soundcore, Jabra, Sennheiser, Nothing, Google Pixel Buds, OnePlus, Skullcandy and more.
+- [iOS] Synced lyrics now wait for your Bluetooth delay, so the highlighted line matches what you hear.
 - [iOS] Five new crossfade styles in Settings → Fade Style: Smooth S, Quick swap, Overlap, Out then in, and Swell, alongside Linear and Equal power.
 - Lumisound on Discord (the desktop companion) can now be downloaded from the Apps page on gallery.xenusanimations.studio, and Settings → Discord on your computer downloads it from there too.
 - [iOS] Settings → Discord on your computer now has the Mac download too.
 - [RPC] Works with Serein and other third-party Discord apps, including Flatpak installs.
 
 ### Changed
+- [iOS] LumiSpace rooms and crossfeed now turn themselves off on speakers, car kits and TVs, and come back on headphones.
+- [iOS] Bug reports now include your audio output, network, storage, battery and heat, and the last 40 steps in the app with times.
+- [iOS] The Help & Feature Guide now covers LumiBoost 2.0, fade styles, Advanced Sound Options, Your Audio Devices and what a bug report sends.
+- [iOS] The developer name in AltStore and SideStore is now Voxellic.
 - [iOS] LumiBoost holds back much less: loud-mastered songs no longer get their boost cut twice when ReplayGain is on, and drum hits no longer pull the boost down on dynamic songs.
 - [iOS] Auto EQ no longer falls back to Warm Tape, Woodgrain or Reference on songs where they don't fit. Warm Tape and Woodgrain now need a lo-fi or acoustic genre or title, and songs that are already balanced get Lumi Signature.
 - [iOS] Smart Crossfade blends now use your chosen fade style too.
 - [RPC] "Update available" notices now link to the download on the Xenus apps site, and keep working when the GitHub repository is private.
 
 ### Fixed
+- [iOS] The Live Activity no longer shows up twice (or more) on the Lock Screen: leftover and duplicate cards are closed, including ones from before the app was restarted.
+- [iOS] The Live Activity now keeps up with the app: it changes track, play/pause and progress with the music again, also in the background and after crossfades and Smart Crossfade blends.
+- [iOS] Closing Lumisound from the app switcher now removes its Live Activity, and a card you swipe away stays away until the next song.
+- [iOS] Auto EQ no longer switches to Reference when it can't place a song; it uses Lumi Signature instead.
+- [iOS] Bug reports reach us again, now with their activity log and device details.
 - [iOS] Auto EQ no longer cuts the bass on nearly every song, or a little more each time. Its live check now compares against how music normally sounds, and "Auto EQ learns from you" now learns only from your own changes. What it had learned so far is reset once, because it had picked up those cuts.
 - [iOS] "Stop tracking" on a tracked playlist now sticks. Syncing no longer brings the playlist back, it is removed on your other devices too, and a download pass already running stops on it.
 - [RPC] Your Discord status no longer flips between "Lumisound" and the song's name.

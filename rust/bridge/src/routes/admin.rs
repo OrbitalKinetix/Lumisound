@@ -490,7 +490,7 @@ fn token_sub(st: &AppState, h: &HeaderMap) -> Option<String> {
     st.keys.decode(tok.trim())?.sub
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 struct BugReport {
     #[serde(default = "other")]
     category: String,
@@ -499,6 +499,149 @@ struct BugReport {
     app_version: Option<String>,
     device_info: Option<String>,
     recent_logs: Option<String>,
+    /// Structured device facts (model, OS, build, locale, audio output,
+    /// network, storage, battery, engine), built by the app's core.
+    #[serde(default)]
+    device_detail: Option<Value>,
+}
+
+/// Fields of `device_detail` shown on the Discord card, in order.
+const DETAIL_FIELDS: &[(&str, &str)] = &[
+    ("model", "Device"),
+    ("os", "OS"),
+    ("app", "App"),
+    ("output", "Audio output"),
+    ("engine", "Engine"),
+    ("network", "Network"),
+    ("storage", "Storage"),
+    ("battery", "Battery"),
+    ("locale", "Locale"),
+    ("account", "Account"),
+    ("library", "Library"),
+    ("session", "Session"),
+];
+
+fn detail_str(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Null => String::new(),
+        o => o.to_string(),
+    }
+}
+
+/// The last activity lines of a report, oldest first, as one code block
+/// that fits a Discord embed field (1024 chars).
+fn activity_tail(logs: &str, max: usize) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mut used = 8; // the fences and newlines
+    for l in logs.lines().rev().map(str::trim_end).filter(|l| !l.trim().is_empty()) {
+        let line: String = l.chars().take(160).collect::<String>().replace('`', "'");
+        let cost = line.chars().count() + 1;
+        if used + cost > max {
+            break;
+        }
+        used += cost;
+        lines.push(line);
+    }
+    lines.reverse();
+    format!("```\n{}\n```", lines.join("\n"))
+}
+
+/// The full report as a text file: what the app sent, plus the server's own
+/// events for this account in the two hours before (errors the app never saw).
+async fn report_file(st: &AppState, id: &str, b: &BugReport, user: Option<&str>, username: Option<&str>) -> String {
+    use std::fmt::Write;
+    let mut f = String::new();
+    let _ = writeln!(
+        f,
+        "Lumisound bug report {id}\nCategory: {}\nUser: {}\nApp: {}\nDevice: {}\n",
+        b.category,
+        username.or(user).unwrap_or("anonymous"),
+        b.app_version.as_deref().unwrap_or("unknown"),
+        b.device_info.as_deref().unwrap_or("unknown")
+    );
+    let _ = writeln!(f, "== Description\n{}\n", b.description.trim());
+    if let Some(Value::Object(d)) = &b.device_detail {
+        let _ = writeln!(f, "== Device detail");
+        for (k, v) in d {
+            let _ = writeln!(f, "{k}: {}", detail_str(v));
+        }
+        let _ = writeln!(f);
+    }
+    let _ = writeln!(f, "== Recent activity (app)\n{}\n", b.recent_logs.as_deref().filter(|l| !l.trim().is_empty()).unwrap_or("(none sent)"));
+    if let Some(u) = user {
+        let rows: Vec<(Option<NaiveDateTime>, String, String, String, Option<String>)> = sqlx::query_as(
+            "SELECT created_at, level, category, event, message FROM ios_app_event_log \
+             WHERE user_id = $1 AND created_at > NOW() - INTERVAL '2 hours' ORDER BY created_at DESC LIMIT 200",
+        )
+        .bind(u)
+        .fetch_all(&st.db)
+        .await
+        .unwrap_or_default();
+        let _ = writeln!(f, "== Server events for this account (last 2 h, {} shown)", rows.len());
+        for (at, level, cat, ev, msg) in rows.iter().rev() {
+            let at = at.map(|a| a.format("%H:%M:%S").to_string()).unwrap_or_default();
+            let _ = writeln!(f, "{at} [{level}][{cat}] {ev} {}", msg.as_deref().map(|m| crate::db::truncate(m, 300)).unwrap_or_default());
+        }
+    }
+    f
+}
+
+/// The Discord card (device, audio output, account, last activity) with the
+/// full report attached as a text file.
+async fn post_bug_report(st: &AppState, hook: &str, id: &str, b: &BugReport, user: Option<&str>) {
+    let t = crate::db::truncate;
+    let username: Option<String> = match user {
+        Some(u) => sqlx::query_scalar("SELECT COALESCE(NULLIF(display_name, ''), username) FROM ios_users WHERE id = $1")
+            .bind(u)
+            .fetch_optional(&st.db)
+            .await
+            .ok()
+            .flatten(),
+        None => None,
+    };
+    let nz = |v: &Option<String>| v.clone().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| "unknown".into());
+    let mut fields = Vec::new();
+    if let Some(Value::Object(d)) = &b.device_detail {
+        for (k, label) in DETAIL_FIELDS {
+            let v = d.get(*k).map(detail_str).unwrap_or_default();
+            if !v.trim().is_empty() {
+                fields.push(json!({"name": label, "value": t(&v, 1024), "inline": true}));
+            }
+        }
+    }
+    if fields.is_empty() {
+        fields.push(json!({"name": "Device", "value": t(&nz(&b.device_info), 1024), "inline": true}));
+        fields.push(json!({"name": "App Version", "value": nz(&b.app_version), "inline": true}));
+    }
+    let who = match (&username, user) {
+        (Some(n), Some(u)) => format!("{n} ({u})"),
+        (None, Some(u)) => u.to_string(),
+        _ => "anonymous".into(),
+    };
+    fields.push(json!({"name": "User", "value": who, "inline": true}));
+    if let Some(c) = b.contact_email.as_ref().filter(|c| !c.is_empty()) {
+        fields.push(json!({"name": "Contact", "value": t(c, 255), "inline": true}));
+    }
+    let activity = match b.recent_logs.as_deref().filter(|l| !l.trim().is_empty()) {
+        Some(logs) => activity_tail(logs, 1000),
+        None => "None sent by the app.".into(),
+    };
+    fields.push(json!({"name": "Recent activity", "value": activity, "inline": false}));
+    let embed = json!({"embeds": [{
+        "title": t(&format!("New Bug Report — {}", b.category), 250),
+        "description": t(&b.description, 4000),
+        "color": 0xEC4079,
+        "fields": fields,
+        "footer": {"text": format!("Report ID: {id} · full log attached")},
+        "timestamp": chrono::Utc::now().to_rfc3339(),
+    }]});
+    let file = report_file(st, id, b, user, username.as_deref()).await;
+    let name = format!("bug-report-{}.txt", id.get(..8).unwrap_or(id));
+    if !crate::routes::integrations::post_discord_files(st, hook, &embed, vec![(name, file.into_bytes())]).await {
+        // Attachment refused (size, permissions): the card alone still goes.
+        crate::routes::integrations::post_discord(st, hook, &embed).await;
+    }
 }
 
 fn other() -> String {
@@ -517,31 +660,28 @@ async fn bug_report(State(st): State<AppState>, ConnectInfo(peer): ConnectInfo<S
     let id = uuid::Uuid::new_v4().to_string();
     let t = crate::db::truncate;
     let category = t(&b.category, 30);
-    sqlx::query("INSERT INTO ios_bug_reports (id, user_id, category, description, contact_email, app_version, device_info, recent_logs) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
-        .bind(&id)
-        .bind(&user)
-        .bind(&category)
-        .bind(t(&b.description, 5000))
-        .bind(&b.contact_email)
-        .bind(&b.app_version)
-        .bind(&b.device_info)
-        .bind(b.recent_logs.as_deref().map(|l| t(l, 50_000)))
-        .execute(&st.db)
-        .await?;
-    // The webhook comes from BUG_REPORT_WEBHOOK_URL only (never baked into code).
+    // Every field is cut to its column: an over-long one used to fail the
+    // whole report (device_info was VARCHAR(255), now TEXT: 0011).
+    sqlx::query(
+        "INSERT INTO ios_bug_reports (id, user_id, category, description, contact_email, app_version, device_info, recent_logs, device_detail) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(&id)
+    .bind(&user)
+    .bind(&category)
+    .bind(t(&b.description, 5000))
+    .bind(b.contact_email.as_deref().map(|c| t(c, 255)))
+    .bind(b.app_version.as_deref().map(|v| t(v, 40)))
+    .bind(b.device_info.as_deref().map(|d| t(d, 4000)))
+    .bind(b.recent_logs.as_deref().map(|l| t(l, 50_000)))
+    .bind(&b.device_detail)
+    .execute(&st.db)
+    .await?;
+    // The webhook comes from BUG_REPORT_WEBHOOK_URL only (never baked into
+    // code). Posted after answering: a slow Discord never holds up the app.
     if let Some(hook) = st.cfg.bug_report_webhook_url.clone().filter(|h| !h.is_empty()) {
-        let nz = |v: &Option<String>| v.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| "unknown".into());
-        let mut fields = vec![
-            json!({"name": "Device", "value": nz(&b.device_info), "inline": true}),
-            json!({"name": "App Version", "value": nz(&b.app_version), "inline": true}),
-            json!({"name": "User", "value": user.clone().unwrap_or_else(|| "anonymous".into()), "inline": true}),
-        ];
-        if let Some(c) = b.contact_email.as_ref().filter(|c| !c.is_empty()) {
-            fields.push(json!({"name": "Contact", "value": c, "inline": true}));
-        }
-        let embed = json!({"embeds": [{"title": format!("New Bug Report — {}", b.category), "description": t(&b.description, 4000), "color": 0xEC4079,
-            "fields": fields, "footer": {"text": format!("Report ID: {id}")}}]});
-        crate::routes::integrations::post_discord(&st, &hook, &embed).await;
+        let (st2, id2, user2, b2) = (st.clone(), id.clone(), user.clone(), b.clone());
+        tokio::spawn(async move { post_bug_report(&st2, &hook, &id2, &b2, user2.as_deref()).await });
     }
     let (st2, u, d) = (st.clone(), user.clone(), json!({"report_id": id, "category": category}));
     tokio::spawn(async move { crate::db::log_event(&st2.db, "support", "bug_report_submitted", u.as_deref(), "info", "", Some(d)).await });
@@ -687,4 +827,32 @@ async fn realness(State(st): State<AppState>, _a: Admin, Q(q): Q<std::collection
     .fetch_all(&st.db)
     .await?;
     Ok(Json(json!({"accounts": rows})))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn activity_tail_keeps_the_newest_lines_within_discords_limit() {
+        let logs: String = (0..200).map(|i| format!("2026-12-06T10:{:02}:00Z — step {i} with `code`\n", i % 60)).collect();
+        let tail = activity_tail(&logs, 1000);
+        assert!(tail.chars().count() <= 1024, "{}", tail.len());
+        assert!(tail.starts_with("```\n") && tail.ends_with("\n```"));
+        assert!(tail.contains("step 199") && !tail.contains("step 100 "), "newest kept");
+        assert_eq!(tail.matches("```").count(), 2, "backticks in lines can't close the block");
+        let step = |l: &str| l.split("step ").nth(1).and_then(|r| r.split(' ').next()).and_then(|n| n.parse::<u32>().ok()).unwrap();
+        let first = step(tail.lines().nth(1).unwrap());
+        let last = step(tail.lines().rev().nth(1).unwrap());
+        assert!(first < last && last == 199, "oldest first: {first}..{last}");
+    }
+
+    #[test]
+    fn reports_parse_with_and_without_device_detail() {
+        let old: BugReport = serde_json::from_str(r#"{"category":"playback","description":"x","device_info":"iPhone17,3, iOS 26.6"}"#).unwrap();
+        assert!(old.device_detail.is_none());
+        let new: BugReport = serde_json::from_str(r#"{"description":"x","device_detail":{"model":"iPhone 16 Pro","output":"Galaxy Buds2 Pro"}}"#).unwrap();
+        assert_eq!(new.category, "other");
+        assert_eq!(detail_str(&new.device_detail.unwrap()["output"]), "Galaxy Buds2 Pro");
+    }
 }

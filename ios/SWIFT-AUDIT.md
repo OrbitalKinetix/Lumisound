@@ -23,6 +23,7 @@ system APIs that can only be reached from Swift. Everything functional runs in
 | `SpectralEQMatcher` (Auto EQ by measurement) | `engine/eq.rs` (`eq_spectral_match`) |
 | Dead-link relink match, vault tagging rule (now JSON smart rules) | `duplicates.rs` (`dup_best_match`), `smart.rs` |
 | `Appearance` (interface styles) | `appearance.rs` |
+| `LiveActivityManager` decisions (start/update/end, adopt + dedupe, throttle, resend, stale date) and Live Activity seek targets (2026-12-06) | `live_activity.rs` (`LiveActivityPlanner`, `live_activity_seek_target`) |
 
 ## 2. Swift by necessity (Apple-only APIs)
 

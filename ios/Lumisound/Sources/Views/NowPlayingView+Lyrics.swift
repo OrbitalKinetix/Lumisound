@@ -94,7 +94,7 @@ private struct NowPlayingLyricsBody: View {
     let lines: [LrcLine]
 
     var body: some View {
-        LyricsView(lines: lines, currentPosition: progress.position, isPlaying: player.isPlaying)
+        LyricsView(lines: lines, currentPosition: outputHeardPosition(positionSecs: progress.position, engineClock: player.isUsingRustEngine), isPlaying: player.isPlaying)
             .frame(height: 260)
             .clipped()
     }

@@ -209,9 +209,37 @@ async fn now_playing_discord(st: &AppState, user: &str, title: &str, artist: Opt
     post_discord(st, &url, &json!({"embeds": [{"title": "Now Playing", "description": d, "color": 0xEC4079}]})).await;
 }
 
-pub async fn post_discord(st: &AppState, url: &str, payload: &Value) {
-    if let Err(e) = st.http.post(url).header("User-Agent", UA).json(payload).timeout(Duration::from_secs(10)).send().await {
-        tracing::debug!("discord webhook post failed: {e}");
+pub async fn post_discord(st: &AppState, url: &str, payload: &Value) -> bool {
+    let r = st.http.post(url).header("User-Agent", UA).json(payload).timeout(Duration::from_secs(10)).send().await;
+    discord_outcome(r).await
+}
+
+/// A webhook post with files attached (`payload_json` + `files[n]`).
+pub async fn post_discord_files(st: &AppState, url: &str, payload: &Value, files: Vec<(String, Vec<u8>)>) -> bool {
+    let mut form = reqwest::multipart::Form::new().text("payload_json", payload.to_string());
+    for (i, (name, bytes)) in files.into_iter().enumerate() {
+        let Ok(part) = reqwest::multipart::Part::bytes(bytes).file_name(name).mime_str("text/plain; charset=utf-8") else { return false };
+        form = form.part(format!("files[{i}]"), part);
+    }
+    let r = st.http.post(url).header("User-Agent", UA).multipart(form).timeout(Duration::from_secs(20)).send().await;
+    discord_outcome(r).await
+}
+
+/// A deleted webhook answers 404 "Unknown Webhook": that silently stopped
+/// every bug report until 2026-12-06, so failures are logged loudly now.
+async fn discord_outcome(r: reqwest::Result<reqwest::Response>) -> bool {
+    match r {
+        Ok(resp) if resp.status().is_success() => true,
+        Ok(resp) => {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            tracing::warn!("discord webhook answered {status}: {}", crate::db::truncate(&body, 300));
+            false
+        }
+        Err(e) => {
+            tracing::warn!("discord webhook post failed: {e}");
+            false
+        }
     }
 }
 

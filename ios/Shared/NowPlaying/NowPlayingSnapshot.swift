@@ -63,6 +63,10 @@ struct NowPlayingSnapshot: Codable, Hashable, Sendable {
     /// Folder of `artworkFile`/`thumbFile` (nil = `artworkDirectory`); a
     /// predicted next track points into `upNextDirectory`.
     var artDirectory: String?
+    /// Where the next track starts (seconds) when it takes over at
+    /// `advanceAt`: a Smart Crossfade blend enters past the incoming intro.
+    /// nil = from the top. Optional so older snapshots still decode.
+    var advanceFrom: TimeInterval?
 
     /// One upcoming track. `artFile` lives in `upNextDirectory` (small
     /// thumbnails, separate from the current track's artwork files).
@@ -82,7 +86,7 @@ struct NowPlayingSnapshot: Codable, Hashable, Sendable {
         trackID: "", title: "", artist: "", detail: nil, bpm: nil, isPlaying: false,
         position: 0, duration: 0, rate: 1, anchor: .distantPast, isFavorite: false,
         artworkFile: nil, thumbFile: nil, artworkAspect: 1, tint: nil, revision: nil,
-        upNext: nil, queueIndex: nil, queueCount: nil, advanceAt: nil, artDirectory: nil
+        upNext: nil, queueIndex: nil, queueCount: nil, advanceAt: nil, artDirectory: nil, advanceFrom: nil
     )
 
     /// Same content, ignoring the publish stamp.
@@ -124,9 +128,12 @@ struct NowPlayingSnapshot: Codable, Hashable, Sendable {
         s.detail = nil
         s.bpm = nil
         s.isFavorite = false
-        s.position = 0
-        s.anchor = adv
         s.duration = max(0, next.duration ?? 0)
+        // A blend enters past the incoming intro (when known and inside the track).
+        let from = advanceFrom.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 0
+        s.position = s.duration > from ? from : 0
+        s.advanceFrom = nil
+        s.anchor = adv
         s.artworkFile = next.artFile
         s.thumbFile = next.artFile
         s.artDirectory = next.artFile == nil ? nil : Self.upNextDirectory
@@ -136,7 +143,7 @@ struct NowPlayingSnapshot: Codable, Hashable, Sendable {
         s.queueIndex = queueIndex.map { i in queueCount.map { $0 > 0 ? i % $0 + 1 : i + 1 } ?? i + 1 }
         // The track after that only if its length is known (one step is
         // what matters: the app catches up as soon as it runs again).
-        s.advanceAt = s.duration > 0 && !(s.upNext ?? []).isEmpty ? adv.addingTimeInterval(s.duration / safeRate) : nil
+        s.advanceAt = s.duration > 0 && !(s.upNext ?? []).isEmpty ? adv.addingTimeInterval((s.duration - s.position) / safeRate) : nil
         return s
     }
 
@@ -230,6 +237,7 @@ struct NowPlayingSnapshot: Codable, Hashable, Sendable {
         s.rate = finite(rate, 1)
         s.artworkAspect = artworkAspect.isFinite && artworkAspect > 0 ? artworkAspect : 1
         s.bpm = bpm.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        s.advanceFrom = advanceFrom.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
         if !anchor.timeIntervalSinceReferenceDate.isFinite { s.anchor = Date() }
         return s
     }

@@ -2,6 +2,40 @@
 
 Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 
+
+## Done (2026-12-06) — Live Activity planner + seek targets (`live_activity.rs`)
+- `LiveActivityPlanner` (UniFFI object): all Live Activity decisions for the iOS `LiveActivityManager` —
+  one primary card (adopts an earlier run's, newest revision), never requests while one exists or a request is
+  in flight, ends duplicates / ended leftovers / everything when nothing should show, start rules (playing, and
+  foreground or intent; not after the listener swiped it away until the track changes), 60 s cooldown + orphan
+  purge after a failed request, 40 ms coalescing, spacing + per-minute budget by change kind (major / timeline /
+  minor, fg / bg), delivery check with at most 1 resend (2 in fg), forced refresh on coming to the foreground,
+  stale date + relevance. Pure state machine (no I/O); telemetry comes back as `notes` for `live_activity_count`.
+- `live_activity_seek_target` (tap-to-seek segments, ±15 s), `live_activity_elapsed`.
+- 19 unit tests (duplicates, relaunch adoption, rapid skips, pause/resume, budget, bounded resends, …).
+- [ ] Not built in this session: `cargo test -p lumisound-core --no-fail-fast live_activity`, then regenerate
+      Swift bindings from the debug lib.
+
+## Done (2026-12-06) — audio devices of every brand, bug-report device detail, Auto EQ default
+- `devices.rs`: registry of outputs (key = hash of port type + iOS uid, max 40, LRU). Brand/kind from the
+  name (Samsung, Sony, Bose, JBL, Anker, Jabra, Sennheiser, Nothing, hearing aids, ~50 car makes/head units,
+  speakers, TVs), owner stripped ("Sam's X" / "X de Ana"), catalogue match via `listening::headphone_match`.
+  Per device: LumiBoost level, correction model (chosen / none / auto), lyrics delay (smoothed outputLatency,
+  >=40 ms applied, override -500..1000), personalise switch. `output_heard_position(pos, engine_clock)`
+  (AVPlayer's clock already includes the delay), `output_allows_spatial()` (no rooms/crossfeed on
+  speakers/cars/TVs), `output_device` telemetry once a day per device (model name only), breadcrumb on
+  each new connection.
+- `headphones.json`: 46 -> 140 AutoEq models (mostly non-Apple); `listening.rs` aliases (QC, NC, TW/TWS,
+  '+' -> plus) and more brand words.
+- `bugreport.rs`: `bug_report_device(DeviceFacts)` -> one-line summary + detail JSON (iPhone marketing
+  names, output + correction + boost, other recent outputs, battery/heat, storage, network/Low Data,
+  engine, account, library, session/memory).
+- `logger.rs`: 40 breadcrumbs (was 12), 150 recent lines (was 50) with times.
+- `engine/eq.rs`: Auto EQ never ends on "flat" (Reference): unknown/invalid -> Lumi Signature; a measured
+  match must beat the house curve by 10% (or the house curve drift > 1.25x flat) to win.
+- To do: learn the real heard delay from a tap-along calibration (Sing mode) instead of outputLatency alone.
+- To do: per-device EQ preset memory (only boost/correction/delay are per device now).
+
 ## Done (2026-11-30) — passkey sign-in
 - `src/signin.rs`: `app_signin_start(base_url, create_passkey)` / `app_signin_finish(base_url, callback_url, device_name)`; state + PKCE verifier kept in core.
 

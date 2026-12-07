@@ -33,6 +33,8 @@ pub mod engine;
 pub mod import;
 pub mod library;
 pub mod listening;
+pub mod devices;
+pub mod bugreport;
 pub mod live;
 pub mod live_activity;
 pub mod lock;

@@ -1,5 +1,74 @@
 # ios — to do
 
+## Done (2026-12-06) — Live Activity: duplicates, not following the app, scrubbing
+Owner report (many releases): "Live Activity cards spawning multiple and just in general not switching with the
+app and tracks", plus "add scrubbing". 2.0.0.82 telemetry: 39,634 `update_sent` in 203 summaries, `resend_bg`
+5,184, 880 "activity showed X, resending Y" (TELEMETRY-REVIEW-2026-12-06.md).
+- Root causes (old `LiveActivityManager.swift`):
+  - `publish` requested a new activity whenever none was listed as `.active`/`.stale`; the one it had just
+    requested (not listed yet / pending) got a twin on the next publish of the same track change (title, art,
+    play state publish within ~1 s). `primaryID` was never consulted before `request`.
+  - Cards iOS had ended (8-hour limit, an earlier run) stay on the Lock Screen for hours; they were ignored and a
+    second card was requested beside them. Extras were only ended inside `send()`, and only active/stale ones.
+  - Resend storm: after each `update` the activity's `content` was read back and resent up to 6 rounds, plus every
+    5 s from the player tick while it differed. In the background that read-back lags, so it never stopped; the
+    update budget ran out and iOS dropped the real track changes (= "not following").
+  - No end on quit (no `willTerminate`): a force-quit left a card with a running timer; with nothing restored at the
+    next launch nothing ended it. A card the listener swiped away came straight back on the next foreground publish.
+  - `end()` and the update queue were separate fire-and-forget Tasks (not serialized).
+  - Blends: `rustTrackStarted` set the incoming start (`rustNextStart`, past the intro) after `trackChanged` had
+    published position 0 with the catalogued length; the correction was a second update a second later (dropped in
+    the background), and the card's own self-advance also started the next track at 0.
+- Fix: decisions in the core, `rust/core/src/live_activity.rs` `LiveActivityPlanner` (UniFFI object): one primary
+  (adopts an earlier run's card, newest revision wins), never `request` while one exists or a request is in flight
+  (a fresh request counts as live for 10 s even if unlisted; Swift also feeds its own handles), ends duplicates and
+  ended leftovers with immediate dismissal, starts a card only when playing and (foreground or inside an intent),
+  60 s cooldown + orphan purge after a failed request, coalescing (40 ms), spacing per change kind (major 0/1 s,
+  timeline 1/5 s, minor 2/20 s fg/bg; none inside an intent), budget 30/min fg, 10/6/3 per min bg, delivery check
+  3 s after an update with at most 1 resend (2 in the foreground) and only for a wrong track/play state, a forced
+  refresh on coming to the foreground, swiped-away card suppressed until the track changes or playback restarts,
+  stale date/relevance. `LiveActivityManager.swift` is now a thin executor (decide → end ids → request/update →
+  report), one ActivityKit call at a time; `didLaunch()` (adoption, `activityUpdates`, didBecomeActive,
+  willTerminate ending).
+- Blends/crossfades: `WidgetDataService.trackStarted` (called from `rustTrackStarted` and `beginRustCrossfade`)
+  re-anchors at the engine's real start + probed length in the same run-loop turn as `trackChanged` (one update).
+  `NowPlayingSnapshot.advanceFrom` carries the planned blend's entry point so `resolved(at:)` starts the next track
+  there.
+- Scrubbing: `NowPlayingScrubber` (timer ProgressView under 16 invisible `Button(intent: SeekToFractionIntent)`
+  segments) + ±15 s `SeekByIntent` buttons on the Lock Screen card and expanded Dynamic Island. Both intents are
+  `AudioPlaybackIntent + LiveActivityIntent` in the shared intents file, so they run in the app; the core's
+  `live_activity_seek_target` checks the card's track id and clamps (≥1 s before the end), then `seek(to:)`.
+  VoiceOver labels on every control ("Jump to 1:15", "Back 15 seconds", Play/Pause, Previous/Next, Favorites).
+- Tests: 19 planner/seek tests in `live_activity.rs` (duplicates, fresh-request twin, relaunch adoption, ended
+  leftovers, track switch, rapid skips, pause/resume spacing, background budget, bounded resends, foreground repair,
+  start rules, cooldown/orphans, swiped-away, system-ended replacement, intent seek, stale date, seek targets).
+- [ ] Build + bindings (not run in this session), Linux Swift type-check of LiveActivityManager, intents, views.
+- [ ] Device check: Lock Screen + Dynamic Island after skip / pause / crossfade / Smart Crossfade with the phone
+      locked; force-quit removes the card; relaunch with an old card shows one card; seek segments and ±15 s from
+      the Lock Screen while paused and while playing; VoiceOver over the scrubber.
+- [ ] Telemetry: after release compare `update_sent` per summary (expect single digits) and watch the new counters
+      (`adopted`, `duplicate_ended`, `ended_leftover`, `throttled_*`, `resend_gave_up`, `skipped_paused`,
+      `skipped_dismissed`, `end.terminated`, `intent.seekToFraction`, `intent.seekBy`, `seek_ignored`).
+      `delivered_*` / `not_delivered_*` are gone (they came from the unreliable read-back).
+- [ ] Open: the 16-segment bar can't show a draggable thumb (Live Activities have no gestures); if iOS adds
+      interactive sliders to Live Activities, switch. Lock Screen card height with "Up next" is ~154 of 160 pt.
+
+
+## Done (2026-12-06) — Your Audio Devices, bug reports with detail, help guide
+- `SoundLabService`: reads `AVAudioSession.currentRoute` into `AudioOutputInfo` on every route change and
+  again 2.5 s later (Bluetooth latency settles), keeps `outputProfile`; LumiBoost restore/remember and
+  headphone correction are per device first, then per kind of output.
+- `OutputDevicesView.swift`: list + detail (correction picker, lyrics timing, personalise, forget), linked
+  from Advanced Sound Options → Your headphones.
+- Lyrics use `outputHeardPosition` (Rust engine clock only); `applyRustSpatial` respects
+  `outputAllowsSpatial()` and re-runs on route changes.
+- Bug reports: `DeviceInfo.report()` (battery, heat, storage, network kind/Low Data from
+  `NetworkPathMonitor`, engine, library, process uptime, phys_footprint) -> core `bug_report_device`;
+  payload adds `device_detail` and "version (build)".
+- Help & Feature Guide: Crossfade (7 fade styles), LumiBoost 2.0, Auto EQ default, Advanced Sound
+  Options, Your Audio Devices, Report a Bug (what is sent).
+- To do: tvOS port of the devices screen (tvOS outputs are mostly HDMI/AirPlay; low value).
+
 ## Done (2026-12-01) — Advanced Sound Options, Now Playing Advanced tab, LumiBoost 2.0 slider, Aria lyrics 502
 - Sound Lab is now "Advanced Sound Options", its own section at the end of Settings → Sound (Lumen/Strata page:
   inline cards; classic list: its own section + page). Removed from the Account grids.

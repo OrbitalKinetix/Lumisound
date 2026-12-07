@@ -29,6 +29,7 @@ struct LumisoundLiveActivity: Widget {
                             .frame(width: 40, height: 40)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(s.isFavorite ? "Remove from Favorites" : "Add to Favorites")
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -38,11 +39,12 @@ struct LumisoundLiveActivity: Widget {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 6) {
-                        NowPlayingProgressBar(snapshot: s)
+                    VStack(spacing: 2) {
+                        // Tap anywhere on the bar to jump there; ±15 s beside the transport.
+                        NowPlayingScrubber(snapshot: s, hitHeight: 18)
                         ZStack {
                             NowPlayingTimeRow(snapshot: s)
-                            NowPlayingControls(snapshot: s, size: 18, spacing: 26)
+                            NowPlayingControls(snapshot: s, size: 18, spacing: 18, showsSeekButtons: true)
                         }
                     }
                     .padding(.horizontal, 4)
@@ -133,11 +135,13 @@ private struct LiveActivityLockScreen: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.trailing, 28) // room for the heart
                 }
-                VStack(spacing: 4) {
-                    NowPlayingProgressBar(snapshot: snapshot)
+                // Lock Screen cards are capped at 160 pt: the 16 pt touch strip
+                // replaces the 4 pt gap, and the transport is 1 pt smaller.
+                VStack(spacing: 0) {
+                    NowPlayingScrubber(snapshot: snapshot, hitHeight: 16)
                     ZStack {
                         NowPlayingTimeRow(snapshot: snapshot)
-                        NowPlayingControls(snapshot: snapshot, size: 19, spacing: 24, showsFavorite: false)
+                        NowPlayingControls(snapshot: snapshot, size: 18, spacing: 18, showsFavorite: false, showsSeekButtons: true)
                     }
                 }
                 if hasNext {
@@ -167,6 +171,7 @@ private struct LiveActivityLockScreen: View {
                         .frame(width: 36, height: 36)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(snapshot.isFavorite ? "Remove from Favorites" : "Add to Favorites")
                 .padding(6)
             }
         }

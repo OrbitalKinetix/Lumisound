@@ -165,7 +165,7 @@ extension AudioPlayerManager {
             // LumiBoost's profile follows the output (speaker vs headphones);
             // Sound Lab brings back that output's boost and correction.
             SoundLabService.shared.routeChanged()
-            if isUsingRustEngine { applyRustVolume() }
+            if isUsingRustEngine { applyRustVolume(); applyRustSpatial() }
         }
 
         switch reason {

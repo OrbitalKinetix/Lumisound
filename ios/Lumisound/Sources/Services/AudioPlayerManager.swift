@@ -657,6 +657,8 @@ final class AudioPlayerManager: ObservableObject {
         configureEqualizer()
         configureRemoteCommands()
         restorePlaybackState()
+        // Live Activity: adopt or end cards an earlier run left (2026-12-06).
+        LiveActivityManager.didLaunch()
 
         foregroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.willEnterForegroundNotification,
@@ -720,6 +722,11 @@ final class AudioPlayerManager: ObservableObject {
                 }
             case .playUpNext(let id):
                 return self.playUpNext(trackID: id)
+            // Live Activity scrubbing (2026-12-06): target from the core, seek by the player.
+            case .seekToFraction(let fraction, let trackID):
+                return LiveActivityManager.seek(self, .toFraction(fraction: fraction), trackID: trackID)
+            case .seekBy(let seconds):
+                return LiveActivityManager.seek(self, .by(seconds: seconds), trackID: "")
             }
             return true
         }

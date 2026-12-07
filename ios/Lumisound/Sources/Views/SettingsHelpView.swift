@@ -99,7 +99,7 @@ struct SettingsHelpView: View {
             HelpTopic(
                 icon: "waveform.path.ecg",
                 title: "Crossfade",
-                body: "Crossfade smoothly blends the end of one track into the beginning of the next so there is no sudden silence between songs. The duration slider controls how many seconds the overlap lasts — shorter values (1–3 s) give a subtle fade, longer values (6–10 s) produce a DJ-style blend. Crossfade works best with music at similar tempos."
+                body: "Crossfade smoothly blends the end of one track into the beginning of the next so there is no sudden silence between songs. The duration slider controls how many seconds the overlap lasts — shorter values (1–3 s) give a subtle fade, longer values (6–10 s) produce a DJ-style blend. Settings → Fade Style picks how the two songs meet: Linear, Equal power (keeps the loudness steady through the blend), Smooth S, Quick swap, Overlap, Out then in, and Swell. Smart Crossfade uses your fade style too. Crossfade works best with music at similar tempos."
             ),
             HelpTopic(
                 icon: "infinity",
@@ -140,6 +140,11 @@ struct SettingsHelpView: View {
                 icon: "speaker.wave.3.fill",
                 title: "Volume Boost",
                 body: "The volume slider in Now Playing can go above 100%, up to 200%, for tracks recorded at a low level. A limiter automatically smooths out loud peaks so the boosted output doesn't crackle or distort — you'll see a \"Boost\" label appear once you go past 100%."
+            ),
+            HelpTopic(
+                icon: "speaker.wave.3",
+                title: "LumiBoost 2.0",
+                body: "With the Lumisound engine on (Settings → Sound), Now Playing has its own LumiBoost slider from Off to +12 dB, separate from the system volume. It makes quiet songs and quiet earbuds louder without clipping: a limiter catches the peaks, loud-mastered songs get a little less, and drum hits no longer pull the whole boost down. In Advanced Sound Options, \"Follow each track\" evens out a playlist of quiet and loud masters, and \"Remember per output\" gives every pair of earbuds, speaker and car its own level, brought back the moment it connects."
             ),
             HelpTopic(
                 icon: "pin",
@@ -236,7 +241,17 @@ struct SettingsHelpView: View {
             HelpTopic(
                 icon: "wand.and.stars",
                 title: "Auto EQ",
-                body: "Auto EQ (Settings → Audio, requires the Equalizer to be on) automatically switches the active EQ preset to match each track — first by its genre tag, falling back to its analyzed tempo when untagged. A couple of seconds into each track it also fine-tunes the bass/treble balance based on a live analysis of how the track actually sounds, so a bass-light mix gets a touch more low end and an already bass-heavy one doesn't get over-boosted by a generic preset. The manual preset picker is hidden while Auto EQ is on, since the preset changes automatically per track. A small \"why this pick\" line in the Equalizer screen explains the actual reason behind the current preset — genre, tempo, or a direct measurement of the mix — instead of leaving it unexplained."
+                body: "Auto EQ (Settings → Audio, requires the Equalizer to be on) automatically switches the active EQ preset to match each track — first by its genre tag, falling back to its analyzed tempo when untagged. When nothing about a song is known yet, or it already sounds balanced, it gets Lumi Signature (the house sound) rather than Reference, Warm Tape or Woodgrain, which are only picked when the song really fits them. A couple of seconds into each track it also fine-tunes the bass/treble balance based on a live analysis of how the track actually sounds, so a bass-light mix gets a touch more low end and an already bass-heavy one doesn't get over-boosted by a generic preset. The manual preset picker is hidden while Auto EQ is on, since the preset changes automatically per track. A small \"why this pick\" line in the Equalizer screen explains the actual reason behind the current preset — genre, tempo, or a direct measurement of the mix — instead of leaving it unexplained. With \"Auto EQ learns from you\" on (Advanced Sound Options), nudging the EQ after an automatic pick teaches it your taste; it learns only from your own changes."
+            ),
+            HelpTopic(
+                icon: "waveform.badge.magnifyingglass",
+                title: "Advanced Sound Options",
+                body: "At the end of Settings → Sound. Lumi Pure turns every effect off and plays wired and USB outputs at the file's own sample rate. The true-peak limiter catches peaks between samples and leaves room for Bluetooth and AirPlay to re-encode without distortion. Loudness contour gives back the bass and treble your ears lose at low volume. Spatial Surround places five virtual speakers around you, 8D Pro circles the sound in time with the song (everything or just the vocals, with optional height), and Hearing Tune builds a personal curve for each ear from a two-minute check. While one of these is on it takes priority over the basic setting that does the same job, and the screen tells you when an option needs a basic setting turned on first."
+            ),
+            HelpTopic(
+                icon: "hifispeaker.and.homepod",
+                title: "Your Audio Devices",
+                body: "Advanced Sound Options → Your audio devices lists every output Lumisound has played through — earbuds, headphones, speakers, car kits, hearing aids, AirPlay, wired and USB — from any brand, not just Apple. Each device is recognised by its Bluetooth name and tuned on its own: it keeps its own LumiBoost level, gets the headphone correction for its model (140 models from Samsung, Sony, Bose, JBL, Soundcore, Jabra, Sennheiser, Nothing, Google, Beats and more, or pick one yourself), and synced lyrics wait for the Bluetooth delay so they match what you hear. Speakers, cars and TVs skip the headphone-only room effects. Open a device to change its correction, set your own lyrics timing, turn personalisation off, or forget it. Device names stay on your iPhone; only the model is shared, to help support more devices."
             ),
         ]),
         HelpCategory(icon: "music.note.list", title: "Library", topics: [
@@ -429,7 +444,7 @@ struct SettingsHelpView: View {
             HelpTopic(
                 icon: "ladybug",
                 title: "Report a Bug",
-                body: "Account → Report a Bug lets you describe an issue, pick a category, and optionally leave a contact email. Your device model, iOS version, and the app version are filled in automatically so the developer can reproduce issues faster — you don't need to look these up yourself. Recent log entries are attached automatically to help with diagnosis. Tap Send to submit; you'll see a confirmation once it's received."
+                body: "Account → Report a Bug lets you describe an issue, pick a category, and optionally leave a contact email. Details that help reproduce it are filled in automatically: your iPhone model and iOS version, the app version and build, the audio output you're using (and its delay), the engine, network, free storage, battery and heat, and your library size. With \"Include recent activity log\" on, your last steps in the app (screens opened, songs played, searches, output changes) and the recent log lines are attached too; turn it off to send only the description. Bluetooth device names are never sent with their owner's name. Tap Send to submit; you'll see a confirmation once it's received."
             ),
             HelpTopic(
                 icon: "sparkles",
@@ -667,6 +682,11 @@ struct SettingsHelpView: View {
                 icon: "lock.iphone",
                 title: "Lock Screen vs Home Screen",
                 body: "The Lock Screen widget is a smaller inline or accessory rectangular format that shows the song title and artist in a compact single line. The Home Screen widget is the standard rounded-corner square that shows artwork alongside the track info. Both support Dark Mode and adapt to the current accent colour set in Appearance settings."
+            ),
+            HelpTopic(
+                icon: "platter.filled.bottom.iphone",
+                title: "Live Activity & Dynamic Island",
+                body: "While music plays, one Lumisound card sits on the Lock Screen and in the Dynamic Island. It follows the app: it changes with every track (crossfades and blends included, starting at the point the next song really enters), shows play and pause, and goes away when playback stops. Tap anywhere along the progress bar to jump there, or use the ±15 s buttons; play/pause, previous, next and Favourite work without opening the app. If you swipe the card away it stays away until the next song or until you press play again. Every control works with VoiceOver."
             ),
         ]),
     ]

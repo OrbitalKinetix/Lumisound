@@ -12,8 +12,10 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 const MAX_BUFFER: usize = 1_000;
-const MAX_RECENT: usize = 50;
-const MAX_BREADCRUMBS: usize = 12;
+const MAX_RECENT: usize = 150;
+/// Steps kept for crash reports and bug reports (was 12: most reports
+/// showed only the last minute).
+const MAX_BREADCRUMBS: usize = 40;
 const REPEAT_WINDOW: Duration = Duration::from_secs(60);
 const FLUSH_EVERY: Duration = Duration::from_secs(15);
 const BREADCRUMBS: &str = "crash_breadcrumbs";
@@ -195,7 +197,7 @@ pub fn logger_breadcrumb(event: String) {
     store::save(BREADCRUMBS, &s.breadcrumbs);
 }
 
-/// Breadcrumbs plus the last 50 log lines, for bug reports.
+/// Breadcrumbs plus the last 150 log lines (with times), for bug reports.
 #[uniffi::export]
 pub fn logger_recent_activity() -> String {
     let s = ST.lock().unwrap();
@@ -206,7 +208,9 @@ pub fn logger_recent_activity() -> String {
     }
     if !s.recent.is_empty() {
         lines.push("Recent logs:".to_string());
-        lines.extend(s.recent.iter().map(|e| format!("[{}][{}] {}", e.level, e.category, e.message)));
+        // With the time: the order of a log line and a step matters.
+        let time = |t: &str| t.get(11..23).unwrap_or(t).to_string();
+        lines.extend(s.recent.iter().map(|e| format!("{} [{}][{}] {}", time(&e.timestamp), e.level, e.category, e.message)));
     }
     lines.join("\n")
 }
@@ -303,12 +307,15 @@ mod tests {
     #[test]
     fn recent_buffer_and_local_only() {
         let mut s = State::default();
-        for i in 0..60 {
-            let e = s.entry("info", "c", format!("unique message {}", "x".repeat(i)), "/a/b/File.swift", 3, HashMap::new(), None);
+        let n = MAX_RECENT + 10;
+        for i in 0..n {
+            // Distinct within the 120-char signature (digits don't count).
+            let word: String = [i / 676, (i / 26) % 26, i % 26].iter().map(|d| (b'a' + *d as u8) as char).collect();
+            let e = s.entry("info", "c", format!("unique message {word}"), "/a/b/File.swift", 3, HashMap::new(), None);
             s.append(e, i % 2 == 0);
         }
         assert_eq!(s.recent.len(), MAX_RECENT);
-        assert_eq!(s.buffer.len(), 30);
+        assert_eq!(s.buffer.len(), n / 2);
         assert_eq!(s.recent[0].file, "File.swift");
         let ts = log_timestamp_now();
         assert!(ts.ends_with('Z') && ts.contains('.'), "{ts}");

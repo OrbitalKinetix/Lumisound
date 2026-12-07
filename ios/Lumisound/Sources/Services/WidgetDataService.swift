@@ -125,6 +125,22 @@ final class WidgetDataService {
         appLog("WidgetDataService: pushed \"\(song.displayName)\" (playing=\(isPlaying), art=\(s.artworkFile != nil))", category: "widget")
     }
 
+    /// The engine has started the current track at `position` with its real
+    /// length: a Smart Crossfade blend enters past the incoming intro, and the
+    /// probed length replaces the catalogued one. Called right after
+    /// `trackChanged` (same run-loop turn), so the Live Activity gets the new
+    /// title, start and length as one update instead of a second correction
+    /// a second later (which iOS could drop in the background).
+    func trackStarted(trackID: String?, position: TimeInterval, duration: TimeInterval) {
+        guard current.hasTrack, let trackID, current.trackID == trackID, position.isFinite else { return }
+        var s = current
+        s.position = max(0, position)
+        if duration.isFinite, duration > 0 { s.duration = duration }
+        s.rate = Self.playerRate
+        s.anchor = Date()
+        publish(s, widgets: false)
+    }
+
     /// Same track, corrected title/artist (e.g. a metadata fix).
     func retitle(song: Song) {
         guard current.trackID == song.id else { return }
@@ -217,6 +233,7 @@ final class WidgetDataService {
             snapshot.queueCount = nil
         }
         snapshot.advanceAt = Self.predictedAdvance(snapshot)
+        snapshot.advanceFrom = snapshot.advanceAt == nil ? nil : Self.predictedAdvanceFrom(snapshot)
         // Strictly increasing, so the Live Activity view can tell which of its
         // two copies (ActivityKit state, App Group) is the newer one.
         let now = Int64(Date().timeIntervalSince1970 * 1000)
@@ -304,6 +321,18 @@ final class WidgetDataService {
         }
         let rate = s.rate.isFinite && s.rate > 0.05 ? s.rate : 1
         return s.anchor.addingTimeInterval(max(0, at - s.position) / rate)
+    }
+
+    /// Where the next track starts when it takes over at `advanceAt`: a
+    /// planned Smart Crossfade blend enters past the incoming intro (the
+    /// engine's queued `rustNextStart`). nil = from the top. Lets the Live
+    /// Activity's self-advance (`NowPlayingSnapshot.resolved`) show the right
+    /// position for a blend before the app's own update lands.
+    static func predictedAdvanceFrom(_ s: NowPlayingSnapshot) -> TimeInterval? {
+        guard let player = AudioPlayerManager.shared, let plan = player.plannedBlendStart, plan.songID == s.trackID,
+              plan.position > s.position, plan.position < s.duration,
+              player.rustNextDeckID != nil, player.rustNextStart > 0, player.rustNextStart.isFinite else { return nil }
+        return player.rustNextStart
     }
 
     /// The queue changed (added, removed, reordered, shuffled, or the index

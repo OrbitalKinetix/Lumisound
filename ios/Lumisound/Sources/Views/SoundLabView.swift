@@ -51,7 +51,7 @@ struct AdvancedSoundOptions: View {
             LKCard(title: "LumiBoost 2.0") {
                 LKToggle(icon: "chart.bar.xaxis", title: "Follow each track", subtitle: "Quiet masters get a little more boost, loud ones less, so a playlist stays even.", isOn: gated(\.boostTrackAware, rule: "boost_track_aware"))
                 needs(r["boost_track_aware"], active: lab.settings.boostTrackAware)
-                LKToggle(icon: "headphones", title: "Remember per output", subtitle: "Headphones, speaker, Bluetooth and the car each keep their own boost.", isOn: bind(\.boostRouteMemory))
+                LKToggle(icon: "headphones", title: "Remember per output", subtitle: "Every pair of earbuds, speaker and car keeps its own boost.", isOn: bind(\.boostRouteMemory))
             }
             LKCard(title: "Your headphones", footer: "Correction curves from the AutoEq project (MIT), measured by oratory1990, crinacle, Rtings and others.") {
                 LKToggle(icon: "wand.and.stars", title: "Detect my headphones", subtitle: lab.activeHeadphone.map { "Now correcting: \($0)" } ?? "Matches the connected headphones by name.", isOn: bind(\.headphoneAuto))
@@ -63,6 +63,9 @@ struct AdvancedSoundOptions: View {
                         }
                     }
                     .pickerStyle(.menu)
+                }
+                LKLink(icon: "hifispeaker.and.homepod", title: "Your audio devices", subtitle: lab.outputProfile.map { "Now: \($0.summary)" } ?? "Each pair of earbuds, speaker and car, tuned on its own.") {
+                    OutputDevicesView()
                 }
                 LKToggle(icon: "ear", title: "Hearing Tune", subtitle: hearingProfile() == nil ? "Take the 2-minute check first (below)." : "Your personal curve, per ear.", isOn: bind(\.hearingTune))
                     .disabled(hearingProfile() == nil && !lab.settings.hearingTune)

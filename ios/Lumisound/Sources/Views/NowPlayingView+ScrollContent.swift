@@ -209,7 +209,7 @@ private struct NowPlayingFullLyricsHero: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 320)
             } else {
-                LyricsView(lines: lines, currentPosition: progress.position, isPlaying: player.isPlaying)
+                LyricsView(lines: lines, currentPosition: outputHeardPosition(positionSecs: progress.position, engineClock: player.isUsingRustEngine), isPlaying: player.isPlaying)
                     .frame(minHeight: 320, maxHeight: 420)
                     .clipped()
 

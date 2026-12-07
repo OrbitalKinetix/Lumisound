@@ -2,6 +2,22 @@
 
 Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 
+
+## Done (2026-12-06) — bug reports reach Discord again, with logs and device detail
+- Root cause: the bug-report webhook had been deleted (Discord 10015 "Unknown Webhook") and `post_discord`
+  logged failures at debug, so every report since ~10-27 was stored but never posted. New webhook is in
+  `ios-bridge/.env` (`BUG_REPORT_WEBHOOK_URL`, gitignored, never in code); `post_discord` now warns on any
+  non-2xx with the body.
+- `/bug-report`: answers first, posts in a task; Discord card shows `device_detail` fields (device, OS, app,
+  audio output, engine, network, storage, battery, locale, account, library, session), the user's name,
+  the last activity lines (code block, <=1000 chars), and attaches the full report as `bug-report-<id>.txt`
+  (description, every detail field, the whole activity log, the account's server events for 2 h).
+  Attachment refused -> the card alone is retried.
+- Migration 0011: device_info TEXT (VARCHAR(255) would have failed a long one), app_version VARCHAR(40),
+  `device_detail JSONB`; every field is truncated to its column before insert.
+- To do: a separate `OPERATOR_ALERT_WEBHOOK_URL` for `recovery.rs` alerts (they share the bug channel now).
+- To do: an admin view of `ios_bug_reports` with status (open/fixed) instead of only Discord.
+
 ## Done (2026-11-30) — passkeys
 - `routes/passkeys.rs` (webauthn-rs 0.5, migration 0009 `ios_passkeys`, RP = BRIDGE_PUBLIC_URL host): `/auth/passkeys*` (list/add/remove/sign-in), `/app-auth` page (own CSP: self + wasm-unsafe-eval + init-script hash), `/auth/app-handoff`, `/auth/app-code` (PKCE). Redirect allowlist: `lumisound://auth`.
 - Page behaviour is the `rust/authweb` crate (Rust/WASM, `authweb/build.sh` -> `bridge/static/authweb/`, embedded with include_bytes): passkey sign-in, or password (+2FA) then "Make a passkey".

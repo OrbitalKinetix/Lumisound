@@ -250,8 +250,10 @@ pub fn eq_presets() -> Vec<EqPresetInfo> {
 
 /// Auto EQ by measurement: the Signature/Genre preset that brings a track's
 /// ten-band tonal fingerprint (`spectrum`, relative to its own level) closest
-/// to the library's median shape (`target`), or "flat" when nothing helps by
-/// at least 10% (a track already where it should be is left alone).
+/// to the library's median shape (`target`). When nothing helps by at least
+/// 10% the track gets the house sound (Lumi Signature). Auto EQ never picks
+/// Reference ("flat") itself: it is the engine's neutral voice, a manual
+/// choice (2026-12-06: Reference had become what most tracks got).
 /// The extreme bands are discounted: they carry the least perceptual
 /// information and are where masters (and the measurement) vary most.
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
@@ -272,9 +274,13 @@ const SPECTRAL_MIN_IMPROVEMENT: f64 = 0.10;
 const NEEDS_EVIDENCE: &[&str] = &["warm_tape", "woodgrain"];
 
 /// What a measured pick falls back to when no preset helps by at least
-/// [`SPECTRAL_MIN_IMPROVEMENT`]: the house sound, unless it would move the
-/// track further from the target than leaving it alone.
+/// [`SPECTRAL_MIN_IMPROVEMENT`]: the house sound. Only when it would move a
+/// track clearly further from the target ([`HOUSE_MAX_DRIFT`]) does the
+/// gentlest sound preset for that track stand in.
 const HOUSE: &str = "lumi_signature";
+/// How much further from the target than the unchanged track (flat) the
+/// house sound may take it before a gentler preset is chosen instead.
+const HOUSE_MAX_DRIFT: f64 = 1.25;
 
 fn spectral_deviation(spectrum: &[f64], gains: &[f32], target: &[f64]) -> f64 {
     (0..10)
@@ -288,14 +294,12 @@ fn spectral_deviation(spectrum: &[f64], gains: &[f32], target: &[f64]) -> f64 {
 /// The measured match with an optional genre/title hint: the hint may be an
 /// evidence-gated preset, and it wins any near-tie (within 5 %).
 fn spectral_match_hinted(spectrum: &[f64], target: &[f64], hint: Option<&str>) -> EqSpectralMatch {
-    let flat = EqSpectralMatch { preset_id: "flat".into(), improvement: 0.0 };
+    let house_only = EqSpectralMatch { preset_id: HOUSE.into(), improvement: 0.0 };
     if spectrum.len() != 10 || target.len() != 10 || spectrum.iter().chain(target).any(|x| !x.is_finite()) {
-        return flat;
+        return house_only;
     }
     let flat_score = spectral_deviation(spectrum, &[0.0; 10], target);
-    if flat_score <= 0.0 {
-        return flat;
-    }
+    let house_score = PRESETS.iter().find(|p| p.0 == HOUSE).map(|p| spectral_deviation(spectrum, &p.4, target)).unwrap_or(f64::MAX);
     let mut best: Option<(&str, f64)> = None;
     let mut hinted: Option<f64> = None;
     for (id, _, _, cat, gains) in PRESETS.iter() {
@@ -315,7 +319,7 @@ fn spectral_match_hinted(spectrum: &[f64], target: &[f64], hint: Option<&str>) -
             best = Some((id, score));
         }
     }
-    let improvement = |score: f64| ((flat_score - score) / flat_score).max(0.0);
+    let improvement = |score: f64| if flat_score > 0.0 { ((flat_score - score) / flat_score).max(0.0) } else { 0.0 };
     if let (Some(h), Some(hs), Some((_, bs))) = (hint, hinted, best) {
         if improvement(hs) >= SPECTRAL_MIN_IMPROVEMENT && hs <= bs + flat_score * 0.05 {
             return EqSpectralMatch { preset_id: h.to_string(), improvement: improvement(hs) };
@@ -323,14 +327,11 @@ fn spectral_match_hinted(spectrum: &[f64], target: &[f64], hint: Option<&str>) -
     }
     match best {
         Some((id, score)) if improvement(score) >= SPECTRAL_MIN_IMPROVEMENT => EqSpectralMatch { preset_id: id.to_string(), improvement: improvement(score) },
-        _ => {
-            let house = PRESETS.iter().find(|p| p.0 == HOUSE).map(|p| spectral_deviation(spectrum, &p.4, target)).unwrap_or(f64::MAX);
-            if house <= flat_score * 1.05 {
-                EqSpectralMatch { preset_id: HOUSE.into(), improvement: improvement(house) }
-            } else {
-                flat
-            }
-        }
+        // Nothing clearly better: the house sound, unless it drifts the track
+        // well away from the target; then the gentlest sound preset (the
+        // closest one, which still beats the house sound here).
+        Some((id, score)) if house_score > flat_score * HOUSE_MAX_DRIFT + 1e-9 && score < house_score => EqSpectralMatch { preset_id: id.to_string(), improvement: improvement(score) },
+        _ => EqSpectralMatch { preset_id: HOUSE.into(), improvement: improvement(house_score) },
     }
 }
 
@@ -484,8 +485,8 @@ pub fn eq_auto_pick(spectrum: Option<Vec<f64>>, target: Option<Vec<f64>>, genre:
             .or_else(|| title_hint(title.as_deref().unwrap_or(""), artist.as_deref().unwrap_or("")).map(str::to_string));
         let m = spectral_match_hinted(&sp, &t, hint.as_deref());
         let whose = if own { "your library's typical tone" } else { "a typical well-mastered track" };
-        let reason = if m.preset_id == "flat" {
-            format!("Measured from this track's own mix: it already sits close to {whose}, and any preset would pull it away")
+        let reason = if m.improvement < SPECTRAL_MIN_IMPROVEMENT && m.preset_id != HOUSE {
+            format!("Measured from this track's own mix: it already sits close to {whose}; {} is the gentlest sound for it", name(&m.preset_id))
         } else if m.preset_id == HOUSE && m.improvement < SPECTRAL_MIN_IMPROVEMENT {
             format!("Measured from this track's own mix: it already sits close to {whose}, so it gets the house sound")
         } else {
@@ -504,7 +505,8 @@ pub fn eq_auto_pick(spectrum: Option<Vec<f64>>, target: Option<Vec<f64>>, genre:
     }
     match eq_auto_preset(bpm, None) {
         Some(id) => EqAutoPick { reason: format!("Picked from this track's tempo (~{} BPM); it hasn't been measured yet", bpm.unwrap_or(0.0).round()), preset_id: id, method: "tempo".into(), improvement: 0.0 },
-        None => EqAutoPick { preset_id: String::new(), method: "none".into(), reason: String::new(), improvement: 0.0 },
+        // Nothing known about the track yet: the house sound (never Reference).
+        None => EqAutoPick { preset_id: HOUSE.into(), method: "default".into(), reason: "Nothing measured or known about this track yet, so it gets the house sound".into(), improvement: 0.0 },
     }
 }
 
@@ -571,7 +573,8 @@ mod tests {
         assert_eq!((p.method.as_str(), p.preset_id.as_str()), ("genre", "808_engine"));
         let p = super::eq_auto_pick(None, None, Some("Music".into()), Some("Untitled".into()), None, Some(90.0));
         assert_eq!(p.method, "tempo");
-        assert_eq!(super::eq_auto_pick(None, None, None, None, None, None).method, "none");
+        let p = super::eq_auto_pick(None, None, None, None, None, None);
+        assert_eq!((p.method.as_str(), p.preset_id.as_str()), ("default", "lumi_signature"));
     }
 
     #[test]
@@ -583,16 +586,18 @@ mod tests {
         let m = super::eq_spectral_match(thin, target.clone());
         assert_eq!(m.preset_id, "deep_current");
         assert!((m.improvement - 1.0).abs() < 1e-9);
-        // Already on target: the house sound unless it pulls the track away
-        // (exactly on target it does, by its own curve) -> flat.
-        assert_eq!(super::eq_spectral_match(target.clone(), target.clone()).preset_id, "flat");
+        // Already on target: never Reference. The house curve pulls an exact
+        // match away by its own shape, so the gentlest sound preset stands in.
+        let on = super::eq_spectral_match(target.clone(), target.clone()).preset_id;
+        assert_ne!(on, "flat");
+        assert!(PRESETS.iter().any(|p| p.0 == on && (p.3 == "Signature" || p.3 == "Genre")), "{on}");
         // A little short of the house curve: the house sound, not Reference.
         let lumi = PRESETS.iter().find(|p| p.0 == "lumi_signature").unwrap().4;
         // Half the house curve short: no preset is clearly better, but the house
         // sound doesn't pull it away either -> not Reference.
         let near: Vec<f64> = lumi.iter().map(|g| -(*g as f64) * 0.5).collect();
         assert_ne!(super::eq_spectral_match(near, target.clone()).preset_id, "flat");
-        assert_eq!(super::eq_spectral_match(vec![1.0; 3], target.clone()).preset_id, "flat");
+        assert_eq!(super::eq_spectral_match(vec![1.0; 3], target.clone()).preset_id, "lumi_signature", "bad input");
     }
 
     #[test]

@@ -325,7 +325,8 @@ extension AudioPlayerManager {
     /// tracking (Crossfeed isn't tracked).
     func applyRustSpatial() {
         guard isUsingRustEngine else { return }
-        let on = effectiveBasic(basic: audioSettings.basicSound, lab: SoundLabService.shared.settings).spatial
+        // Rooms and crossfeed are for headphones: not on speakers, cars, TVs (core devices.rs).
+        let on = effectiveBasic(basic: audioSettings.basicSound, lab: SoundLabService.shared.settings).spatial && outputAllowsSpatial()
         let room = audioSettings.lumiSpaceMode
         let mode: SpatialMode
         if !on {
@@ -472,6 +473,8 @@ extension AudioPlayerManager {
         let probed = probeDuration(path: path, cacheDir: CoreAudio.unlockDir)
         duration = probed > 0 ? probed : nextSong.duration
         position = introStart
+        // Live Activity / widgets: the real start and length, in the same update as the title (2026-12-06).
+        WidgetDataService.shared.trackStarted(trackID: nextSong.id, position: position, duration: duration)
         updateNowPlaying()
         applyAutoEQIfNeeded(bpm: bpmCache[nextSong.id] ?? nextSong.bpm)
         prewarmBPM(for: peekNextSong())
@@ -520,6 +523,9 @@ extension AudioPlayerManager {
         duration = probed > 0 ? probed : (currentSong?.duration ?? 0)
         position = rustNextStart
         rustNextStart = 0
+        // Live Activity / widgets: a blend enters past the incoming intro; show
+        // that start and the probed length with the new title (2026-12-06).
+        WidgetDataService.shared.trackStarted(trackID: currentSong?.id, position: position, duration: duration)
         if rustNextBlendSecs > 0 {
             let fade = rustNextBlendSecs
             rustNextBlendSecs = 0

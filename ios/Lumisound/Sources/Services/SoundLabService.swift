@@ -32,6 +32,10 @@ final class SoundLabService: ObservableObject {
     /// Headphone model in use (picked or matched from the output name), for the UI.
     @Published private(set) var activeHeadphone: String?
 
+    /// The output playing now as the core knows it (devices.rs): which
+    /// device, its delay, the correction and boost remembered for it.
+    @Published private(set) var outputProfile: OutputProfile?
+
     private var volumeObservation: NSKeyValueObservation?
     private var shuffleTimer: Timer?
     private var watchTimer: Timer?
@@ -48,6 +52,34 @@ final class SoundLabService: ObservableObject {
         }
         restartShuffleTimer()
         restartWatchTimer()
+        refreshOutputDevice()
+    }
+
+    // MARK: Output device
+
+    /// What iOS says about the current output; the core decides the rest.
+    static func currentOutputInfo() -> AudioOutputInfo? {
+        let session = AVAudioSession.sharedInstance()
+        guard let out = session.currentRoute.outputs.first else { return nil }
+        return AudioOutputInfo(portType: out.portType.rawValue, portName: out.portName, uid: out.uid,
+                               channels: UInt32(out.channels?.count ?? 0), sampleRate: session.sampleRate,
+                               outputLatency: session.outputLatency, ioBuffer: session.ioBufferDuration,
+                               spatialAudio: out.isSpatialAudioEnabled, dataSource: out.selectedDataSource?.dataSourceName)
+    }
+
+    /// Reads the current output into the core's device memory.
+    func refreshOutputDevice() {
+        guard let info = Self.currentOutputInfo() else { return }
+        outputProfile = outputDeviceConnected(info: info, headphoneAuto: settings.headphoneAuto, nowEpoch: Date().timeIntervalSince1970)
+    }
+
+    /// After the listener changed a device's options on the devices screen.
+    func outputDeviceEdited(_ profile: OutputProfile) {
+        if profile.device.key == outputProfile?.device.key {
+            outputProfile = profile
+            apply()
+            AudioPlayerManager.shared?.applyRustSpatial()
+        }
     }
 
     // MARK: Engine
@@ -128,6 +160,8 @@ final class SoundLabService: ObservableObject {
 
     private func headphoneModel(for route: BoostRoute) -> String? {
         if let chosen = settings.headphoneModel, !chosen.isEmpty { return chosen }
+        // Per device (core devices.rs): its own chosen model, else the match.
+        if outputProfile != nil { return outputCorrectionModel(headphoneAuto: settings.headphoneAuto) }
         guard settings.headphoneAuto, route == .headphones || route == .wireless,
               let name = AVAudioSession.sharedInstance().currentRoute.outputs.first?.portName else { return nil }
         return headphoneMatch(portName: name)
@@ -151,9 +185,17 @@ final class SoundLabService: ObservableObject {
     /// The route changed: remembered boost for that output, filters, ceiling.
     func routeChanged() {
         lastRouteChange = Date()
+        refreshOutputDevice()
+        // A new Bluetooth link reports its real delay only once the codec has
+        // settled: read the device again shortly after.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2.5))
+            self?.refreshOutputDevice()
+        }
         if settings.boostRouteMemory, let player = AudioPlayerManager.shared {
             let route = AudioPlayerManager.boostRoute()
-            if let db = boostRouteAmount(route: route) {
+            // This device's own level first, then the kind of output's.
+            if let db = outputProfile?.boostDb ?? boostRouteAmount(route: route) {
                 let v = db > 0 ? powf(10, db / 20) : min(player.audioSettings.volume, 1)
                 if abs(v - player.audioSettings.volume) > 0.01 {
                     var a = player.audioSettings
@@ -180,6 +222,7 @@ final class SoundLabService: ObservableObject {
         // output's level under the new one).
         guard settings.boostRouteMemory, Date().timeIntervalSince(lastRouteChange) > 2 else { return }
         boostRememberRouteAmount(route: AudioPlayerManager.boostRoute(), settingDb: db)
+        if let key = outputProfile?.device.key { outputDeviceRememberBoost(key: key, settingDb: db) }
     }
 
     // MARK: Auto EQ taste

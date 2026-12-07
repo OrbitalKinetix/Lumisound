@@ -96,7 +96,7 @@ struct BugReportView: View {
                 }
                 .tint(AppTheme.dynamicAccent)
             } footer: {
-                Text("Sends a short list of recent app actions (e.g. \"Switched to Search tab\", \"Started playback\") and recent error logs — helps pinpoint what led up to the issue. No personal data or file contents are included.")
+                Text("Sends your last steps in the app (e.g. \"Switched to Search tab\", \"Playing …\", \"Audio output: Galaxy Buds2 Pro\") and recent log lines, with times — helps pinpoint what led up to the issue. Your device, iOS and app version, audio output, network, storage and battery are always included. No file contents, and Bluetooth names without their owner's name.")
                     .font(AppTheme.bodyFont(size: 12))
                     .foregroundStyle(AppTheme.textSecondary)
             }
@@ -152,15 +152,18 @@ struct BugReportView: View {
         isSubmitting = true
         submitError = nil
         defer { isSubmitting = false }
+        appBreadcrumb("Sent a bug report (\(category.rawValue))")
+        let device = DeviceInfo.report()
 
         let body = BugReportPayload(
             category: category.rawValue,
             description: description.trimmingCharacters(in: .whitespacesAndNewlines),
             contactEmail: contactEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? nil : contactEmail.trimmingCharacters(in: .whitespacesAndNewlines),
-            appVersion: DeviceInfo.appVersion,
-            deviceInfo: DeviceInfo.summary,
-            recentLogs: includeLogs ? await AppLogger.shared.recentActivitySummary() : nil
+            appVersion: DeviceInfo.build.isEmpty ? DeviceInfo.appVersion : "\(DeviceInfo.appVersion) (\(DeviceInfo.build))",
+            deviceInfo: device.summary,
+            recentLogs: includeLogs ? AppLogger.shared.recentActivitySummary() : nil,
+            deviceDetail: RawJSON(device.detailJson)
         )
 
         do {
@@ -183,6 +186,7 @@ private struct BugReportPayload: Encodable {
     let appVersion: String?
     let deviceInfo: String?
     let recentLogs: String?
+    let deviceDetail: RawJSON
 
     enum CodingKeys: String, CodingKey {
         case category
@@ -191,5 +195,18 @@ private struct BugReportPayload: Encodable {
         case appVersion   = "app_version"
         case deviceInfo   = "device_info"
         case recentLogs   = "recent_logs"
+        case deviceDetail = "device_detail"
+    }
+}
+
+/// A JSON object made by the core, sent as an object (not a string).
+private struct RawJSON: Encodable {
+    let object: [String: String]
+    init(_ json: String) {
+        object = (try? JSONDecoder().decode([String: String].self, from: Data(json.utf8))) ?? [:]
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(object)
     }
 }

@@ -42,6 +42,11 @@ enum LumisoundPlaybackCommand: Sendable {
     case setFavorite(Bool)
     /// Jump to an upcoming queue track (Up Next widget rows).
     case playUpNext(trackID: String)
+    /// Jump to a fraction (0…1) of the track the Live Activity showed (its
+    /// tap-to-seek bar). Ignored when the app is on another track by now.
+    case seekToFraction(Double, trackID: String)
+    /// Move by seconds (the Live Activity's ±15 s buttons).
+    case seekBy(Double)
 
     /// Darwin fallback for when the intent ran in the widget extension (an
     /// older app build): only the plain commands have one; a set-command
@@ -56,7 +61,7 @@ enum LumisoundPlaybackCommand: Sendable {
             return NowPlayingSnapshot.load()?.isPlaying == on ? nil : WidgetNotificationNames.togglePlayback
         case .setFavorite(let on):
             return NowPlayingSnapshot.load()?.isFavorite == on ? nil : WidgetNotificationNames.toggleFavorite
-        case .playUpNext:
+        case .playUpNext, .seekToFraction, .seekBy:
             return nil
         }
     }
@@ -214,6 +219,66 @@ struct SetFavoriteIntent: SetValueIntent, LiveActivityIntent {
             WidgetCenter.shared.reloadAllTimelines()
         }
         await LumisoundPlaybackCommandRouter.perform(.setFavorite(value))
+        return .result()
+    }
+}
+
+// MARK: - Scrubbing (Live Activity / Dynamic Island)
+//
+// A Live Activity can't host a Slider, so its progress bar is a row of
+// buttons, each seeking to where its segment starts, plus ±15 s buttons.
+// Both run in the app's process (AudioPlaybackIntent + LiveActivityIntent,
+// compiled into the app too), where the core works out the target
+// (`live_activity_seek_target`) and the player's own `seek(to:)` does it.
+
+/// Jumps to a point in the track: one segment of the Live Activity's
+/// tap-to-seek bar.
+struct SeekToFractionIntent: AudioPlaybackIntent, LiveActivityIntent {
+    static let title: LocalizedStringResource = "Jump to Point in Track"
+    static let description = IntentDescription("Jumps to a point in the track playing in Lumisound.")
+    static let openAppWhenRun: Bool = false
+    static let isDiscoverable: Bool = false
+
+    /// 0 = start of the track, 1 = its end.
+    @Parameter(title: "Position")
+    var fraction: Double
+
+    /// The track the card showed; the jump is ignored if another one plays now.
+    @Parameter(title: "Track")
+    var trackID: String
+
+    init() {}
+
+    init(fraction: Double, trackID: String) {
+        self.fraction = fraction
+        self.trackID = trackID
+    }
+
+    func perform() async throws -> some IntentResult {
+        await LumisoundPlaybackCommandRouter.perform(.seekToFraction(fraction, trackID: trackID))
+        return .result()
+    }
+}
+
+/// Skips forward or back within the track (the Live Activity's ±15 s buttons).
+struct SeekByIntent: AudioPlaybackIntent, LiveActivityIntent {
+    static let title: LocalizedStringResource = "Skip Forward or Back in Track"
+    static let description = IntentDescription("Moves forward or back in the track playing in Lumisound.")
+    static let openAppWhenRun: Bool = false
+    static let isDiscoverable: Bool = false
+
+    /// Negative = back.
+    @Parameter(title: "Seconds")
+    var seconds: Double
+
+    init() {}
+
+    init(seconds: Double) {
+        self.seconds = seconds
+    }
+
+    func perform() async throws -> some IntentResult {
+        await LumisoundPlaybackCommandRouter.perform(.seekBy(seconds))
         return .result()
     }
 }

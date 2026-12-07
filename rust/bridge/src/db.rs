@@ -39,6 +39,7 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     ("0008_rpc_setup_codes", include_str!("../migrations/0008_rpc_setup_codes.sql")),
     ("0009_passkeys", include_str!("../migrations/0009_passkeys.sql")),
     ("0010_ghost_sessions", include_str!("../migrations/0010_ghost_sessions.sql")),
+    ("0011_bug_report_detail", include_str!("../migrations/0011_bug_report_detail.sql")),
 ];
 
 /// Brings the database up to date in one transaction under an advisory lock:
