@@ -10,7 +10,7 @@
 //! The model learns the library's *tonal families* instead: k-means++ over
 //! the measured spectra (same band weights as the matcher). Each family
 //! keeps its centre and size, and the words in its tracks' titles vote on
-//! what kind of music it is ("ost", "piano" → Concert Hall; "remix",
+//! what kind of music it is ("piano", "orchestral" → Concert Hall; "remix",
 //! "phonk" → Pulse Club; "asmr", "podcast" → Spoken Word...). A track is
 //! then corrected toward *its own family's* typical tone (blended with the
 //! library's, by how clearly it belongs), and a family with a clear vote
@@ -40,6 +40,10 @@ const ITERATIONS: usize = 60;
 /// and this share of the family.
 const MIN_VOTES: u32 = 5;
 const MIN_VOTE_SHARE: f64 = 0.25;
+/// ...and is this many times more common in the family than in the whole
+/// library: a family lends a preset for what sets it *apart*. Without this a
+/// library that is mostly one kind of music votes that kind everywhere.
+const MIN_VOTE_LIFT: f64 = 1.5;
 /// Smaller families than this share of the library don't move the target.
 const MIN_FAMILY_SHARE: f64 = 0.02;
 /// How far toward its family's centre a track that clearly belongs is
@@ -98,25 +102,38 @@ fn dist(a: &[f64; 10], b: &[f64; 10]) -> f64 {
 
 /// Words in a title/artist that say what kind of track it is (a preset id).
 /// Shared by Auto EQ (a hint for one track) and training (a family's vote).
+///
+/// Whole words only ("ghost", "rocket" and "trapped" say nothing), and only
+/// words about the *sound*: "OST", "soundtrack", "BGM" and "theme" say where
+/// a track is from, not what it sounds like (game soundtracks are rock,
+/// electronic and orchestral alike). Until 2026-12-07 they meant Concert
+/// Hall, which on a soundtrack-heavy library made every family vote Concert
+/// Hall (2,312 of 5,153 cloud tracks).
 pub fn title_hint(title: &str, artist: &str) -> Option<&'static str> {
-    let t = format!(" {} {} ", title.to_lowercase(), artist.to_lowercase());
-    let has = |w: &[&str]| w.iter().any(|x| t.contains(x));
+    let mut t = String::from(" ");
+    for w in format!("{title} {artist}").to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()) {
+        t.push_str(w);
+        t.push(' ');
+    }
+    let has = |w: &[&str]| w.iter().any(|x| t.contains(&format!(" {x} ")));
     if has(&[
-        "podcast", "audiobook", "episode ", " interview", "sermon", "asmr", "[f4a]", "[f4m]", "[m4a]", "[m4f]", "roleplay", "role play", "audio drama",
-        "x listener", "audio rp",
+        "podcast", "podcasts", "audiobook", "episode", "interview", "sermon", "asmr", "f4a", "f4m", "m4f", "roleplay", "role play", "audio drama",
+        "x listener", "audio rp", "lecture", "talk show",
     ]) {
         return Some("podcast_clarity");
     }
-    if has(&["lofi", "lo-fi", "lo fi", "chillhop", "study beats", "vaporwave"]) {
+    if has(&["lofi", "lo fi", "chillhop", "study beats", "vaporwave"]) {
         return Some("warm_tape");
     }
-    if has(&["phonk", "nightcore", "edm", " remix", "techno", " house", "dubstep", "drum and bass", "dnb", "hardstyle"]) {
+    if has(&[
+        "phonk", "nightcore", "edm", "remix", "remixed", "techno", "house music", "deep house", "tech house", "dubstep", "drum and bass", "dnb", "hardstyle", "trance",
+    ]) {
         return Some("pulse_club");
     }
-    if has(&[" type beat", "freestyle", " rap", "drill", " trap", "808"]) {
+    if has(&["type beat", "freestyle", "rap", "drill", "trap", "808", "808s", "hip hop"]) {
         return Some("808_engine");
     }
-    if has(&["piano", "orchestra", "symphony", " ost", "ost ", "[ost]", "(ost)", "soundtrack", " bgm", "score)", "theme)", " theme"]) {
+    if has(&["piano", "orchestra", "orchestral", "symphony", "symphonic", "philharmonic", "concerto", "sonata", "string quartet", "original score"]) {
         return Some("concert_hall");
     }
     if has(&["acoustic", "unplugged", "guitar cover"]) {
@@ -125,10 +142,10 @@ pub fn title_hint(title: &str, artist: &str) -> Option<&'static str> {
     if has(&["acapella", "a cappella", "vocals only", "choir"]) {
         return Some("vocal_spotlight");
     }
-    if has(&[" jazz", "blues", "bossa", "lounge"]) {
+    if has(&["jazz", "blues", "bossa nova", "lounge"]) {
         return Some("late_lounge");
     }
-    if has(&[" metal", " rock", "punk"]) {
+    if has(&["metal", "rock", "punk", "hard rock", "heavy metal"]) {
         return Some("arena_rock");
     }
     None
@@ -246,9 +263,22 @@ pub fn train(samples: &[Sample], seed: u64) -> Option<EqModel> {
             *families[j].votes.entry(h.to_string()).or_default() += 1;
         }
     }
+    let mut library: BTreeMap<String, u32> = BTreeMap::new();
+    for f in &families {
+        for (id, n) in &f.votes {
+            *library.entry(id.clone()).or_default() += n;
+        }
+    }
+    let total = xs.len() as f64;
     for f in &mut families {
-        let top = f.votes.iter().max_by_key(|(id, n)| (**n, std::cmp::Reverse((*id).clone())));
-        f.prior = top.filter(|(_, n)| **n >= MIN_VOTES && **n as f64 >= MIN_VOTE_SHARE * f.size as f64).map(|(id, _)| id.clone());
+        let size = f.size.max(1) as f64;
+        let lift = |id: &str, n: u32| (n as f64 / size) / (library.get(id).copied().unwrap_or(n).max(1) as f64 / total);
+        let top = f
+            .votes
+            .iter()
+            .filter(|(id, n)| **n >= MIN_VOTES && **n as f64 >= MIN_VOTE_SHARE * size && lift(id, **n) >= MIN_VOTE_LIFT)
+            .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)));
+        f.prior = top.map(|(id, _)| id.clone());
         for v in &mut f.centre {
             *v = (*v * 100.0).round() / 100.0;
         }
@@ -331,6 +361,17 @@ mod tests {
     }
 
     #[test]
+    fn a_word_every_family_shares_is_no_one_s_hint() {
+        // Every track says "piano": no family stands out, so none lends it.
+        let all: Vec<Sample> = library().into_iter().map(|mut s| {
+            s.title = format!("{} piano", s.title);
+            s
+        }).collect();
+        let m = train(&all, 7).unwrap();
+        assert!(m.families.iter().all(|f| f.prior.as_deref() != Some("concert_hall")), "{:?}", m.families.iter().map(|f| &f.prior).collect::<Vec<_>>());
+    }
+
+    #[test]
     fn places_a_track_with_its_family() {
         let m = train(&library(), 7).unwrap();
         let piano = [1.0, 9.0, 12.0, 11.0, 10.0, 1.0, -12.0, -25.0, -41.0, -56.0];
@@ -348,7 +389,16 @@ mod tests {
     #[test]
     fn title_words() {
         assert_eq!(title_hint("[ASMR] a walk with you [F4A]", ""), Some("podcast_clarity"));
-        assert_eq!(title_hint("Ascent - Sonic Frontiers [OST]", ""), Some("concert_hall"));
+        assert_eq!(title_hint("Moonlight Sonata (Piano)", ""), Some("concert_hall"));
+        // Where a track is from is not what it sounds like.
+        assert_eq!(title_hint("Ascent - Sonic Frontiers [OST]", ""), None);
+        assert_eq!(title_hint("Main Theme (BGM)", "Soundtrack"), None);
+        // Whole words only.
+        assert_eq!(title_hint("Ghost Rider", "Rocket Trapped"), None);
+        assert_eq!(title_hint("Sonic Rock Mix", ""), Some("arena_rock"));
+        assert_eq!(title_hint("Lo-Fi beats", ""), Some("warm_tape"));
+        assert_eq!(title_hint("Debut EP", ""), None);
+        assert_eq!(title_hint("song.m4a", ""), None);
         assert_eq!(title_hint("Song (Nightcore)", ""), Some("pulse_club"));
         assert_eq!(title_hint("Song", "Band"), None);
     }

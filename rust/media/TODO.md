@@ -7,6 +7,11 @@ Shared media primitives (lock format, artwork, decode). History: [`RUST-PORT.md`
   xorshift, 6 restarts) over weighted ten-band profiles, 1 family per 400 tracks
   (4–12), title-word votes → family prior (≥ 5 votes and ≥ 25%), `place()` gives
   target + prior + confidence. `title_hint` lives here now (core calls it).
+- Title words are whole words and only about the sound (OST/BGM/soundtrack/theme no longer =
+  Concert Hall: on the cloud library they made every family vote Concert Hall). A family's
+  preset needs ≥ 5 votes, ≥ 25% of the family and 1.5× its library-wide share (lift).
+  On the real library only the spoken/ASMR family lends one; music families help via their
+  own centre. Open: let a small, very distinctive family (lift ≥ 3) lend a preset at ~15%.
 
 ## Done (2026-11-23)
 - `tags::read_replaygain_db` (any container, LMS3 extra keys) + `parse_gain_db`.

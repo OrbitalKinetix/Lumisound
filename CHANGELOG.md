@@ -40,6 +40,7 @@ back to the commit titles, so write them here.
 - [RPC] "Update available" notices now link to the download on the Xenus apps site, and keep working when the GitHub repository is private.
 
 ### Fixed
+- [iOS] Auto EQ no longer gives every soundtrack Concert Hall: songs with OST, BGM or Theme in the title are tuned by how they sound, and Concert Hall is kept for orchestral and piano pieces. Title words now count only as whole words, so "Ghost" or "Rocket" no longer read as soundtrack or rock.
 - [iOS] Auto EQ now picks Spoken Word for podcasts, audiobooks and ASMR in your library. Before, it couldn't once a track had been measured.
 - [iOS] Auto EQ cuts the bass far less often: only when a song really has too much of it.
 - [iOS] The Live Activity no longer shows up twice (or more) on the Lock Screen: leftover and duplicate cards are closed, including ones from before the app was restarted.

@@ -856,7 +856,7 @@ mod tests {
         assert_ne!(p.preset_id, "flat");
         // "Music"/"Gaming" are YouTube categories, not genres.
         assert_eq!(super::real_genre(Some("Gaming")), None);
-        let p = super::eq_auto_pick(None, None, Some("Gaming".into()), Some("Zelda Main Theme (OST)".into()), None, Some(150.0));
+        let p = super::eq_auto_pick(None, None, Some("Gaming".into()), Some("Clair de Lune (Piano)".into()), None, Some(150.0));
         assert_eq!((p.method.as_str(), p.preset_id.as_str()), ("title", "concert_hall"));
         let p = super::eq_auto_pick(None, None, Some("Hip-Hop/Rap".into()), Some("x".into()), None, None);
         assert_eq!((p.method.as_str(), p.preset_id.as_str()), ("genre", "808_engine"));

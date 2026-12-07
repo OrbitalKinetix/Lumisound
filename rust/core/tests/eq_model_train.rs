@@ -11,10 +11,10 @@
 //! titles as votes) and every track of the fifth is picked *without its
 //! title*, then compared with what its title says. Also reports how often
 //! music gets its bass cut and how often spoken tracks get Spoken Word.
-//! 2026-12-07, 5,153 tracks (2,864 with a telling title): title agreement
-//! 3% before that day's changes, 7% with the bass guard alone, 28% with the
-//! model; spoken 0 → 38 of 105 with titles hidden (every one with them);
-//! bass cut on music 41% → 17.9% → 5.9%.
+//! 2026-12-07, 5,153 tracks, 710 with sound words in the title (whole
+//! words; OST/BGM/theme don't count): title agreement 2% → 10%; spoken
+//! 0 → 51 of 105 with titles hidden (every one with them); bass cut on
+//! music 41% before that day's changes → 17.9% with the bass guard → 6.1%.
 use lumisound_core::engine::eq::{eq_auto_pick, eq_model_set};
 use lumisound_media::eqmodel::{Sample, title_hint, train};
 use std::collections::BTreeMap;
