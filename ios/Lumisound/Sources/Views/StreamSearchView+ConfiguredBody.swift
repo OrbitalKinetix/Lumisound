@@ -111,8 +111,12 @@ extension StreamSearchView {
             // which is exactly what made this "search" look broken/unresponsive.
             // 400ms (vs Library's 300ms) gives the network round-trip to the bridge
             // a beat of slack so fast typists don't fire a search per keystroke.
+            // A query searched in the last few minutes answers from the
+            // cache (core searchcache.rs) with no wait at all.
+            let instant = ["youtube", "ytmusic", "soundcloud"].contains(selectedSource)
+                && searchCacheGet(source: selectedSource, query: newValue) != nil
             Task {
-                try? await Task.sleep(nanoseconds: 400_000_000)
+                if !instant { try? await Task.sleep(nanoseconds: 350_000_000) }
                 if searchText == newValue {
                     triggerSearch()
                 }

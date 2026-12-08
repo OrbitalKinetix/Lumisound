@@ -3,6 +3,17 @@
 Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 
 
+## Done (2026-12-08) — second round
+- yt-dlp stable 2026.12.06 crashed on every video with `player_client=web,...` (UnboundLocalError
+  `new_player_ytcfg` in `_extract_player_responses` when the client is the webpage client): every
+  `/api/stream/proxy` 404'd and the app skipped every YouTube song. Live container got the nightly wheel
+  (2026.12.07.232651); the Dockerfile now installs yt-dlp with `--pre` (nightly). If streams 404 again,
+  `docker logs ios_bridge | grep raw_url` and test the nightly in /tmp with PYTHONPATH first.
+- `PATCH /user/music/tags` (music.rs `retag_music`): retags a cloud file's row (always) and the file itself
+  unless it's stored gzip-compressed; the row id stays (content hash of the upload).
+- Playback state `chapter` (migration 0015, `PlaybackBody::chapter`, also in the `/ws/live` push and its
+  change check; playback transfer clears it). The RPC shows it as the card's main line.
+
 ## Done (2026-12-07/08) — Toolbox feature set
 - `routes/extras.rs`: `/api/hook` (YouTube most-replayed), `/api/chapters`, `/api/lyrics/translate` (Gemini,
   30/h, 7-day cache), `/api/tracklist/ocr` (20/h), `/api/musicbrainz/lookup` (1 req/s).

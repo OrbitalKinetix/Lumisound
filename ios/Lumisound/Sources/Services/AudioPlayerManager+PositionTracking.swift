@@ -342,7 +342,8 @@ extension AudioPlayerManager {
             duration: duration,
             isPlaying: isPlaying,
             bpm: currentSong.flatMap { $0.bpm ?? bpmCache[$0.id] },
-            engine: engineSummary
+            engine: engineSummary,
+            chapter: currentSong.flatMap { WidgetDataService.chapterTitle(trackID: $0.id, position: position, duration: duration) }
         )
         pushPodcastProgressIfNeeded()
 

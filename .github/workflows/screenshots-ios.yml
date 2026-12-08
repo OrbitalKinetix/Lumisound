@@ -25,7 +25,7 @@ on:
         required: false
         default: 'all'
         type: choice
-        options: [ all, main, folders, albums, library ]
+        options: [ all, main, folders, albums, library, toolbox ]
       appearance:
         description: 'System appearance'
         required: false
@@ -144,6 +144,7 @@ jobs:
             folders) ONLY_TESTING="LumisoundUITests/ScreenshotTests/testCaptureFolderScreens" ;;
             albums)  ONLY_TESTING="LumisoundUITests/ScreenshotTests/testCaptureAlbumAndNowPlayingScreens" ;;
             library) ONLY_TESTING="LumisoundUITests/ScreenshotTests/testCaptureLibraryAndQueueScreens" ;;
+            toolbox) ONLY_TESTING="LumisoundUITests/ScreenshotTests/testCaptureToolboxScreens" ;;
             *)       ONLY_TESTING="LumisoundUITests/ScreenshotTests" ;;
           esac
 
@@ -200,7 +201,7 @@ jobs:
                 CODE_SIGNING_ALLOWED=NO 2>&1 \
                 | grep -vE '^\s+t = .*(Checking existence|Checking `Expect|Capturing element|Waiting .* to exist)' \
                 | tail -250 || attempt_status=1
-              if [ "$attempt_status" = 0 ] || [ -f "$OUT/$SLUG/12-settings.png" ] || [ -f "$OUT/$SLUG/21-folder-detail.png" ] || [ "$attempt" = 2 ]; then
+              if [ "$attempt_status" = 0 ] || [ -f "$OUT/$SLUG/12-settings.png" ] || [ -f "$OUT/$SLUG/21-folder-detail.png" ] || [ -f "$OUT/$SLUG/50-tool-toolbox.png" ] || [ "$attempt" = 2 ]; then
                 [ "$attempt_status" = 0 ] || status=1
                 break
               fi

@@ -28,6 +28,13 @@ enum ScreenshotMode {
         return LibraryTab(rawValue: raw)
     }
 
+    /// `-LumisoundScreenshotTool downloads` opens that Toolbox screen once the
+    /// launch screen is gone (see `ToolboxPage` for the names).
+    static var initialToolPage: String? {
+        guard isActive, let raw = UserDefaults.standard.string(forKey: "LumisoundScreenshotTool"), !raw.isEmpty else { return nil }
+        return raw
+    }
+
     /// Waits for the initial Documents scan to settle, then seeds. Safe to
     /// run on every launch: history merges keep the larger count and later
     /// date, favorites are a set union, and playlists are matched by name.

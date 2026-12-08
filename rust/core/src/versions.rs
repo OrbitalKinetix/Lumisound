@@ -422,6 +422,49 @@ pub fn version_align(from_path: String, to_path: String, position: f64, cache_di
     Some((off + (position - start)).max(0.0))
 }
 
+fn kind_in_index(song_id: &str) -> Option<VersionKind> {
+    let ix = INDEX.read().unwrap();
+    let g = ix.by_song.get(song_id)?;
+    ix.groups[*g].members.iter().find(|m| m.song_id == song_id).map(|m| m.kind)
+}
+
+/// Where to start version `to_id` so it carries on from `position` in
+/// `from_id`: the top when we're near the start; the length ratio when
+/// either is sped up / slowed / nightcore (the same music at another
+/// tempo) or when a file is missing; otherwise the harmony match
+/// (`version_align`), falling back to the ratio. Decodes files: call off
+/// the main thread.
+#[uniffi::export]
+#[allow(clippy::too_many_arguments)]
+pub fn version_switch_to(
+    from_id: String,
+    to_id: String,
+    position: f64,
+    from_duration: f64,
+    to_duration: f64,
+    from_path: Option<String>,
+    to_path: Option<String>,
+    cache_dir: String,
+) -> f64 {
+    if !position.is_finite() || position < 5.0 {
+        return 0.0;
+    }
+    let ratio = version_switch_position(position, from_duration, to_duration);
+    let tempo = [&from_id, &to_id].iter().any(|id| kind_in_index(id).is_some_and(VersionKind::tempo_changed));
+    if tempo {
+        return ratio;
+    }
+    let exists = |p: &Option<String>| p.as_deref().is_some_and(|p| std::path::Path::new(p).is_file());
+    if !(exists(&from_path) && exists(&to_path)) {
+        return ratio;
+    }
+    let (Some(a), Some(b)) = (from_path, to_path) else { return ratio };
+    match version_align(a, b, position, cache_dir) {
+        Some(t) if to_duration <= 0.0 || t < to_duration - 1.0 => t,
+        _ => ratio,
+    }
+}
+
 /// Offset (seconds) in `b` where `a` fits best, if the match is clear.
 pub fn align_in(a: &[i16], b: &[i16]) -> Option<f64> {
     let fa = musicfeat::frames(a);
@@ -505,6 +548,18 @@ mod tests {
         let g = group(&songs);
         assert_eq!(g.len(), 1);
         assert_eq!(g[0].members.len(), 2);
+    }
+
+    #[test]
+    fn switch_to_uses_ratio_for_tempo_versions_and_missing_files() {
+        let (_g, _d) = crate::store::test_store();
+        versions_index_set(vec![vs("o", "Song", "X", 200.0), vs("s", "Song (Sped Up)", "X", 160.0), vs("l", "Song (Live)", "X", 240.0)]);
+        // Near the start: from the top.
+        assert_eq!(version_switch_to("o".into(), "s".into(), 3.0, 200.0, 160.0, None, None, String::new()), 0.0);
+        // Sped up: the length ratio, even with files given.
+        assert_eq!(version_switch_to("o".into(), "s".into(), 100.0, 200.0, 160.0, Some("/nope/a".into()), Some("/nope/b".into()), String::new()), 80.0);
+        // No files (streams): the ratio.
+        assert_eq!(version_switch_to("o".into(), "l".into(), 100.0, 200.0, 240.0, None, None, String::new()), 120.0);
     }
 
     #[test]

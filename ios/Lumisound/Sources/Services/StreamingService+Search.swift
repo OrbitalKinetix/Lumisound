@@ -14,6 +14,15 @@ extension StreamingService {
             searchResults = []
             return
         }
+        // Instant search: the same query (any case/spacing) in the last few
+        // minutes shows at once (core searchcache.rs).
+        if let cached = searchCacheGet(source: source, query: query),
+           let tracks = try? JSONDecoder().decode([StreamTrack].self, from: Data(cached.utf8)) {
+            isPlaylistResult = false
+            errorMessage = nil
+            searchResults = tracks
+            return
+        }
         appLog("Search: \"\(query)\" [source: \(source)]", category: "network")
         isSearching = true
         isPlaylistResult = false
@@ -42,13 +51,16 @@ extension StreamingService {
         }
 
         do {
-            let tracks = try await NetworkRetry.withRetry {
+            let (tracks, raw) = try await NetworkRetry.withRetry {
                 let (data, response) = try await Core.data(for: request)
                 if let httpResponse = response as? HTTPURLResponse,
                    !(200..<300).contains(httpResponse.statusCode) {
                     throw StreamingError.httpError(httpResponse.statusCode)
                 }
-                return try JSONDecoder().decode([StreamTrack].self, from: data)
+                return (try JSONDecoder().decode([StreamTrack].self, from: data), data)
+            }
+            if !tracks.isEmpty, let json = String(data: raw, encoding: .utf8) {
+                searchCachePut(source: source, query: query, json: json)
             }
             searchResults = tracks
             // Start fetching the first screenful of thumbnails now so rows

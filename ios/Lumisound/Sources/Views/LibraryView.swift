@@ -144,8 +144,10 @@ struct LibraryView: View {
                 // without this SwiftUI just hard-cuts between them.
                 if showsUnifiedSearch {
                     // One search across the whole library (Rust engine):
-                    // songs, artists, albums, playlists and lyrics.
-                    LibrarySearchView(query: debouncedSearch.trimmingCharacters(in: .whitespacesAndNewlines))
+                    // songs, artists, albums, playlists and lyrics. Instant:
+                    // it re-runs on every key press (a query takes a few ms
+                    // off the main thread; the previous one is cancelled).
+                    LibrarySearchView(query: searchText.trimmingCharacters(in: .whitespacesAndNewlines))
                         .transition(.opacity)
                 } else {
                     tabContent
@@ -279,7 +281,7 @@ struct LibraryView: View {
     /// The library-wide search takes over while there's a query, except on
     /// tabs that filter their own content and while selecting songs.
     private var showsUnifiedSearch: Bool {
-        !debouncedSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !isSelecting
             && selectedTab != .favorites && selectedTab != .podcasts
     }

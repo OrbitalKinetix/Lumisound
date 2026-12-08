@@ -266,7 +266,13 @@ struct NowPlayingLabels: View {
                 .font(.system(size: titleSize, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(titleLines)
-            if !snapshot.artist.isEmpty {
+            if let chapter = snapshot.chapter, !chapter.isEmpty {
+                // A mix: the chapter playing now is the song you hear.
+                Text("\(Image(systemName: "list.bullet.indent")) \(chapter)")
+                    .font(.system(size: titleSize * 0.82, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+            } else if !snapshot.artist.isEmpty {
                 Text(snapshot.artist)
                     .font(.system(size: titleSize * 0.82))
                     .foregroundStyle(.white.opacity(0.72))

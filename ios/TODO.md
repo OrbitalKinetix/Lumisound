@@ -15,8 +15,13 @@
 - Hooks: vault filter + versions index in `rebuildAllSongs`, cue start in `SilenceTrimService.openingOffset`,
   cue end in the SponsorBlock tick, chapter strip under the scrubber, lyrics romanize/translate, App Lock
   timer + blur + "Lock Lumisound" intent, conversion pass gated and reported.
-- Open: SwiftUI views were only parsed on Linux; check the CI Xcode log (all errors) on the first build.
-  See TASKS-2026-12-07-features.md "what's left".
+- 2026-12-08 second round: version switch at the same point, `NowPlayingSnapshot.chapter` (Live Activity,
+  widgets) + `chapter` in the playback push (Discord), queue rename, vault playlists (`VaultPlaylists.swift`:
+  hidden while closed, still saved + synced via `everyPlaylist`), cloud retag in the Tag Editor, conversion
+  free-space wait + kept originals / Restore, instant library search + cached online search, and the
+  `tests: toolbox` screenshot run (`-LumisoundScreenshotTool <page>`).
+- Open: SwiftUI views are only parsed on Linux; check the CI Xcode log (all errors) on every build.
+  See TASKS-2026-12-07-features.md.
 
 ## Done (2026-12-07) — Auto EQ learns from the cloud library
 - All logic in Rust (core `engine/eq.rs`, media `eqmodel.rs`, bridge `eqtrain.rs`); the core

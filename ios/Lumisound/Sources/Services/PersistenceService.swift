@@ -20,6 +20,8 @@ final class PersistenceService {
     private init() {}
 
     func savePlaylists(_ playlists: [Playlist]) {
+        // Private Vault playlists hidden from the list are saved too.
+        let playlists = VaultPlaylistStash.shared.merged(with: playlists)
         do {
             defaults.set(try encoder.encode(playlists), forKey: Keys.playlists)
         } catch {

@@ -142,8 +142,11 @@ struct BatchTagEditorView: View {
     @State private var suggestions: [TagSuggestion] = []
     @State private var looking = false
     @State private var saving = false
+    /// Also retag the copies in the Cloud Library (signed in only).
+    @AppStorage("tag_editor_also_cloud") private var alsoCloud = true
 
     private var songs: [Song] { songIDs.compactMap { library.songsByID[$0] } }
+    private var signedIn: Bool { AccountService.shared?.isLoggedIn == true }
     private var single: Bool { songs.count == 1 }
 
     var body: some View {
@@ -188,6 +191,11 @@ struct BatchTagEditorView: View {
                         }
                     }
                 }
+                if signedIn {
+                    LKCard(footer: "Your other devices and the web player see the new tags too. Cover art changes stay on this iPhone.") {
+                        LKToggle(icon: "icloud", tint: .blue, title: "Also update the Cloud Library copy", isOn: $alsoCloud)
+                    }
+                }
                 LKPrimaryButton(title: "Save tags", icon: "checkmark", busy: saving) { Task { await save() } }
             }
         }
@@ -225,7 +233,8 @@ struct BatchTagEditorView: View {
 
     private func save() async {
         let paths = songs.compactMap(\.corePath)
-        guard !paths.isEmpty else {
+        let cloud = signedIn && alsoCloud
+        guard !paths.isEmpty || cloud else {
             ToastCenter.shared.show("Only songs saved on this iPhone can be tagged", category: .warning)
             return
         }
@@ -233,16 +242,32 @@ struct BatchTagEditorView: View {
         defer { saving = false }
         let tags = TrackTags(title: title, artist: artist, album: album, genre: genre, year: year, trackNumber: UInt32(track),
                              sourceTrackId: nil, thumbnailUrl: nil)
-        var result = await Task.detached(priority: .userInitiated) { tagsWriteBatch(paths: paths, tags: tags) }.value
-        if let artworkURL, let url = URL(string: artworkURL), let (data, _) = try? await URLSession.shared.data(from: url) {
-            let art = await Task.detached(priority: .userInitiated) { tagsWriteArtwork(paths: paths, image: data) }.value
-            result.failed += art.failed
+        var result = TagBatchResult(written: 0, failed: [])
+        if !paths.isEmpty {
+            result = await Task.detached(priority: .userInitiated) { tagsWriteBatch(paths: paths, tags: tags) }.value
+            if let artworkURL, let url = URL(string: artworkURL), let (data, _) = try? await URLSession.shared.data(from: url) {
+                let art = await Task.detached(priority: .userInitiated) { tagsWriteArtwork(paths: paths, image: data) }.value
+                result.failed += art.failed
+            }
+            library.scanLocalDocuments()
         }
-        library.scanLocalDocuments()
+        var cloudWritten: UInt32 = 0
+        if cloud, let streaming = StreamingService.shared, let token = AccountService.shared?.token {
+            if streaming.userMusicTracks.isEmpty { await streaming.fetchUserMusic(token: token) }
+            let names = tagsCloudTargets(localIds: songs.map(\.id), cloudNames: streaming.userMusicTracks.map(\.filename)).compactMap { $0 }
+            if !names.isEmpty {
+                let r = await tagsWriteCloud(filenames: names, tags: tags)
+                cloudWritten = r.written
+                result.failed += r.failed
+                await streaming.fetchUserMusic(token: token)
+            }
+        }
+        let cloudNote = cloudWritten > 0 ? " (\(cloudWritten) in the cloud too)" : ""
         if result.failed.isEmpty {
-            ToastCenter.shared.show("Saved tags for \(result.written) song\(result.written == 1 ? "" : "s")", category: .success, icon: "tag")
+            let n = max(result.written, cloudWritten)
+            ToastCenter.shared.show("Saved tags for \(n) song\(n == 1 ? "" : "s")\(cloudNote)", category: .success, icon: "tag")
         } else {
-            ToastCenter.shared.show("Saved \(result.written), \(result.failed.count) couldn't be changed: \(result.failed[0])", category: .warning)
+            ToastCenter.shared.show("Saved \(result.written)\(cloudNote), \(result.failed.count) couldn't be changed: \(result.failed[0])", category: .warning)
         }
     }
 }

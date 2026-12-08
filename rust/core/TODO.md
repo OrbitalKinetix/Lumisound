@@ -11,8 +11,11 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
   WAV, zip), ytm (Explore pages + Release Radar), party, shareinbox (classifies `.txt` drops from the Share
   extension), convqueue (conversion gate / report / ETA), tageditor (MusicBrainz suggestions, batch write, art).
 - `applock.rs`: grace period + switcher-blur choice. `strata.rs`: Toolbox / Download Center / Explore links.
-- Open: versions "switch at the same point" (no player API yet), chapter title for the Live Activity /
-  Discord presence, queue rename + vault playlists in the UI, cloud copy in the tag editor.
+- 2026-12-08: `version_switch_to` (same point when switching versions), `tags_cloud_targets` /
+  `tags_write_cloud`, convqueue free space (`conv_space_ok`, gate waits under 1.5 GB) + kept originals
+  (`conv_backup_begin/finish`, `conv_backups`, `conv_restore`, `conv_backups_delete/prune`,
+  `ConvSettings.keep_backup_days`), `searchcache.rs` (instant search: online results kept 15 min).
+- Open: nothing from the Toolbox list; cloud retag can't change cover art yet.
 
 ## Done (2026-12-07) — Auto EQ learns from the cloud library (`engine/eq.rs`)
 - `model_current` / `eq_model_refresh` / `eq_model_set`: downloads the bridge's

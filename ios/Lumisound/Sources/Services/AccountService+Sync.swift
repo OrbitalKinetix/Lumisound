@@ -22,11 +22,11 @@ extension AccountService {
         // early push would wipe them server-side.
         guard syncShouldPush(libraryLoaded: !library.allSongs.isEmpty,
                              favoriteCount: UInt32(library.favoriteSongIDs.count),
-                             hasNonemptyPlaylist: library.playlists.contains { !$0.songIDs.isEmpty }) else {
+                             hasNonemptyPlaylist: library.everyPlaylist.contains { !$0.songIDs.isEmpty }) else {
             appLog("Push sync skipped — library not loaded yet", category: "account")
             return
         }
-        appLog("Push sync started (favorites: \(library.favoriteSongIDs.count), playlists: \(library.playlists.count))", category: "account")
+        appLog("Push sync started (favorites: \(library.favoriteSongIDs.count), playlists: \(library.everyPlaylist.count))", category: "account")
         isSyncing = true
         errorMessage = nil
         defer { isSyncing = false }
@@ -41,7 +41,7 @@ extension AccountService {
         favorites += library.favoriteSongs.map {
             SyncFavoriteRec(songId: $0.id, title: $0.title, artist: $0.artistName, album: $0.albumName)
         }
-        let playlists = library.playlists.map { playlist -> SyncPlaylistRec in
+        let playlists = library.everyPlaylist.map { playlist -> SyncPlaylistRec in
             SyncPlaylistRec(
                 id: playlist.id.uuidString, name: playlist.name, folder: playlist.folder, tags: playlist.tags,
                 tracks: playlist.songIDs.enumerated().map { idx, id in
@@ -200,7 +200,7 @@ extension AccountService {
             // keys, badges unioned.
             let plan = try syncPullPlan(remote: data, local: SyncPullLocal(
                 favoriteIds: Array(library.favoriteSongIDs),
-                playlistNames: library.playlists.map(\.name),
+                playlistNames: library.everyPlaylist.map(\.name),
                 setKeys: syncPrefKeys().map(\.key).filter { defaults.object(forKey: $0) != nil },
                 hasAudioSettings: PersistenceService.shared.loadAudioSettings() != nil,
                 hasTrackAudioSettings: !PersistenceService.shared.loadTrackAudioSettings().isEmpty,
@@ -221,7 +221,7 @@ extension AccountService {
             let mergeLocal = MergeLocal(
                 account: currentUser?.id ?? "",
                 favoriteIds: Array(library.favoriteSongIDs),
-                playlists: library.playlists.map { MergeLocalPlaylist(id: $0.id.uuidString, name: $0.name, songIds: $0.songIDs) },
+                playlists: library.everyPlaylist.map { MergeLocalPlaylist(id: $0.id.uuidString, name: $0.name, songIds: $0.songIDs) },
                 libraryLoaded: !catalog.isEmpty)
             let merge = try await Task.detached(priority: .utility) {
                 try syncMergePlan(remote: data, local: mergeLocal, resolver: TrackResolver(catalog: catalog))

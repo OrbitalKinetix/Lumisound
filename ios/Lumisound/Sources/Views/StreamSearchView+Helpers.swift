@@ -56,12 +56,22 @@ extension StreamSearchView {
     /// render — each read lowercased and scanned the whole library (and
     /// rebuilt a Set of every song's source ID), on every keystroke and every
     /// player tick. Now it runs once per change, debounced while typing.
+    /// Instant: the library's own index (core search.rs) answers on every
+    /// key press, off the main thread; a newer key press cancels it.
     func refreshLibraryMatches() async {
-        if !searchText.isEmpty {
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            matchingLocalSongs = []
+            matchingDownloadHistory = []
+            return
         }
-        matchingLocalSongs = computeMatchingLocalSongs()
+        if LibrarySearchService.shared.isIndexed {
+            let r = await LibrarySearchService.shared.search(query, lyrics: false)
+            guard !Task.isCancelled else { return }
+            matchingLocalSongs = r.songs.compactMap { library.songsByID[$0.id] }
+        } else {
+            matchingLocalSongs = computeMatchingLocalSongs()
+        }
         matchingDownloadHistory = computeMatchingDownloadHistory()
     }
 

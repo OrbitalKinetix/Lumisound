@@ -1078,7 +1078,7 @@ async fn transfer(State(st): State<AppState>, u: User, J(b): J<TransferBody>) ->
            artist = EXCLUDED.artist, track_url = EXCLUDED.track_url, source = EXCLUDED.source, position_seconds = EXCLUDED.position_seconds, \
            duration_seconds = EXCLUDED.duration_seconds, is_playing = EXCLUDED.is_playing, bpm = EXCLUDED.bpm, \
            artwork_url = CASE WHEN ios_playback_state.song_id IS NOT DISTINCT FROM EXCLUDED.song_id THEN ios_playback_state.artwork_url END, \
-           engine = NULL, updated_at = EXCLUDED.updated_at",
+           engine = NULL, chapter = NULL, updated_at = EXCLUDED.updated_at",
     )
     .bind(&u.id)
     .bind(&b.song_id)

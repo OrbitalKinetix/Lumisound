@@ -19,7 +19,8 @@ extension LibraryManager {
     ///     playback; it's simply picked up on a later pass once it's no
     ///     longer playing.
     @discardableResult
-    func convertToLumisoundExclusiveExtension(songID: String, currentlyPlayingID: String?) async -> Bool {
+    @discardableResult
+    func convertToLumisoundExclusiveExtension(songID: String, currentlyPlayingID: String?) async -> Song? {
         // Split out of one big `guard` (temporarily, for field diagnosis —
         // see the session that added this comment) so a failure logs WHICH
         // condition tripped instead of the earlier silent `return false`
@@ -31,31 +32,31 @@ extension LibraryManager {
         // here, not just the single ID captured at batch-start.
         guard songID != currentlyPlayingID, AudioPlayerManager.shared?.isInActiveQueue(songID: songID) != true else {
             appWarn("convertToLumisoundExclusiveExtension: skipped \(songID) — currently playing or still in the active queue", category: "background")
-            return false
+            return nil
         }
         guard let index = importedSongs.firstIndex(where: { $0.id == songID }) else {
             appWarn("convertToLumisoundExclusiveExtension: skipped \(songID) — not found in importedSongs", category: "background")
-            return false
+            return nil
         }
         guard let oldURL = importedSongs[index].url, oldURL.isFileURL else {
             appWarn("convertToLumisoundExclusiveExtension: skipped \(songID) — no local file URL", category: "background")
-            return false
+            return nil
         }
         guard !LumisoundExclusiveExtensionService.isConverted(oldURL) else {
-            return false // already converted — not a failure, just nothing to do
+            return nil // already converted — not a failure, just nothing to do
         }
         // Downloads carry a vault tag (re-applied below); your own imports
         // don't and convert without one.
         let existingTag = LumisoundTrackTagger.readTag(fileURL: oldURL)
         if existingTag == nil && !LumisoundTrackVaultService.isOwnedImport(oldURL) {
             appWarn("convertToLumisoundExclusiveExtension: skipped \(songID) at \(oldURL.lastPathComponent) — no vault tag and not an import in Documents", category: "background")
-            return false
+            return nil
         }
 
         let oldSong = importedSongs[index]
         guard let newURL = await LumisoundExclusiveExtensionService.convert(fileURL: oldURL) else {
             appWarn("convertToLumisoundExclusiveExtension: re-encode failed for \(songID) at \(oldURL.lastPathComponent)", category: "background")
-            return false
+            return nil
         }
         // Re-encoding writes a brand new inode (unlike the old rename-only
         // path), so the xattr vault tag doesn't carry over automatically —
@@ -112,6 +113,7 @@ extension LibraryManager {
                 favoriteSongIDs.insert(newID)
                 persistence.saveFavorites(favoriteSongIDs)
             }
+            VaultPlaylistStash.shared.rekey(from: oldSong.id, to: newID)
             var playlistsChanged = false
             for i in playlists.indices {
                 guard let pos = playlists[i].songIDs.firstIndex(of: oldSong.id) else { continue }
@@ -131,7 +133,7 @@ extension LibraryManager {
         }
 
         rebuildAllSongs()
-        return true
+        return newSong
     }
 
     /// Repairs a single ALREADY-converted track whose embedded

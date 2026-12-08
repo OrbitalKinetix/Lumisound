@@ -60,6 +60,10 @@ Discord Rich Presence daemon (`lumisound-discord-rpc`). History: [`RUST-PORT.md`
 - Start + end timestamps (ms): Discord draws the progress bar for the Listening card.
 - Re-sends immediately on any text/art change or a seek (> 1.5 s jump); refresh every ~13.5 s otherwise.
 
+## Done (2.4.3, 2026-12-08)
+- Mix chapters: when the playback state has `chapter`, it is the card's main line and the second line is
+  "from <mix> · <artist>" (test in `activity_shape`).
+
 ## Open
 - 2026-11-19: running daemon is v2.2.0 (= latest rpc release; later commits only added `install`).
   Both Discord applications (owner's own client id: asset `lumisound_logo`; shared default: asset

@@ -1036,7 +1036,7 @@ async fn get_playback(State(st): State<AppState>, u: User) -> ApiResult<Json<Val
         "SELECT json_build_object('song_id', song_id, 'title', title, 'artist', artist, 'track_url', track_url, 'source', source, \
            'position_seconds', position_seconds, 'duration_seconds', duration_seconds, \
            'updated_at', CASE WHEN updated_at IS NULL THEN NULL ELSE lumi_iso(updated_at) || '+00:00' END, \
-           'is_playing', COALESCE(is_playing, false), 'bpm', bpm, 'artwork_url', artwork_url, 'engine', engine) FROM ios_playback_state WHERE user_id = $1",
+           'is_playing', COALESCE(is_playing, false), 'bpm', bpm, 'artwork_url', artwork_url, 'engine', engine, 'chapter', chapter) FROM ios_playback_state WHERE user_id = $1",
     )
     .bind(&u.id)
     .fetch_optional(&st.db)
@@ -1062,6 +1062,16 @@ struct PlaybackBody {
     /// What is playing it, e.g. "Rust engine · LMS OPUS · 48 kHz"; shown by
     /// the Rich Presence daemon.
     engine: Option<String>,
+    /// The chapter playing now in a long mix ("Artist - Song"); the Rich
+    /// Presence card shows it as the main line.
+    #[serde(default)]
+    chapter: Option<String>,
+}
+
+impl PlaybackBody {
+    fn chapter(&self) -> Option<String> {
+        self.chapter.as_deref().map(str::trim).filter(|c| !c.is_empty()).map(|c| c.chars().take(200).collect())
+    }
 }
 
 fn yes() -> bool {
@@ -1072,11 +1082,11 @@ fn yes() -> bool {
 
 async fn put_playback(State(st): State<AppState>, u: User, J(b): J<PlaybackBody>) -> ApiResult<StatusCode> {
     sqlx::query(
-        "INSERT INTO ios_playback_state (user_id, song_id, title, artist, track_url, source, position_seconds, duration_seconds, is_playing, bpm, artwork_url, engine, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CURRENT_TIMESTAMP) ON CONFLICT (user_id) DO UPDATE SET \
+        "INSERT INTO ios_playback_state (user_id, song_id, title, artist, track_url, source, position_seconds, duration_seconds, is_playing, bpm, artwork_url, engine, chapter, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, CURRENT_TIMESTAMP) ON CONFLICT (user_id) DO UPDATE SET \
            song_id = EXCLUDED.song_id, title = EXCLUDED.title, artist = EXCLUDED.artist, track_url = EXCLUDED.track_url, source = EXCLUDED.source, \
            position_seconds = EXCLUDED.position_seconds, duration_seconds = EXCLUDED.duration_seconds, is_playing = EXCLUDED.is_playing, \
-           bpm = EXCLUDED.bpm, artwork_url = EXCLUDED.artwork_url, engine = EXCLUDED.engine, updated_at = EXCLUDED.updated_at",
+           bpm = EXCLUDED.bpm, artwork_url = EXCLUDED.artwork_url, engine = EXCLUDED.engine, chapter = EXCLUDED.chapter, updated_at = EXCLUDED.updated_at",
     )
     .bind(&u.id)
     .bind(&b.song_id)
@@ -1090,6 +1100,7 @@ async fn put_playback(State(st): State<AppState>, u: User, J(b): J<PlaybackBody>
     .bind(b.bpm)
     .bind(&b.artwork_url)
     .bind(b.engine.as_deref().map(|e| e.chars().take(120).collect::<String>()))
+    .bind(b.chapter())
     .execute(&st.db)
     .await?;
     push_playback_if_changed(&st, &u.id, &b);
@@ -1108,7 +1119,7 @@ static LAST_PLAYBACK_PUSH: std::sync::LazyLock<std::sync::Mutex<std::collections
 fn push_playback_if_changed(st: &AppState, user: &str, b: &PlaybackBody) {
     let now = chrono::Utc::now();
     let epoch = now.timestamp_millis() as f64 / 1000.0;
-    let shown = serde_json::to_string(&(&b.song_id, &b.title, &b.artist, b.is_playing, &b.artwork_url, &b.engine, &b.track_url)).unwrap_or_default();
+    let shown = serde_json::to_string(&(&b.song_id, &b.title, &b.artist, b.is_playing, &b.artwork_url, &b.engine, &b.track_url, b.chapter())).unwrap_or_default();
     let start = epoch - b.position_seconds;
     {
         let mut m = LAST_PLAYBACK_PUSH.lock().unwrap();
@@ -1127,6 +1138,7 @@ fn push_playback_if_changed(st: &AppState, user: &str, b: &PlaybackBody) {
             "updated_at": now.to_rfc3339_opts(chrono::SecondsFormat::Millis, false),
             "is_playing": b.is_playing, "bpm": b.bpm, "artwork_url": b.artwork_url,
             "engine": b.engine.as_deref().map(|e| e.chars().take(120).collect::<String>()),
+            "chapter": b.chapter(),
         }}),
     );
 }

@@ -38,7 +38,11 @@ COPY models/demucs /app/cache/demucs
 RUN python -c "from demucs.pretrained import get_model; get_model('htdemucs'); print('htdemucs cached')"
 # yt-dlp[default] brings mutagen (thumbnail/metadata embedding into
 # Opus/M4A), pycryptodomex, brotli, websockets and certifi.
-RUN pip install --no-cache-dir "yt-dlp[default]" yt-dlp-ejs bgutil-ytdlp-pot-provider
+# --pre: the nightly build. YouTube changes often and fixes land there days
+# before a stable release; stable 2026.12.06 crashed on every video with the
+# web client ("cannot access local variable 'new_player_ytcfg'"), which made
+# every stream 404 until the nightly was installed (2026-12-08).
+RUN pip install --no-cache-dir --pre "yt-dlp[default]" yt-dlp-ejs bgutil-ytdlp-pot-provider
 # Aria Lyrics speech model (whisper small, multilingual, q5_1 ~190 MB).
 RUN mkdir -p /app/models && curl -fsSL -o /app/models/ggml-small-q5_1.bin \
       https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin \

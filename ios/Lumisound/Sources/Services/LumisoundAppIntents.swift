@@ -247,8 +247,7 @@ struct LockLumisoundIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        vaultSetOpen(open: false)
-        LibraryManager.shared?.rebuildAllSongs()
+        VaultControl.setOpen(false)
         guard let lock = AppLockService.shared, lock.isEnabled else {
             return .result(dialog: "Private Vault closed. Turn on App Lock in Settings to lock the whole app.")
         }

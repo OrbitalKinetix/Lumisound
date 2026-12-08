@@ -16,6 +16,14 @@ back to the commit titles, so write them here.
 ## Unreleased
 
 ### Added
+- [iOS] Switching to another version of a song (remix, live, sped up…) while it plays carries on from the same point in the music.
+- [iOS] Mix chapters now show on the Lock Screen Live Activity and widgets, and on your Discord status: the chapter playing is the main line, with the mix under it.
+- [RPC] Long mixes with chapters show the chapter playing as the main line of the Discord card, with the mix and artist under it.
+- [iOS] Saved queues can be renamed (long-press a queue).
+- [iOS] Private Vault playlists: move playlists into the vault to hide them everywhere else while it's closed. They still sync to your account.
+- [iOS] The Tag Editor can update the Cloud Library copy too, so your other devices and the web player show the new tags.
+- [iOS] Lumisound Audio conversion keeps the original file for 7 days (or 3, 14, 30 days, or not at all), and you can restore any song to its original (Toolbox → Lumisound Audio Conversion).
+- [iOS] Instant search: library results update with every letter you type, and a search you made in the last few minutes shows its YouTube results straight away.
 - [iOS] Toolbox (Settings, Lumen's You tab and Strata's settings): one place for Explore, Release Radar, the Download Center, saved queues, parties, the tag editor and the rest of what's new below.
 - [iOS] Explore: YouTube Music charts for 22 countries, moods & genres, new releases, and artist, album and playlist pages. Play anything, or download a whole album, playlist or an artist's top songs in one tap.
 - [iOS] Search for artists, albums and playlists, not only songs (Explore → Search).
@@ -57,6 +65,7 @@ back to the commit titles, so write them here.
 - [RPC] Works with Serein and other third-party Discord apps, including Flatpak installs.
 
 ### Changed
+- [iOS] Lumisound Audio conversion waits when the iPhone has less than 1.5 GB free, instead of filling it up.
 - Songs uploaded to the cloud are converted to Lumisound Audio on the server too.
 - [iOS] LumiSpace rooms and crossfeed now turn themselves off on speakers, car kits and TVs, and come back on headphones.
 - [iOS] Bug reports now include your audio output, network, storage, battery and heat, and the last 40 steps in the app with times.
@@ -68,6 +77,8 @@ back to the commit titles, so write them here.
 - [RPC] "Update available" notices now link to the download on the Xenus apps site, and keep working when the GitHub repository is private.
 
 ### Fixed
+- [iOS] Songs from Explore and YouTube search play again instead of every one being skipped (a YouTube downloader update on the server broke them).
+- [iOS] Explore: artist pictures and chart covers stay inside their own tile instead of overlapping the next one.
 - [iOS] Auto EQ no longer gives every soundtrack Concert Hall: songs with OST, BGM or Theme in the title are tuned by how they sound, and Concert Hall is kept for orchestral and piano pieces. Title words now count only as whole words, so "Ghost" or "Rocket" no longer read as soundtrack or rock.
 - [iOS] Auto EQ now picks Spoken Word for podcasts, audiobooks and ASMR in your library. Before, it couldn't once a track had been measured.
 - [iOS] Auto EQ cuts the bass far less often: only when a song really has too much of it.

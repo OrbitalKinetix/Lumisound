@@ -19,7 +19,8 @@ extension LibraryManager {
 
     func applySyncedPlaylists(create: [MergePlaylist], update: [MergePlaylist], removeLocalIDs: [String]) {
         guard !(create.isEmpty && update.isEmpty && removeLocalIDs.isEmpty) else { return }
-        var next = playlists
+        // Every playlist: the vault's hidden ones sync like the rest.
+        var next = everyPlaylist
         let gone = Set(removeLocalIDs.map { $0.uppercased() })
         if !gone.isEmpty {
             // Deleted on another device: into Recently Deleted here too, so
@@ -40,8 +41,7 @@ extension LibraryManager {
             next.append(Playlist(id: id, name: made.name, songIDs: made.songIds, createdAt: Date(),
                                  folder: made.folder, tags: made.tags))
         }
-        playlists = next
-        persistence.savePlaylists(next)
+        setEveryPlaylist(next)
         appLog("sync: playlists +\(create.count) ~\(update.count) -\(removeLocalIDs.count)", category: "library")
     }
 }

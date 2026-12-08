@@ -227,6 +227,9 @@ enum LumisoundTrackVaultService {
         // Paused, charging-only, Low Power Mode or low battery (core convqueue.rs).
         guard ConversionGate.mayRun() else { return }
         guard let library = LibraryManager.shared else { return }
+        // Originals kept longer than the setting go.
+        let pruneDir = ConversionGate.backupDir
+        Task.detached(priority: .utility) { _ = convBackupsPrune(backupDir: pruneDir) }
         let passStartedAt = Date()
         let currentlyPlayingID = AudioPlayerManager.shared?.currentSong?.id
 
@@ -296,8 +299,24 @@ enum LumisoundTrackVaultService {
             guard ConversionGate.mayRun() else { break }
             let playingID = AudioPlayerManager.shared?.currentSong?.id ?? currentlyPlayingID
             let busy = song.id == playingID || AudioPlayerManager.shared?.isInActiveQueue(songID: song.id) == true
+            // The new file is written before the old one goes: wait for room.
+            if let url = song.url, !ConversionGate.hasRoom(for: url) {
+                appLog("Lumisound Audio conversion waiting: not enough free space for \(url.lastPathComponent)", category: "background")
+                break
+            }
+            // Keep the original for a while (Settings → Conversion), so it can be restored.
+            let backupDir = ConversionGate.backupDir
+            let backup = busy ? nil : song.url.flatMap { convBackupBegin(originalPath: $0.path, backupDir: backupDir, freeBytes: DeviceConditions.freeBytes) }
+            let originalRel = song.url.flatMap { ScanCacheService.documentsRelativePath(for: $0) }
             let started = Date()
-            if await library.convertToLumisoundExclusiveExtension(songID: song.id, currentlyPlayingID: playingID) {
+            let newSong = await library.convertToLumisoundExclusiveExtension(songID: song.id, currentlyPlayingID: playingID)
+            if let backup {
+                let convertedRel = newSong?.url.flatMap { ScanCacheService.documentsRelativePath(for: $0) }
+                let ok = newSong != nil && originalRel != nil && convertedRel != nil
+                convBackupFinish(backupDir: backupDir, backupFile: backup, ok: ok, songId: newSong?.id ?? song.id, title: song.displayName,
+                                 originalRel: originalRel ?? "", convertedRel: convertedRel ?? "")
+            }
+            if newSong != nil {
                 converted += 1
                 convRecordSuccess(songId: song.id, seconds: Date().timeIntervalSince(started))
             } else {

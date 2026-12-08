@@ -100,6 +100,64 @@ pub fn tags_write_artwork(paths: Vec<String>, image: Vec<u8>) -> TagBatchResult 
     r
 }
 
+/// The cloud library files that are copies of these songs on the phone
+/// (matched by file name, the way Smart Offload matches them). Same order
+/// as `local_ids`; `None` for a song with no cloud copy.
+#[uniffi::export]
+pub fn tags_cloud_targets(local_ids: Vec<String>, cloud_names: Vec<String>) -> Vec<Option<String>> {
+    let by_key: std::collections::HashMap<String, &String> = cloud_names.iter().map(|n| (crate::extras::song_key(n), n)).collect();
+    local_ids.iter().map(|id| by_key.get(&crate::extras::song_key(id)).map(|n| (*n).clone())).collect()
+}
+
+#[derive(serde::Serialize)]
+struct CloudTagBody<'a> {
+    filename: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    artist: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    album: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    genre: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    year: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    track_number: Option<u32>,
+}
+
+fn cloud_body<'a>(filename: &'a str, tags: &TrackTags, several: bool) -> CloudTagBody<'a> {
+    CloudTagBody {
+        filename,
+        title: if several { None } else { blank(&tags.title) },
+        artist: blank(&tags.artist),
+        album: blank(&tags.album),
+        genre: blank(&tags.genre),
+        year: blank(&tags.year),
+        track_number: if several { None } else { tags.track_number.filter(|n| *n > 0) },
+    }
+}
+
+/// Write the same fields to the cloud copies (`filenames` from
+/// `tags_cloud_targets`): the server retags the file and its library row,
+/// so other devices and the web player see the change.
+#[uniffi::export]
+pub async fn tags_write_cloud(filenames: Vec<String>, tags: TrackTags) -> TagBatchResult {
+    let several = filenames.len() > 1;
+    let mut r = TagBatchResult::default();
+    for f in filenames {
+        let body = serde_json::to_vec(&cloud_body(&f, &tags, several)).ok();
+        let res = crate::on_rt(async move { crate::bridge::call("PATCH", "/user/music/tags", body, 30.0).await }).await;
+        match res {
+            Ok((s, _)) if (200..300).contains(&s) => r.written += 1,
+            Ok((404, _)) => r.failed.push(format!("{f}: not in your cloud library any more")),
+            Ok((s, _)) => r.failed.push(format!("{f}: the server said {s}")),
+            Err(e) => r.failed.push(format!("{f}: {e}")),
+        }
+    }
+    r
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,5 +175,9 @@ mod tests {
         let s: Out = serde_json::from_str(r#"{"suggestions":[{"title":"T","artist":"A","album":null,"year":"2001","track_number":3,"genre":null,"artwork_url":null,"score":98}]}"#).unwrap();
         assert_eq!(s.suggestions[0].track_number, Some(3));
         assert_eq!(blank(&Some("  ".into())), None);
+        let t = tags_cloud_targets(vec!["local:Music/Song A.opus.lms".into(), "local:b.mp3".into()], vec!["Song A.m4a".into(), "c.mp3".into()]);
+        assert_eq!(t, vec![Some("Song A.m4a".to_string()), None]);
+        let b = serde_json::to_value(cloud_body("x.m4a", &TrackTags { title: Some("T".into()), album: Some(" ".into()), track_number: Some(2), ..Default::default() }, true)).unwrap();
+        assert_eq!(b, serde_json::json!({"filename": "x.m4a"}));
     }
 }

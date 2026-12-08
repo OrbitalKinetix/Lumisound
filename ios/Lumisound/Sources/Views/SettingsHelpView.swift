@@ -105,7 +105,7 @@ struct SettingsHelpView: View {
             HelpTopic(
                 icon: "square.stack.3d.up",
                 title: "Other Versions",
-                body: "Lumisound groups remixes, live versions, acoustic, sped-up, slowed and other versions of the same song. When a song has others, Song Tools → Other Versions lists them; tap one to play it. Long-press a version that isn't really the same song to unlink it."
+                body: "Lumisound groups remixes, live versions, acoustic, sped-up, slowed and other versions of the same song. When a song has others, Song Tools → Other Versions lists them; tap one to play it. If the song is playing, the other version carries on from the same point in the music: sped-up, slowed and nightcore versions by their length, others by matching the music when both are on your iPhone. Long-press a version that isn't really the same song to unlink it."
             ),
             HelpTopic(
                 icon: "waveform.path.ecg",
@@ -115,7 +115,7 @@ struct SettingsHelpView: View {
             HelpTopic(
                 icon: "list.number",
                 title: "Mix chapters",
-                body: "Long YouTube mixes that list their songs show the current one under the progress bar in Now Playing, with buttons to jump to the next or previous song. For a long file of your own, Song Tools → Chapters takes a pasted tracklist with times like 12:30 Artist - Title."
+                body: "Long YouTube mixes that list their songs show the current one under the progress bar in Now Playing, with buttons to jump to the next or previous song. The chapter playing also shows on the Lock Screen Live Activity, the widgets and your Discord status. For a long file of your own, Song Tools → Chapters takes a pasted tracklist with times like 12:30 Artist - Title."
             ),
             HelpTopic(
                 icon: "character.bubble",
@@ -125,7 +125,7 @@ struct SettingsHelpView: View {
             HelpTopic(
                 icon: "list.bullet.rectangle",
                 title: "Saved Queues",
-                body: "Toolbox → Saved Queues keeps your current queue, including which song you were on and where in it. Tap a saved queue to pick up exactly there. Long-press to replace it with the current queue or delete it. Private Vault songs are never saved in a queue."
+                body: "Toolbox → Saved Queues keeps your current queue, including which song you were on and where in it. Tap a saved queue to pick up exactly there. Long-press to rename it, replace it with the current queue or delete it. Private Vault songs are never saved in a queue."
             ),
             HelpTopic(
                 icon: "text.viewfinder",
@@ -155,7 +155,7 @@ struct SettingsHelpView: View {
             HelpTopic(
                 icon: "tag",
                 title: "Tag Editor",
-                body: "Choose one song or many. Fields you leave empty aren't changed, and with several songs the title and track number stay as they are. Suggest from MusicBrainz looks up the song's official title, artist, album, year, track number, genre and cover art; tap a suggestion to fill the fields, then Save tags. Locked Lumisound Audio files can't be retagged this way."
+                body: "Choose one song or many. Fields you leave empty aren't changed, and with several songs the title and track number stay as they are. Suggest from MusicBrainz looks up the song's official title, artist, album, year, track number, genre and cover art; tap a suggestion to fill the fields, then Save tags. When you're signed in, "Also update the Cloud Library copy" changes the tags of the copy in your Cloud Library too, so your other devices and the web player show them (cover art stays on this iPhone). Locked Lumisound Audio files on the iPhone can't be retagged this way."
             ),
             HelpTopic(
                 icon: "square.and.arrow.up.on.square",
@@ -165,7 +165,7 @@ struct SettingsHelpView: View {
             HelpTopic(
                 icon: "lock.rectangle.stack",
                 title: "Private Vault",
-                body: "Move a song to the Private Vault from its menu. Vault songs leave your library, search, playlists, widgets, Siri, Discord and listening activity. Open the vault with Face ID (Toolbox or Settings → Privacy) to play them; it closes again when you leave it, and the Lock Lumisound Shortcut closes it too."
+                body: "Move a song to the Private Vault from its menu. Vault songs leave your library, search, playlists, widgets, Siri, Discord and listening activity. Open the vault with Face ID (Toolbox or Settings → Privacy) to play them; it closes again when you leave it, and the Lock Lumisound Shortcut closes it too. Playlists can go in the vault as well: open it and use Move a playlist into the vault. While the vault is closed those playlists are hidden everywhere else, but they still sync to your account."
             ),
             HelpTopic(
                 icon: "icloud.and.arrow.up",
@@ -175,7 +175,12 @@ struct SettingsHelpView: View {
             HelpTopic(
                 icon: "waveform.badge.exclamationmark",
                 title: "Lumisound Audio conversion",
-                body: "Your songs turn into Lumisound Audio in the background a few at a time. Toolbox → Lumisound Audio Conversion lets you pause it or run it only while charging, and set the battery level below which it waits when unplugged. It also waits while the iPhone is hot or in Low Power Mode. Songs that didn't convert are listed with why; Retry tries again, Keep as is leaves a song in its own format."
+                body: "Your songs turn into Lumisound Audio in the background a few at a time. Toolbox → Lumisound Audio Conversion lets you pause it or run it only while charging, and set the battery level below which it waits when unplugged. It also waits while the iPhone is hot or in Low Power Mode. It waits when the iPhone has less than 1.5 GB free. Songs that didn't convert are listed with why; Retry tries again, Keep as is leaves a song in its own format. The original file is kept for 7 days after converting (change it under Keep originals for, or turn it off); Originals kept lists them, and Restore puts a song back in its original format, keeping its place in playlists and favourites. Delete all kept originals frees the space straight away."
+            ),
+            HelpTopic(
+                icon: "magnifyingglass",
+                title: "Instant search",
+                body: "Searching your library answers with every letter you type: songs, artists, albums, playlists and lyrics, from an index on your iPhone. YouTube, YouTube Music and SoundCloud results follow a moment after you stop typing, and a search you made in the last 15 minutes shows its results straight away."
             ),
             HelpTopic(
                 icon: "desktopcomputer",

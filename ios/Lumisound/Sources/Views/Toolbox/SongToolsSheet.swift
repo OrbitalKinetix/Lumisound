@@ -19,8 +19,32 @@ private struct SongToolsModifier: ViewModifier {
                     .presentationDetents(req.tool == .rate ? [.height(260)] : [.medium, .large])
             }
             .lumiSheet(isPresented: $center.showToolbox) {
-                NavigationStack { ToolboxView() }
+                NavigationStack { ToolboxPage(page: center.toolboxPage) }
             }
+    }
+}
+
+/// The Toolbox hub, or one of its screens by name (screenshot workflow).
+private struct ToolboxPage: View {
+    let page: String?
+
+    var body: some View {
+        switch page {
+        case "explore": ExploreView()
+        case "radar": ReleaseRadarView()
+        case "tracklist": TracklistImportView()
+        case "party": PartyHostView()
+        case "downloads": DownloadCenterView()
+        case "queues": SavedQueuesView()
+        case "filter": LibraryFilterView()
+        case "flowsort": FlowSortPickerView()
+        case "history": PlaylistHistoryPickerView()
+        case "tags": BatchTagEditorView()
+        case "vault": PrivateVaultView()
+        case "offload": OffloadView()
+        case "conversion": ConversionReportView()
+        default: ToolboxView()
+        }
     }
 }
 
@@ -126,7 +150,7 @@ private struct SongVersionsView: View {
                         let s = LibraryManager.shared?.songsByID[m.songId]
                         Button {
                             guard let s else { return }
-                            AudioPlayerManager.shared?.play(song: s, in: [s], uiSource: "versions")
+                            Task { await switchTo(s, member: m) }
                         } label: {
                             LKRow(icon: m.songId == song.id ? "checkmark.circle.fill" : "music.note", title: s?.title ?? m.label,
                                   subtitle: m.label, value: clockText(m.duration), chevron: false)
@@ -141,13 +165,47 @@ private struct SongVersionsView: View {
                         }
                     }
                 }
-                LKNote("Long-press a version to unlink it.", inset: 0)
+                LKNote(switchNote, inset: 0)
             }
         }
         .onAppear(perform: reload)
     }
 
+    private var switchNote: String {
+        AudioPlayerManager.shared?.currentSong?.id == song.id
+            ? "Tap a version to carry on from the same place in the song. Long-press to unlink it."
+            : "Long-press a version to unlink it."
+    }
+
     private func reload() { members = versionsOf(songId: song.id) }
+
+    /// Plays `target` in place of this song. When this song is playing now,
+    /// the other version starts at the same point in the music (core
+    /// `version_switch_to`: tempo ratio, or a harmony match between files)
+    /// and takes this song's place in the queue.
+    @MainActor
+    private func switchTo(_ target: Song, member: VersionMember) async {
+        guard let player = AudioPlayerManager.shared, target.id != song.id else { return }
+        guard player.currentSong?.id == song.id else {
+            player.play(song: target, in: [target], uiSource: "versions")
+            return
+        }
+        let (fromID, toID) = (song.id, target.id)
+        let position = player.position
+        let fromDuration = player.duration > 0 ? player.duration : song.duration
+        let toDuration = member.duration > 0 ? member.duration : target.duration
+        let (fromPath, toPath) = (song.corePath, target.corePath)
+        let start = await Task.detached(priority: .userInitiated) {
+            versionSwitchTo(fromId: fromID, toId: toID, position: position, fromDuration: fromDuration, toDuration: toDuration,
+                            fromPath: fromPath, toPath: toPath, cacheDir: CoreAudio.unlockDir)
+        }.value
+        var queue = player.queue
+        if let i = queue.firstIndex(where: { $0.id == fromID }) { queue[i] = target } else { queue = [target] }
+        player.play(song: target, in: queue, uiSource: "versions")
+        guard start > 1 else { return }
+        try? await Task.sleep(nanoseconds: 450_000_000)
+        if player.currentSong?.id == toID { player.seek(to: start) }
+    }
 }
 
 // MARK: Insights

@@ -252,10 +252,25 @@ pub fn build_activity(state: &Value, bridge_base: &str, o: &CardOpts) -> Option<
         return None;
     }
     let cut = |s: &str| fit_text(s);
-    let mut a = json!({"type": 2, "details": cut(title)});
-    if let Some(artist) = state["artist"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
-        a["state"] = json!(cut(&format!("by {artist}")));
-    }
+    let artist = state["artist"].as_str().map(str::trim).filter(|s| !s.is_empty());
+    // A long mix with chapters: the chapter playing now is the song, so it
+    // leads, and the mix is the second line.
+    let mut a = match state["chapter"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(chapter) => {
+            let from = match artist {
+                Some(artist) => format!("from {title} · {artist}"),
+                None => format!("from {title}"),
+            };
+            json!({"type": 2, "details": cut(chapter), "state": cut(&from)})
+        }
+        None => {
+            let mut a = json!({"type": 2, "details": cut(title)});
+            if let Some(artist) = artist {
+                a["state"] = json!(cut(&format!("by {artist}")));
+            }
+            a
+        }
+    };
     if playing {
         let pos = state["position_seconds"].as_f64().unwrap_or(0.0).max(0.0);
         let start = sampled.unwrap_or_else(now) - pos;
@@ -624,6 +639,12 @@ mod tests {
         assert!(build_activity(&json!({"title": "S", "is_playing": false}), "", &opts(None, None, false)).is_none());
         let stale = json!({"title": "S", "is_playing": true, "updated_at": "2020-01-01T00:00:00+00:00"});
         assert!(build_activity(&stale, "", &opts(None, None, false)).is_none());
+        // A mix's chapter leads; the mix is the second line.
+        let mix = json!({"title": "Summer Mix 2026", "artist": "DJ", "chapter": "Daft Punk - One More Time", "is_playing": true});
+        let m = build_activity(&mix, "", &opts(None, None, false)).unwrap();
+        assert_eq!((m["details"].as_str(), m["state"].as_str()), (Some("Daft Punk - One More Time"), Some("from Summer Mix 2026 · DJ")));
+        let blank = json!({"title": "Song", "artist": "Band", "chapter": "  ", "is_playing": true});
+        assert_eq!(build_activity(&blank, "", &opts(None, None, false)).unwrap()["details"], "Song");
         // No engine reported (older app): still not the title.
         let old = json!({"title": "Song", "is_playing": true, "artwork_url": "https://a/b.jpg"});
         assert_eq!(build_activity(&old, "", &opts(None, None, false)).unwrap()["assets"]["large_text"], "Lumisound");

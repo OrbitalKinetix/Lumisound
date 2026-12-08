@@ -49,6 +49,7 @@ pub mod party;
 pub mod shareinbox;
 pub mod convqueue;
 pub mod tageditor;
+pub mod searchcache;
 pub mod import;
 pub mod library;
 pub mod listening;

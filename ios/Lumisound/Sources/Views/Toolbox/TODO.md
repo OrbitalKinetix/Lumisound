@@ -3,9 +3,14 @@
 Thin SwiftUI screens for the 2026-12-07 feature set; all logic is in the Rust core (see
 `../../../../../TASKS-2026-12-07-features.md` and `ios/TODO.md`).
 
+## Done (2026-12-08, second round)
+- Saved Queues: Rename in the long-press menu (core `queue_rename`).
+- Private Vault: Playlists card (move in / take out; hidden playlists live in `VaultPlaylists.swift`).
+- Other Versions: switching while playing starts at the same point (core `version_switch_to`) and keeps the queue.
+- Tag editor: "Also update the Cloud Library copy" (core `tags_write_cloud` → bridge PATCH /user/music/tags).
+- Conversion: Keep originals for (0/3/7/14/30 days), Originals kept with Restore / delete / delete all.
+- `ToolboxPage` (SongToolsSheet.swift): opens one screen by name for the screenshot workflow.
+
 ## Open
-- Saved Queues: rename (core `queue_rename`).
-- Private Vault: playlists (core `vault_set_playlist` / `vault_playlist_contains`).
-- Other Versions: start the other version at the same point (needs a core switch-point API).
-- Tag editor: retag the cloud copy too.
-- These views were only parsed on Linux; the first CI Xcode build is their type-check.
+- These views were only parsed on Linux; the CI Xcode build is their type-check.
+- Look at the `tests: toolbox` screenshots (branch `screenshots`) after each redesign.

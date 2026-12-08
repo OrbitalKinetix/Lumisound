@@ -154,7 +154,6 @@ private struct CardTile: View {
     private var tile: some View {
         VStack(alignment: .leading, spacing: 4) {
             Thumb(url: card.thumbnailUrl, size: nil, round: card.kind == "artist")
-                .aspectRatio(1, contentMode: .fit)
             Text(card.title).font(.footnote.weight(.semibold)).lineLimit(2)
             Text(card.subtitle).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
@@ -166,12 +165,20 @@ struct Thumb: View {
     var size: CGFloat?
     var round = false
 
+    /// A square (the given size, or the width it's offered) with the picture
+    /// filling it. The square is the layout, not the picture: a wide artist
+    /// photo or chart banner used to fill past its tile and cover the next one.
     var body: some View {
-        AsyncImage(url: url.flatMap(URL.init(string:))) { img in img.resizable().scaledToFill() } placeholder: {
-            Color.secondary.opacity(0.15).overlay(Image(systemName: "music.note").foregroundStyle(.secondary))
-        }
-        .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: round ? 999 : 8, style: .continuous))
+        Color.clear
+            .frame(width: size, height: size)
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                AsyncImage(url: url.flatMap(URL.init(string:))) { img in img.resizable().scaledToFill() } placeholder: {
+                    Color.secondary.opacity(0.15).overlay(Image(systemName: "music.note").foregroundStyle(.secondary))
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: round ? 999 : 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: round ? 999 : 8, style: .continuous))
     }
 }
 

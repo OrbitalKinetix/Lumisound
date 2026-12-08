@@ -67,6 +67,10 @@ struct NowPlayingSnapshot: Codable, Hashable, Sendable {
     /// `advanceAt`: a Smart Crossfade blend enters past the incoming intro.
     /// nil = from the top. Optional so older snapshots still decode.
     var advanceFrom: TimeInterval?
+    /// The chapter playing now in a long mix ("Artist - Song"), shown under
+    /// the title. nil for songs without chapters. Optional so older
+    /// snapshots still decode.
+    var chapter: String?
 
     /// One upcoming track. `artFile` lives in `upNextDirectory` (small
     /// thumbnails, separate from the current track's artwork files).
@@ -86,7 +90,8 @@ struct NowPlayingSnapshot: Codable, Hashable, Sendable {
         trackID: "", title: "", artist: "", detail: nil, bpm: nil, isPlaying: false,
         position: 0, duration: 0, rate: 1, anchor: .distantPast, isFavorite: false,
         artworkFile: nil, thumbFile: nil, artworkAspect: 1, tint: nil, revision: nil,
-        upNext: nil, queueIndex: nil, queueCount: nil, advanceAt: nil, artDirectory: nil, advanceFrom: nil
+        upNext: nil, queueIndex: nil, queueCount: nil, advanceAt: nil, artDirectory: nil, advanceFrom: nil,
+        chapter: nil
     )
 
     /// Same content, ignoring the publish stamp.
@@ -126,6 +131,7 @@ struct NowPlayingSnapshot: Codable, Hashable, Sendable {
         s.title = next.title
         s.artist = next.artist
         s.detail = nil
+        s.chapter = nil
         s.bpm = nil
         s.isFavorite = false
         s.duration = max(0, next.duration ?? 0)

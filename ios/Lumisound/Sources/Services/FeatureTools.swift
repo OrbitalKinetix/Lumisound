@@ -29,6 +29,9 @@ final class SongToolsCenter: ObservableObject {
     @Published var request: SongToolRequest?
     /// Toolbox screen (from Strata's settings and the classic menu).
     @Published var showToolbox = false
+    /// One Toolbox screen to open directly instead of the hub (screenshot
+    /// workflow); nil = the hub.
+    @Published var toolboxPage: String?
     private init() {}
 
     func open(_ tool: SongTool, song: Song) {
@@ -68,8 +71,16 @@ enum DeviceConditions {
         return t == .serious || t == .critical
     }
 
+    /// Free space for the app's data in bytes (-1 when unknown).
+    static var freeBytes: Double {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        guard let v = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage else { return -1 }
+        return Double(v)
+    }
+
     static var conversion: ConvConditions {
-        ConvConditions(hot: hot, lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled, charging: charging, batteryLevel: batteryPercent)
+        ConvConditions(hot: hot, lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled, charging: charging, batteryLevel: batteryPercent,
+                       freeBytes: freeBytes)
     }
 
     static var download: DlConditions {
@@ -281,6 +292,32 @@ enum ConversionGate {
         let gate = convGate(conditions: DeviceConditions.conversion)
         if !gate.run { appLog("Lumisound Audio conversion waiting: \(gate.reason)", category: "background") }
         return gate.run
+    }
+
+    /// Room to convert this file now (the new file is written first).
+    static func hasRoom(for url: URL) -> Bool {
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map { UInt64($0) } ?? 0
+        return convSpaceOk(freeBytes: DeviceConditions.freeBytes, fileBytes: size)
+    }
+
+    /// Where originals are kept after converting (Application Support, so
+    /// the system doesn't purge them like caches, and they aren't in the
+    /// Documents folder the library scans).
+    static var backupDir: String {
+        let base = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
+            ?? FileManager.default.temporaryDirectory
+        let dir = base.appendingPathComponent("ConversionBackups", isDirectory: true)
+        // Never backed up to iCloud: they are copies of files that are.
+        var u = dir
+        try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        var rv = URLResourceValues()
+        rv.isExcludedFromBackup = true
+        try? u.setResourceValues(rv)
+        return dir.path
+    }
+
+    static var docsDir: String {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].path
     }
 }
 

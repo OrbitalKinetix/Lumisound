@@ -82,10 +82,14 @@ struct PrivateVaultView: View {
     }
 
     var body: some View {
-        LKPage(title: "Private Vault", subtitle: "Songs here stay out of your library, search, widgets, Siri, Discord and listening activity.", icon: "lock.rectangle.stack", tint: .purple) {
+        LKPage(title: "Private Vault", subtitle: "Songs and playlists here stay out of your library, search, widgets, Siri, Discord and listening activity.", icon: "lock.rectangle.stack", tint: .purple) {
             if !unlocked {
                 LKCard {
                     LKStat(value: "\(counts.songs)", label: "songs", icon: "music.note", tint: .purple)
+                    if counts.playlists > 0 {
+                        LKDivider()
+                        LKStat(value: "\(counts.playlists)", label: "playlists", icon: "music.note.list", tint: .purple)
+                    }
                 }
                 LKPrimaryButton(title: "Open the vault", icon: "faceid", tint: .purple) { Task { await open() } }
             } else {
@@ -106,6 +110,31 @@ struct PrivateVaultView: View {
                     }
                 }
                 LKPrimaryButton(title: "Add songs", icon: "plus", tint: .purple, prominent: false) { picking = true }
+                LKCard(title: "Playlists", footer: "Playlists in the vault are hidden everywhere else while it's closed. They still sync to your account.") {
+                    let inVault = VaultControl.playlists(in: library)
+                    if inVault.isEmpty {
+                        Text("No playlists in the vault yet.").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    ForEach(inVault) { p in
+                        LKLink(icon: "music.note.list", tint: .purple, title: p.name, subtitle: "\(p.songIDs.count) songs") { PlaylistDetailView(playlist: p) }
+                            .contextMenu {
+                                Button("Take out of the vault", systemImage: "lock.open") {
+                                    VaultControl.setPlaylist(p.id, hidden: false); refresh()
+                                }
+                            }
+                    }
+                    let others = library.playlists.filter { !vaultPlaylistContains(playlistId: $0.id.uuidString) }
+                    if !others.isEmpty {
+                        if !inVault.isEmpty { LKDivider() }
+                        Menu {
+                            ForEach(others) { p in
+                                Button(p.name) { VaultControl.setPlaylist(p.id, hidden: true); refresh() }
+                            }
+                        } label: {
+                            LKRow(icon: "plus", tint: .purple, title: "Move a playlist into the vault", chevron: false)
+                        }
+                    }
+                }
                 LKPrimaryButton(title: "Close the vault", icon: "lock", tint: .purple) { close() }
             }
         }
@@ -128,16 +157,15 @@ struct PrivateVaultView: View {
             ok = true
         }
         guard ok else { return }
-        vaultSetOpen(open: true)
+        VaultControl.setOpen(true)
         unlocked = true
-        library.rebuildAllSongs()
     }
 
     private func close() {
         guard unlocked else { return }
-        vaultSetOpen(open: false)
+        VaultControl.setOpen(false)
         unlocked = false
-        refresh()
+        counts = vaultCounts()
     }
 
     private func refresh() {
@@ -250,6 +278,7 @@ struct ConversionReportView: View {
     @State private var gate = convGate(conditions: DeviceConditions.conversion)
     @ObservedObject private var progress = LMS3LibraryProgress.shared
     @State private var converting = false
+    @State private var backups = convBackups()
 
     var body: some View {
         LKPage(title: "Lumisound Audio", subtitle: "Songs are converted in the background, never while the iPhone is hot or low on battery.", icon: "waveform.badge.exclamationmark", tint: .teal) {
@@ -260,6 +289,14 @@ struct ConversionReportView: View {
                 LKDivider()
                 LKControlRow(icon: "battery.50", tint: .yellow, title: "Unplugged, stop below", value: "\(settings.minBattery)%") {
                     Stepper("", value: $settings.minBattery, in: 0...90, step: 10).labelsHidden()
+                }
+                LKDivider()
+                LKControlRow(icon: "clock.arrow.circlepath", tint: .blue, title: "Keep originals for", value: keepLabel(settings.keepBackupDays)) {
+                    Picker("", selection: $settings.keepBackupDays) {
+                        ForEach([UInt32(0), 3, 7, 14, 30], id: \.self) { Text(keepLabel($0)).tag($0) }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
                 }
             }
             LKCard(title: progress.summary) {
@@ -291,6 +328,31 @@ struct ConversionReportView: View {
                     reload()
                 }
             }
+            if !backups.isEmpty {
+                let bytes = backups.reduce(UInt64(0)) { $0 + $1.bytes }
+                LKCard(title: "Originals kept (\(backups.count) · \(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)))",
+                       footer: "Restore puts the song back in its original format. Long-press for more.") {
+                    ForEach(backups.prefix(100), id: \.songId) { b in
+                        Button { restore(b) } label: {
+                            LKRow(icon: "arrow.uturn.backward.circle", tint: .blue, title: b.title,
+                                  subtitle: "Converted " + Date(timeIntervalSince1970: b.at).formatted(.relative(presentation: .named)),
+                                  value: "Restore", chevron: false)
+                        }
+                        .buttonStyle(LKRowLinkStyle())
+                        .contextMenu {
+                            Button("Restore the original", systemImage: "arrow.uturn.backward") { restore(b) }
+                            Button("Delete this original", systemImage: "trash", role: .destructive) {
+                                _ = convBackupsDelete(songId: b.songId, backupDir: ConversionGate.backupDir); reload()
+                            }
+                        }
+                    }
+                }
+                LKPrimaryButton(title: "Delete all kept originals", icon: "trash", tint: .red, prominent: false) {
+                    let freed = convBackupsDelete(songId: nil, backupDir: ConversionGate.backupDir)
+                    reload()
+                    ToastCenter.shared.show("Freed \(ByteCountFormatter.string(fromByteCount: Int64(freed), countStyle: .file))", category: .success, icon: "trash")
+                }
+            }
             if report.kept > 0 {
                 LKNote("\(report.kept) songs are kept in their own format.", inset: 0)
             }
@@ -302,5 +364,33 @@ struct ConversionReportView: View {
     private func reload() {
         report = convReport()
         gate = convGate(conditions: DeviceConditions.conversion)
+        backups = convBackups()
+    }
+
+    private func keepLabel(_ days: UInt32) -> String {
+        days == 0 ? "Don't keep" : "\(days) days"
+    }
+
+    /// Puts the original file back in place of the converted one; the
+    /// song keeps its place in playlists, favourites and history.
+    private func restore(_ b: ConvBackup) {
+        guard AudioPlayerManager.shared?.currentSong?.id != b.songId else {
+            ToastCenter.shared.show("Play something else first, then restore this song", category: .warning)
+            return
+        }
+        guard let lib = LibraryManager.shared,
+              let rel = convRestore(songId: b.songId, docsDir: ConversionGate.docsDir, backupDir: ConversionGate.backupDir) else {
+            ToastCenter.shared.show("That original isn't there any more", category: .warning)
+            reload()
+            return
+        }
+        let newID = "local:\(rel)"
+        lib.rekeySong(from: b.songId, to: newID)
+        lib.importedSongs.removeAll { $0.id == b.songId }
+        lib.rebuildAllSongs()
+        lib.scanLocalDocuments()
+        reload()
+        progress.refresh()
+        ToastCenter.shared.show("Restored \(b.title)", category: .success, icon: "arrow.uturn.backward")
     }
 }

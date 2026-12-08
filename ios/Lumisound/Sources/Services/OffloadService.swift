@@ -122,6 +122,7 @@ extension LibraryManager {
         for i in playlists.indices where playlists[i].songIDs.contains(old) {
             playlists[i].songIDs = playlists[i].songIDs.map { $0 == old ? new : $0 }
         }
+        VaultPlaylistStash.shared.rekey(from: old, to: new)
         persistence.savePlaylists(playlists)
         if favoriteSongIDs.remove(old) != nil {
             favoriteSongIDs.insert(new)

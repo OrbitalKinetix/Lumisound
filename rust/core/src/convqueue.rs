@@ -20,13 +20,25 @@ pub struct ConvSettings {
     pub only_while_charging: bool,
     /// Unplugged below this battery level (0-100) it waits.
     pub min_battery: u8,
+    /// Keep the original file for this many days after converting, so it
+    /// can be restored (0 = don't keep originals).
+    #[serde(default = "default_keep_days")]
+    pub keep_backup_days: u32,
+}
+
+fn default_keep_days() -> u32 {
+    7
 }
 
 impl Default for ConvSettings {
     fn default() -> Self {
-        Self { paused: false, only_while_charging: false, min_battery: 30 }
+        Self { paused: false, only_while_charging: false, min_battery: 30, keep_backup_days: default_keep_days() }
     }
 }
+
+/// Below this much free space the pass waits (the new file is written
+/// before the old one goes, and the system needs room of its own).
+pub const MIN_FREE_BYTES: f64 = 1.5e9;
 
 #[derive(uniffi::Record, Clone, Copy, Debug, PartialEq)]
 pub struct ConvConditions {
@@ -36,6 +48,8 @@ pub struct ConvConditions {
     pub charging: bool,
     /// 0-100, or a negative number when unknown.
     pub battery_level: f64,
+    /// Free space on the device in bytes, or a negative number when unknown.
+    pub free_bytes: f64,
 }
 
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
@@ -70,6 +84,25 @@ struct State {
     failures: HashMap<String, ConvFailure>,
     /// Recent conversion times (seconds), newest last.
     timings: Vec<f64>,
+    /// Originals kept after converting, newest last.
+    #[serde(default)]
+    backups: Vec<ConvBackup>,
+}
+
+/// An original file kept after its song converted.
+#[derive(uniffi::Record, Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ConvBackup {
+    /// The converted song's id ("local:<path in Documents>").
+    pub song_id: String,
+    pub title: String,
+    /// File name inside the backup folder.
+    pub backup_file: String,
+    /// Where the original was, relative to Documents.
+    pub original_rel: String,
+    /// Where the converted file is, relative to Documents.
+    pub converted_rel: String,
+    pub bytes: u64,
+    pub at: f64,
 }
 
 #[uniffi::export]
@@ -91,6 +124,9 @@ pub fn conv_gate(conditions: ConvConditions) -> ConvGate {
     let wait = |r: &str| ConvGate { run: false, reason: r.into() };
     if s.paused {
         return wait("Paused");
+    }
+    if conditions.free_bytes >= 0.0 && conditions.free_bytes < MIN_FREE_BYTES {
+        return wait("Waiting for free space (1.5 GB needed)");
     }
     if conditions.hot {
         return wait("Waiting for the iPhone to cool down");
@@ -212,6 +248,161 @@ pub fn conv_eta_text(pending: u32) -> String {
     }
 }
 
+/// Room to convert a file of `file_bytes`: the new file is written next
+/// to the old one, and `MIN_FREE_BYTES` stays free. Unknown free space
+/// (negative) doesn't hold the pass up.
+#[uniffi::export]
+pub fn conv_space_ok(free_bytes: f64, file_bytes: u64) -> bool {
+    free_bytes < 0.0 || free_bytes >= file_bytes as f64 * 1.2 + MIN_FREE_BYTES
+}
+
+fn backup_name(original_path: &str) -> String {
+    let name = std::path::Path::new(original_path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "original".into());
+    format!("{}-{}", (store::now() * 1000.0) as u64, name)
+}
+
+/// Before converting: keep the original in `backup_dir` (a hard link, so
+/// it costs no space until the original is removed). Returns the backup's
+/// file name, or None when backups are off, there isn't room to keep one,
+/// or it couldn't be made (the conversion goes ahead either way).
+#[uniffi::export]
+pub fn conv_backup_begin(original_path: String, backup_dir: String, free_bytes: f64) -> Option<String> {
+    let days = conv_settings().keep_backup_days;
+    if days == 0 {
+        return None;
+    }
+    let size = std::fs::metadata(&original_path).ok()?.len();
+    // Keeping it means the original's space isn't freed by the conversion.
+    if free_bytes >= 0.0 && free_bytes < size as f64 * 2.0 + MIN_FREE_BYTES * 2.0 {
+        return None;
+    }
+    std::fs::create_dir_all(&backup_dir).ok()?;
+    let name = backup_name(&original_path);
+    let dest = std::path::Path::new(&backup_dir).join(&name);
+    if std::fs::hard_link(&original_path, &dest).is_err() {
+        std::fs::copy(&original_path, &dest).ok()?;
+    }
+    Some(name)
+}
+
+/// After converting: `ok` keeps the backup on record (under the converted
+/// song's id); otherwise it is removed (the original is still in place).
+#[uniffi::export]
+pub fn conv_backup_finish(backup_dir: String, backup_file: String, ok: bool, song_id: String, title: String, original_rel: String, converted_rel: String) {
+    let path = std::path::Path::new(&backup_dir).join(&backup_file);
+    if !ok {
+        let _ = std::fs::remove_file(&path);
+        return;
+    }
+    let bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let mut s: State = store::load(NS);
+    s.backups.retain(|b| b.song_id != song_id);
+    s.backups.push(ConvBackup { song_id, title, backup_file, original_rel, converted_rel, bytes, at: store::now() });
+    store::save(NS, &s);
+}
+
+/// Kept originals, newest first.
+#[uniffi::export]
+pub fn conv_backups() -> Vec<ConvBackup> {
+    let mut v = store::load_shared::<State>(NS).backups.clone();
+    v.reverse();
+    v
+}
+
+fn free_name(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let p = dir.join(name);
+    if !p.exists() {
+        return p;
+    }
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((a, b)) => (a.to_string(), format!(".{b}")),
+        None => (name.to_string(), String::new()),
+    };
+    (2..1000).map(|i| dir.join(format!("{stem} ({i}){ext}"))).find(|p| !p.exists()).unwrap_or(p)
+}
+
+/// Put the original back in place of the converted file. Returns the
+/// restored file's path relative to Documents (the song's new id is
+/// "local:" + it), or None when the backup is gone. The restored song is
+/// kept as is: the pass won't convert it again until Retry.
+#[uniffi::export]
+pub fn conv_restore(song_id: String, docs_dir: String, backup_dir: String) -> Option<String> {
+    let mut s: State = store::load(NS);
+    let i = s.backups.iter().position(|b| b.song_id == song_id)?;
+    let b = s.backups[i].clone();
+    let src = std::path::Path::new(&backup_dir).join(&b.backup_file);
+    let docs = std::path::Path::new(&docs_dir);
+    if !src.is_file() {
+        s.backups.remove(i);
+        store::save(NS, &s);
+        return None;
+    }
+    let want = docs.join(&b.original_rel);
+    let dir = want.parent().map(std::path::Path::to_path_buf).unwrap_or_else(|| docs.to_path_buf());
+    std::fs::create_dir_all(&dir).ok()?;
+    let name = want.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| b.backup_file.clone());
+    let dest = free_name(&dir, &name);
+    if std::fs::rename(&src, &dest).is_err() {
+        std::fs::copy(&src, &dest).ok()?;
+        let _ = std::fs::remove_file(&src);
+    }
+    let _ = std::fs::remove_file(docs.join(&b.converted_rel));
+    let rel = dest.strip_prefix(docs).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| b.original_rel.clone());
+    s.backups.remove(i);
+    let id = format!("local:{rel}");
+    s.failures.insert(id.clone(), ConvFailure { song_id: id, title: b.title, reason: "Restored to the original file".into(), at: store::now(), attempts: 0, kept: true });
+    store::save(NS, &s);
+    Some(rel)
+}
+
+/// Delete one kept original (`song_id`), or all of them (None). Returns
+/// the bytes freed.
+#[uniffi::export]
+pub fn conv_backups_delete(song_id: Option<String>, backup_dir: String) -> u64 {
+    let mut s: State = store::load(NS);
+    let mut freed = 0;
+    s.backups.retain(|b| {
+        let hit = song_id.as_ref().is_none_or(|id| *id == b.song_id);
+        if hit && std::fs::remove_file(std::path::Path::new(&backup_dir).join(&b.backup_file)).is_ok() {
+            freed += b.bytes;
+        }
+        !hit
+    });
+    store::save(NS, &s);
+    freed
+}
+
+/// Remove originals older than the setting (and files in the backup
+/// folder that nothing refers to). Returns how many were removed.
+#[uniffi::export]
+pub fn conv_backups_prune(backup_dir: String) -> u32 {
+    let mut s: State = store::load(NS);
+    let keep_secs = s.settings.keep_backup_days as f64 * 86400.0;
+    let now = store::now();
+    let dir = std::path::Path::new(&backup_dir);
+    let before = s.backups.len();
+    s.backups.retain(|b| {
+        let keep = now - b.at <= keep_secs && dir.join(&b.backup_file).is_file();
+        if !keep {
+            let _ = std::fs::remove_file(dir.join(&b.backup_file));
+        }
+        keep
+    });
+    let mut removed = (before - s.backups.len()) as u32;
+    let known: std::collections::HashSet<&str> = s.backups.iter().map(|b| b.backup_file.as_str()).collect();
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|d| d.as_secs() > 86400);
+            if !known.contains(name.as_str()) && old && std::fs::remove_file(e.path()).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    store::save(NS, &s);
+    removed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,16 +410,20 @@ mod tests {
     #[test]
     fn gate_rules() {
         let (_g, _d) = store::test_store();
-        let c = |hot, lpm, charging, level| ConvConditions { hot, low_power_mode: lpm, charging, battery_level: level };
+        let c = |hot, lpm, charging, level| ConvConditions { hot, low_power_mode: lpm, charging, battery_level: level, free_bytes: -1.0 };
         assert!(conv_gate(c(false, false, false, 80.0)).run);
         assert_eq!(conv_gate(c(true, false, true, 80.0)).reason, "Waiting for the iPhone to cool down");
         assert!(!conv_gate(c(false, true, false, 80.0)).run);
         assert!(conv_gate(c(false, true, true, 80.0)).run, "plugged in: Low Power Mode doesn't matter");
         assert!(!conv_gate(c(false, false, false, 10.0)).run);
         assert!(conv_gate(c(false, false, false, -1.0)).run, "unknown battery (simulator)");
-        conv_settings_set(ConvSettings { paused: false, only_while_charging: true, min_battery: 30 });
+        assert_eq!(conv_gate(ConvConditions { free_bytes: 1e9, ..c(false, false, true, 90.0) }).reason, "Waiting for free space (1.5 GB needed)");
+        assert!(conv_space_ok(-1.0, 50_000_000));
+        assert!(!conv_space_ok(1.6e9, 200_000_000));
+        assert!(conv_space_ok(3e9, 200_000_000));
+        conv_settings_set(ConvSettings { paused: false, only_while_charging: true, min_battery: 30, keep_backup_days: 7 });
         assert_eq!(conv_gate(c(false, false, false, 90.0)).reason, "Waiting for charging");
-        conv_settings_set(ConvSettings { paused: true, only_while_charging: false, min_battery: 30 });
+        conv_settings_set(ConvSettings { paused: true, only_while_charging: false, min_battery: 30, keep_backup_days: 7 });
         assert_eq!(conv_gate(c(false, false, true, 90.0)).reason, "Paused");
     }
 
@@ -250,5 +445,40 @@ mod tests {
         assert_eq!(conv_report().failures.len(), 0);
         assert_eq!(conv_eta_text(100), "100 to go · about 25 minutes of work");
         assert_eq!(conv_eta_text(0), "All done");
+    }
+
+    #[test]
+    fn backup_and_restore_the_original() {
+        let (_g, d) = store::test_store();
+        let root = d.join("conv");
+        let docs = root.join("Documents");
+        let backups = root.join("Backups");
+        std::fs::create_dir_all(docs.join("Music")).unwrap();
+        let orig = docs.join("Music/Song.m4a");
+        std::fs::write(&orig, b"original audio").unwrap();
+        let (docs_s, bk) = (docs.to_string_lossy().into_owned(), backups.to_string_lossy().into_owned());
+        // Not enough room to keep one: no backup.
+        assert!(conv_backup_begin(orig.to_string_lossy().into(), bk.clone(), 1e9).is_none());
+        let name = conv_backup_begin(orig.to_string_lossy().into(), bk.clone(), -1.0).unwrap();
+        // The conversion writes the new file and removes the original.
+        std::fs::write(docs.join("Music/Song.opus.lms"), b"converted").unwrap();
+        std::fs::remove_file(&orig).unwrap();
+        conv_backup_finish(bk.clone(), name, true, "local:Music/Song.opus.lms".into(), "Song".into(), "Music/Song.m4a".into(), "Music/Song.opus.lms".into());
+        assert_eq!(conv_backups().len(), 1);
+        assert_eq!(conv_backups()[0].bytes, 14);
+        let rel = conv_restore("local:Music/Song.opus.lms".into(), docs_s.clone(), bk.clone()).unwrap();
+        assert_eq!(rel, "Music/Song.m4a");
+        assert_eq!(std::fs::read(&orig).unwrap(), b"original audio");
+        assert!(!docs.join("Music/Song.opus.lms").exists());
+        assert!(conv_backups().is_empty());
+        assert!(!conv_should_try("local:Music/Song.m4a".into()), "restored songs stay as they are");
+        // A failed conversion drops its backup.
+        let n2 = conv_backup_begin(orig.to_string_lossy().into(), bk.clone(), -1.0).unwrap();
+        conv_backup_finish(bk.clone(), n2.clone(), false, "x".into(), "x".into(), "a".into(), "b".into());
+        assert!(!backups.join(&n2).exists());
+        // Off: nothing kept.
+        conv_settings_set(ConvSettings { keep_backup_days: 0, ..ConvSettings::default() });
+        assert!(conv_backup_begin(orig.to_string_lossy().into(), bk.clone(), -1.0).is_none());
+        assert_eq!(conv_backups_prune(bk), 0);
     }
 }

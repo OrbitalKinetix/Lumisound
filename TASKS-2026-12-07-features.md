@@ -16,14 +16,14 @@ Status legend: [ ] todo, [~] in progress, [x] done — (core / bridge / iOS)
 - [x] Toolbox screen (iOS) reachable from Settings + Library in Classic, Lumen and Strata.
 
 ## 15 features
-1. [~] Song Versions — `core/versions.rs` (title parsing + groups + manual links), switch at the same
+1. [x] Song Versions — `core/versions.rs` (title parsing + groups + manual links), switch at the same
        musical point (duration ratio, chroma alignment for local files).
 2. [x] Hook Preview — `core/hooks.rs` (chroma self-similarity + energy, beat-snapped, cached); bridge
        `/api/hook` from YouTube's most-replayed heatmap for streams; "Start at the chorus".
 3. [x] Lyrics romanization + translation — `core/romanize.rs` (kana, hangul, cyrillic, greek locally);
        bridge `/api/lyrics/translate` (Gemini, cached per track) for translation + Han readings.
 4. [x] Star ratings — extras; smart-playlist rule; weights in shuffle / radio / AI DJ.
-5. [~] Mix Chapters — `media/chapters.rs` parser (shared), bridge `/api/chapters`, core chapter
+5. [x] Mix Chapters — `media/chapters.rs` parser (shared), bridge `/api/chapters`, core chapter
        state (current / next / prev), Now Playing + Live Activity + Discord.
 6. [x] Custom start/end points — extras cue; player seeks to start, ends at end; crossfade uses it.
 7. [x] Saved Queues — extras; save / restore / rename / delete, synced.
@@ -60,7 +60,7 @@ Status legend: [ ] todo, [~] in progress, [x] done — (core / bridge / iOS)
 ## Browsing
 - [x] B1 YouTube Music artist / album / playlist pages.
 - [x] B2 Scoped search + filters.
-- [ ] B3 Instant library search — not done (the existing library search is unchanged).
+- [x] B3 Instant library search — library index on every key press; online results cached 15 min (core searchcache.rs).
 - [x] B4 Library filters (source, quality, format, locked, on device / cloud, never played, new, rating).
 - [x] B5 Charts & Moods.
 
@@ -76,14 +76,28 @@ errors; no uniffi export lost (137 new); 196 core calls in the new Swift match t
 Swift (FeatureTools, OffloadService, PlaylistGuard) type-checks on Linux against the bindings; every changed
 Swift file parses. SwiftUI views can't be compiled on Linux: CI's Xcode build is the check for those.
 
-Partly done / still to do:
-- Song Versions: the list and switching work, but switching starts the other version from the top; "same
-  musical point" (duration ratio / chroma alignment) isn't wired into the player yet.
-- Mix chapters: Now Playing strip done; Live Activity and Discord don't show the chapter yet.
-- Saved Queues: no rename button yet (core `queue_rename` exists).
-- Private Vault: songs only; playlists (`vault_set_playlist` in core) have no UI yet.
-- Batch tag editor: local files only; the cloud copy isn't retagged.
+Partly done / still to do (as of 2026-12-08, first round):
+- (all seven below were finished in the second round, see next section)
+
+## Status 2026-12-08 — second round (the seven open items)
+
+- Song Versions: switching while playing carries on from the same point (core `version_switch_to`: length ratio
+  for tempo versions / streams, harmony match between files otherwise) and takes the song's place in the queue.
+- Mix chapters: `NowPlayingSnapshot.chapter` (Live Activity + widgets, refreshed on chapter change by
+  WidgetDataService.resync); bridge playback state has `chapter` (migration 0015); RPC 2.4.3 shows it as the
+  card's main line.
+- Saved Queues: Rename in the long-press menu.
+- Private Vault playlists: VaultPlaylists.swift keeps vault playlists out of `LibraryManager.playlists` while
+  the vault is closed; saving and account sync use `everyPlaylist`, so closing it never deletes anything.
+- Tag Editor: "Also update the Cloud Library copy" (core `tags_cloud_targets` / `tags_write_cloud`, bridge
+  PATCH /user/music/tags: row always, file tags when the stored file isn't gzip-compressed).
+- C2: the pass waits under 1.5 GB free and skips a song without room for its new file (`conv_space_ok`).
+- C3: originals kept 7 days by default (hard link in Application Support/ConversionBackups, excluded from
+  iCloud backup), Restore / delete one / delete all on the conversion screen (`conv_restore` etc.).
+- B3: see above.
+- Screenshots: `tests: toolbox` in iOS Screenshots opens each Toolbox screen with `-LumisoundScreenshotTool`.
+
+Still open:
 - L4 "Lock all downloads now": covered by Conversion → "Convert a batch now" (one batch per tap).
-- C2: no free-space check before converting; C3: no "restore from backup".
-- B3 Instant library search: not done.
+- Cloud retag doesn't change cover art; gzip-stored cloud files keep their old file tags (the row changes).
 - tvOS: see ios/TVOS_SKIPPED_FEATURES.md (2026-12-07 section).

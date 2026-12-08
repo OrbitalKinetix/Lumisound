@@ -192,7 +192,10 @@ final class WidgetDataService {
             default: return true
             }
         }()
-        let structural = isPlaying != current.isPlaying || durationChanged || abs(rate - current.rate) > 0.001 || (detail != nil && detail != current.detail) || advanceMoved
+        // A mix moving to its next chapter changes the line under the title.
+        let chapter = Self.chapterTitle(trackID: current.trackID, position: position, duration: duration > 0 ? duration : current.duration)
+        let chapterChanged = chapter != current.chapter
+        let structural = isPlaying != current.isPlaying || durationChanged || abs(rate - current.rate) > 0.001 || (detail != nil && detail != current.detail) || advanceMoved || chapterChanged
         guard structural || drift > 1.0 else { return }
         // A frozen position (buffering) keeps "drifting": re-anchor at most
         // every 3 s for that, immediately for everything else.
@@ -204,6 +207,7 @@ final class WidgetDataService {
         if duration > 0 { s.duration = duration }
         s.rate = rate
         if let detail { s.detail = detail }
+        s.chapter = chapter
         s.anchor = now
         // The Live Activity always follows; widgets (reload budget) only for
         // changes a viewer would notice, not sub-3 s nudges.
@@ -261,6 +265,7 @@ final class WidgetDataService {
         s.artist = song.artistName
         s.bpm = (song.bpm ?? player?.bpmCache[song.id]).flatMap { $0 > 0 ? $0 : nil }
         s.detail = player?.engineSummary
+        s.chapter = Self.chapterTitle(trackID: song.id, position: player?.position ?? 0, duration: song.duration)
         s.rate = Self.playerRate
         s.isFavorite = isFavorite
         // Keep the current track's art while its own artwork call is pending.
@@ -271,6 +276,15 @@ final class WidgetDataService {
             s.tint = current.tint
         }
         return s
+    }
+
+    /// Title of the chapter playing at `position` (core chapters.rs), when
+    /// the track is a mix with chapters.
+    nonisolated static func chapterTitle(trackID: String, position: TimeInterval, duration: TimeInterval) -> String? {
+        guard !trackID.isEmpty, duration > 0,
+              let c = chapterState(songId: trackID, position: position, duration: duration),
+              !c.title.isEmpty else { return nil }
+        return c.title
     }
 
     private static var playerRate: Double {

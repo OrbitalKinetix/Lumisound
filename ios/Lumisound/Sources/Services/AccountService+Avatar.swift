@@ -223,7 +223,7 @@ extension AccountService {
     /// for this account. Best-effort and silent on failure — this runs on
     /// every play/pause/track-change and periodically during playback, so it
     /// shouldn't spam logs or interrupt playback if the network is down.
-    func pushPlaybackState(song: Song?, position: TimeInterval, duration: TimeInterval, isPlaying: Bool, bpm: Double? = nil, engine: String? = nil) {
+    func pushPlaybackState(song: Song?, position: TimeInterval, duration: TimeInterval, isPlaying: Bool, bpm: Double? = nil, engine: String? = nil, chapter: String? = nil) {
         guard isLoggedIn else { return }
         struct Body: Encodable {
             let song_id: String?
@@ -239,6 +239,9 @@ extension AccountService {
             /// "Rust engine · LMS OPUS · 48 kHz" — the Rich Presence card's
             /// third line (it used to repeat the title).
             let engine: String?
+            /// The chapter playing now in a long mix; the Rich Presence card
+            /// shows it as the main line.
+            let chapter: String?
         }
         // NOT song?.url — for anything downloaded/imported that's a local
         // `file:///...` path, not a real web URL. This is specifically what
@@ -298,7 +301,8 @@ extension AccountService {
             // configured static image (build_activity in
             // lumisound_discord_rpc.py).
             artwork_url: youtubeArt ?? localArtURL,
-            engine: song == nil ? nil : engine
+            engine: song == nil ? nil : engine,
+            chapter: song == nil ? nil : chapter
         )
         playbackStatePushTask?.cancel()
         playbackStatePushTask = Task { [weak self] in

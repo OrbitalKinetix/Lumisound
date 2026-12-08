@@ -145,6 +145,16 @@ struct LumisoundApp: App {
             }
             .animation(LumiMotion.fade(0.4), value: showLaunch)
             .animation(LumiMotion.fade(0.25), value: appLock.isUnlocked)
+            // Screenshot workflow: open a Toolbox screen once the launch
+            // screen is gone (`-LumisoundScreenshotTool <page>`).
+            .onChange(of: showLaunch) { showing in
+                guard !showing, let page = ScreenshotMode.initialToolPage else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    SongToolsCenter.shared.toolboxPage = page
+                    SongToolsCenter.shared.showToolbox = true
+                }
+            }
             .preferredColorScheme(.dark)
             .onChange(of: scenePhase) { phase in
                 if phase == .inactive {

@@ -37,6 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route("/user/music/search", get(search_music))
         .route("/user/music/upload", post(upload))
         .route("/user/music/artwork-flag", patch(artwork_flag))
+        .route("/user/music/tags", patch(retag_music))
         .route("/user/music/waveform", get(get_waveform))
         .route("/user/music/stream", get(stream_music))
         .route("/user/music/web-stream", get(stream_music_web))
@@ -669,6 +670,80 @@ async fn upload(State(st): State<AppState>, u: User, Q(q): Q<UploadQ>, req: Requ
         })),
     )
         .into_response())
+}
+
+#[derive(Deserialize)]
+struct TagsBody {
+    filename: String,
+    title: Option<String>,
+    artist: Option<String>,
+    album: Option<String>,
+    genre: Option<String>,
+    year: Option<String>,
+    track_number: Option<u32>,
+}
+
+fn tag_value(v: &Option<String>, max: usize) -> Option<String> {
+    v.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(|s| s.chars().take(max).collect())
+}
+
+/// Retag a cloud file (the app's Tag Editor): the library row, which every
+/// device and the web player read, and the file's own tags when it is
+/// stored as is (gzip-compressed copies keep their tags until re-uploaded).
+/// Only the fields sent change. The row keeps its id.
+async fn retag_music(State(st): State<AppState>, u: User, crate::extract::J(b): crate::extract::J<TagsBody>) -> ApiResult<StatusCode> {
+    let fields = lumisound_media::tags::Fields {
+        title: tag_value(&b.title, 300),
+        artist: tag_value(&b.artist, 300),
+        album: tag_value(&b.album, 300),
+        genre: tag_value(&b.genre, 100),
+        year: tag_value(&b.year, 16),
+        track: b.track_number.filter(|n| *n > 0 && *n < 10_000),
+        ..Default::default()
+    };
+    if fields.title.is_none() && fields.artist.is_none() && fields.album.is_none() && fields.genre.is_none() && fields.year.is_none() && fields.track.is_none() {
+        return Err(invalid("title", "Nothing to change"));
+    }
+    let row: Option<(String, Option<String>)> =
+        sqlx::query_as("SELECT id, relative_path FROM ios_user_music_metadata WHERE user_id = $1 AND filename = $2").bind(&u.id).bind(&b.filename).fetch_optional(&st.db).await?;
+    let Some((id, rel)) = row else { return Err(AppError::not_found("Not in your cloud library")) };
+    let dir = user_dir(&st, &u.id, "User music storage not configured")?;
+    let rel = rel.filter(|r| !r.is_empty()).unwrap_or_else(|| b.filename.clone());
+    let path = safe_join(&dir, &rel).ok_or_else(|| AppError::forbidden("Access denied"))?;
+    if path.is_file() {
+        let f = fields.clone();
+        let p = path.clone();
+        let written = tokio::task::spawn_blocking(move || -> Result<bool, String> {
+            let mut magic = [0u8; 2];
+            use std::io::Read;
+            let n = std::fs::File::open(&p).and_then(|mut h| h.read(&mut magic)).map_err(|e| e.to_string())?;
+            if n == 2 && magic == [0x1f, 0x8b] {
+                return Ok(false);
+            }
+            lumisound_media::tags::write(&p, &f).map(|_| true)
+        })
+        .await
+        .map_err(|e| AppError::internal(e.to_string()))?;
+        match written {
+            Ok(w) => tracing::info!("retag_music: {rel} for user {} (file tags written: {w})", u.id),
+            // The row still changes: that is what the apps show.
+            Err(e) => tracing::warn!("retag_music: couldn't write tags into {rel} for user {}: {e}", u.id),
+        }
+    }
+    sqlx::query(
+        "UPDATE ios_user_music_metadata SET title = COALESCE($3, title), artist = COALESCE($4, artist), album = COALESCE($5, album), \
+           genre = COALESCE($6, genre), year = COALESCE($7, year) WHERE user_id = $1 AND id = $2",
+    )
+    .bind(&u.id)
+    .bind(&id)
+    .bind(&fields.title)
+    .bind(&fields.artist)
+    .bind(&fields.album)
+    .bind(&fields.genre)
+    .bind(&fields.year)
+    .execute(&st.db)
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]

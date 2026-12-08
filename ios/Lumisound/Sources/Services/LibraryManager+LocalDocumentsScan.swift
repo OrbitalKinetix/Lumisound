@@ -469,6 +469,7 @@ extension LibraryManager {
                 favoriteSongIDs.insert(survivor.id)
                 persistence.saveFavorites(favoriteSongIDs)
             }
+            VaultPlaylistStash.shared.rekey(from: song.id, to: survivor.id)
             var playlistsChanged = false
             for i in playlists.indices {
                 guard let pos = playlists[i].songIDs.firstIndex(of: song.id) else { continue }

@@ -230,7 +230,8 @@ final class LibraryManager: ObservableObject {
         self.artwork = artwork
         Self.shared = self
         favoriteSongIDs = persistence.loadFavorites()
-        playlists = persistence.loadPlaylists()
+        // Private Vault playlists stay out of the list until the vault opens.
+        playlists = VaultPlaylistStash.shared.split(persistence.loadPlaylists())
         // Show last session's library moments after launch — see
         // `loadPersistedSnapshot`. Fired as a Task (not awaited here) since
         // `init` runs before SwiftUI's first frame — awaiting inline would

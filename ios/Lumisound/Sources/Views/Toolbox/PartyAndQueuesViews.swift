@@ -193,6 +193,8 @@ struct SavedQueuesView: View {
     @State private var queues: [SavedQueueInfo] = []
     @State private var naming = false
     @State private var name = ""
+    @State private var renaming: SavedQueueInfo?
+    @State private var newName = ""
 
     var body: some View {
         LKPage(title: "Saved Queues", subtitle: "Keep a queue to come back to, with where you were in it.", icon: "list.bullet.rectangle", tint: .green) {
@@ -205,6 +207,7 @@ struct SavedQueuesView: View {
             if queues.isEmpty {
                 LKEmpty(icon: "list.bullet.rectangle", title: "No saved queues", tint: .green)
             } else {
+                LKNote("Long-press a queue to rename, replace or delete it.", inset: 0)
                 LKCard {
                     ForEach(queues, id: \.id) { q in
                         Button { Task { await restore(q) } } label: {
@@ -213,6 +216,10 @@ struct SavedQueuesView: View {
                         }
                         .buttonStyle(LKRowLinkStyle())
                         .contextMenu {
+                            Button("Rename", systemImage: "pencil") {
+                                newName = q.name
+                                renaming = q
+                            }
                             Button("Replace with current queue", systemImage: "arrow.triangle.2.circlepath") {
                                 _ = queueUpdate(id: q.id, items: currentItems(), currentIndex: UInt32(max(0, player.currentIndex)), position: player.position)
                                 reload()
@@ -232,6 +239,15 @@ struct SavedQueuesView: View {
                 ToastCenter.shared.show("Queue saved", category: .success, icon: "checkmark")
             }
             Button("Cancel", role: .cancel) {}
+        }
+        .alert("Rename queue", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("Name", text: $newName)
+            Button("Rename") {
+                let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let q = renaming, !trimmed.isEmpty, queueRename(id: q.id, name: trimmed) { reload() }
+                renaming = nil
+            }
+            Button("Cancel", role: .cancel) { renaming = nil }
         }
     }
 

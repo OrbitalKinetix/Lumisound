@@ -171,6 +171,31 @@ final class ScreenshotTests: XCTestCase {
         snap("47-queue-scrolled")
     }
 
+    /// The Toolbox hub and its screens, each opened straight from launch
+    /// (`-LumisoundScreenshotTool <page>`, see ScreenshotMode). Nothing is
+    /// signed in, so server-backed screens (Explore, Release Radar, Party)
+    /// show their signed-out state. Workflow input `tests: toolbox`.
+    func testCaptureToolboxScreens() {
+        seedDemoLibrary()
+        let pages = ["toolbox", "explore", "downloads", "queues", "vault", "conversion", "tags",
+                     "filter", "flowsort", "history", "party", "tracklist", "offload", "radar"]
+        for (i, page) in pages.enumerated() {
+            app.terminate()
+            sleep(2)
+            app.launchArguments = ["-LumisoundScreenshotMode", "-selected_tab", "0", "-LumisoundScreenshotTool", page]
+            app.launch()
+            continueWithoutAccount()
+            // The sheet opens 1.5 s after the launch screen goes.
+            sleep(5)
+            snap("\(50 + i)-tool-\(page)")
+            if page == "toolbox" || page == "conversion" || page == "downloads" {
+                app.swipeUp()
+                sleep(2)
+                snap("\(50 + i)-tool-\(page)-scrolled")
+            }
+        }
+    }
+
     /// Pass 1: the app scans the demo library and ScreenshotMode seeds play
     /// history, favorites and playlists. Seeding is idempotent, so every
     /// test can start with this.
