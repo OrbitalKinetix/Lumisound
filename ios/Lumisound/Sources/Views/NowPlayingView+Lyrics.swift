@@ -17,7 +17,7 @@ extension NowPlayingView {
                             .frame(maxWidth: .infinity, alignment: .center)
                             .padding(.vertical, 20)
                     } else {
-                        NowPlayingLyricsBody(lines: lyricsLines)
+                        LyricsWithExtras(lines: lyricsLines)
                     }
                 }
                 .padding(.top, 8)
@@ -52,6 +52,7 @@ extension NowPlayingView {
                         // just when `lyricsLines` is empty), since it's also
                         // how an existing fetched/imported guess gets
                         // cross-checked and re-timed against the real track.
+                        LyricsExtrasMenu(lines: lyricsLines)
                         Button {
                             ariaLyricsSong = player.currentSong
                         } label: {
@@ -97,5 +98,77 @@ private struct NowPlayingLyricsBody: View {
         LyricsView(lines: lines, currentPosition: outputHeardPosition(positionSecs: progress.position, engineClock: player.isUsingRustEngine), isPlaying: player.isPlaying)
             .frame(height: 260)
             .clipped()
+    }
+}
+
+// MARK: - Romanized / translated lyrics
+
+/// Off, sung lyrics with a romanized line under each (Japanese, Korean,
+/// Chinese, Cyrillic, Greek, …: core romanize.rs, on-device), or with a
+/// translation (Gemini through the bridge, cached per song).
+enum LyricsExtraMode: String { case off, romanized, translated }
+
+private struct LyricsExtrasMenu: View {
+    let lines: [LrcLine]
+    @AppStorage("lyrics.extraMode") private var mode = LyricsExtraMode.off.rawValue
+
+    var body: some View {
+        if !lines.isEmpty {
+            Menu {
+                Picker("Show", selection: $mode) {
+                    Text("Lyrics only").tag(LyricsExtraMode.off.rawValue)
+                    if lyricsHasForeignScript(lines: lines.map(\.text)) {
+                        Text("With romanization").tag(LyricsExtraMode.romanized.rawValue)
+                    }
+                    Text("With translation").tag(LyricsExtraMode.translated.rawValue)
+                }
+            } label: {
+                Label("Translate", systemImage: "character.bubble")
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.dynamicAccent)
+            }
+        }
+    }
+}
+
+private struct LyricsWithExtras: View {
+    let lines: [LrcLine]
+    @EnvironmentObject private var player: AudioPlayerManager
+    @AppStorage("lyrics.extraMode") private var mode = LyricsExtraMode.off.rawValue
+    @State private var shown: [LrcLine] = []
+
+    var body: some View {
+        NowPlayingLyricsBody(lines: shown.isEmpty ? lines : shown)
+            .task(id: "\(player.currentSong?.id ?? "")|\(mode)|\(lines.count)") { await build() }
+    }
+
+    private func build() async {
+        let texts = lines.map(\.text)
+        var extra: [String?] = []
+        switch LyricsExtraMode(rawValue: mode) ?? .off {
+        case .off:
+            shown = []
+            return
+        case .romanized:
+            extra = await Task.detached(priority: .userInitiated) { lyricsRomanize(lines: texts) }.value
+            // Chinese characters and kanji need a dictionary: the bridge
+            // romanizes those lines (cached per song).
+            let needsBridge = zip(texts, extra).contains { text, r in r == nil && text.unicodeScalars.contains { $0.value >= 0x2E80 } }
+            if needsBridge, let id = player.currentSong?.id,
+               let t = await lyricsTranslate(songId: id, lines: texts, language: "en", translate: false), t.romanized.count == extra.count {
+                extra = zip(extra, t.romanized).map { $0 ?? $1 }
+            }
+        case .translated:
+            guard let id = player.currentSong?.id else { return }
+            let lang = Locale.preferredLanguages.first.map { String($0.prefix(2)) } ?? "en"
+            if let t = await lyricsTranslate(songId: id, lines: texts, language: lang, translate: true) {
+                extra = t.translated.map { Optional($0) }
+            }
+        }
+        guard extra.count == lines.count else { shown = []; return }
+        shown = zip(lines, extra).map { line, more in
+            guard let more, !more.isEmpty, more != line.text else { return line }
+            return LrcLine(time: line.time, text: line.text + "\n" + more)
+        }
     }
 }

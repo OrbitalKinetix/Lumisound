@@ -23,6 +23,10 @@ pub mod radio;
 pub mod haptics;
 pub mod passkeys;
 pub mod eq;
+pub mod explore;
+pub mod extras;
+pub mod party;
+pub mod webplayer;
 
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -43,6 +47,10 @@ pub fn router(state: AppState) -> Router {
         .merge(haptics::routes())
         .merge(eq::routes())
         .merge(passkeys::routes())
+        .merge(explore::routes())
+        .merge(extras::routes())
+        .merge(party::routes())
+        .merge(webplayer::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(axum::extract::DefaultBodyLimit::max(256 * 1024 * 1024))

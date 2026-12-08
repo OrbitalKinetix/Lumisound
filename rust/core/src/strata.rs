@@ -1473,6 +1473,9 @@ fn settings(page: &str, v: &Values) -> StrataScreen {
                 page_link("about", "About", "info.circle", "Version, updates, help"),
             ]),
             controls("more", Some("Everything else"), vec![
+                link("toolbox", "Toolbox", "wrench.and.screwdriver", StrataAction::OpenClassic { page: "toolbox".into() }),
+                link("dlcenter", "Download Center", "tray.and.arrow.down", StrataAction::OpenClassic { page: "downloads".into() }),
+                link("explore", "Explore", "safari", StrataAction::OpenClassic { page: "explore".into() }),
                 link("classic", "More settings", "gearshape.2", StrataAction::OpenClassic { page: "all".into() }),
             ]),
         ]),

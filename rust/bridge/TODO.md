@@ -3,6 +3,17 @@
 Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 
 
+## Done (2026-12-07/08) — Toolbox feature set
+- `routes/extras.rs`: `/api/hook` (YouTube most-replayed), `/api/chapters`, `/api/lyrics/translate` (Gemini,
+  30/h, 7-day cache), `/api/tracklist/ocr` (20/h), `/api/musicbrainz/lookup` (1 req/s).
+- `routes/explore.rs`: `/api/ytm/browse|search|charts|moods|new-releases` (30-min cache), `POST /api/radar`.
+- `routes/party.rs` + `static/partyweb` (Rust→WASM guest page at `/party/{code}`), `routes/webplayer.rs` +
+  `static/webplayer` (`/web`), `/user/music/web-stream` (ticket auth, plain copies cached 1 h).
+- `lms3_cloud::convert_uploaded`: uploads become Lumisound Audio on the server. `media.rs`: `source=web` links.
+- Migrations 0013 (core extras) and 0014 (radar + party).
+- Open: rebuild the WASM pages with `sh partyweb/build.sh` / `sh webplayer/build.sh` from rust/ when their
+  sources change (the bridge embeds the built files).
+
 ## Done (2026-12-07) — Auto EQ self-training (`eqtrain.rs`, `routes/eq.rs`)
 - Background job: 2 min after start, then every 6 h; retrains when there's no model,
   ≥ 50 (or 3%) more/fewer measured tracks, or a week old with any change.

@@ -540,7 +540,7 @@ const SETTING_COLS: &[&str] = &[
     "albums_per_row", "bg_animation", "bg_opacity", "bg_enabled", "bg_blur_radius", "bg_shuffle_interval", "preferred_audio_format",
     "download_path", "car_mode_enabled", "library_artists_columns", "now_playing_artwork_style", "now_playing_seeker_style",
     "earned_badges_json", "extra_settings_json", "play_history_json", "smart_playlists_json", "tracked_playlists_json",
-    "bookmarks_json", "bpm_by_source_track_id_json",
+    "bookmarks_json", "bpm_by_source_track_id_json", "core_extras_json",
 ];
 
 /// `_build_sync_snapshot`, as one query.
@@ -594,6 +594,7 @@ async fn build_snapshot<'e, E: sqlx::PgExecutor<'e>>(db: E, user_id: &str) -> Ap
         "tracked_playlists_json": g("tracked_playlists_json"),
         "bookmarks_json": g("bookmarks_json"),
         "bpm_by_source_track_id_json": g("bpm_by_source_track_id_json"),
+        "core_extras_json": g("core_extras_json"),
     }))
 }
 

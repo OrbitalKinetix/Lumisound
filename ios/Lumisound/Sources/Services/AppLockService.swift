@@ -24,13 +24,49 @@ final class AppLockService: ObservableObject {
 
     @Published private(set) var isAuthenticating = false
 
+    /// Seconds away before it locks (0 = straight away). Core-backed.
+    @Published var graceSecs: UInt32 {
+        didSet { if graceSecs != oldValue { core.setGraceSecs(secs: graceSecs) } }
+    }
+
+    /// Blur Lumisound in the app switcher. Core-backed.
+    @Published var blurInSwitcher: Bool {
+        didSet { if blurInSwitcher != oldValue { core.setBlurInSwitcher(on: blurInSwitcher) } }
+    }
+
+    static let graceChoices: [UInt32] = appLockGraceChoices()
+
+    static func graceLabel(_ secs: UInt32) -> String {
+        switch secs {
+        case 0: return "Right away"
+        case ..<3600: return "After \(secs / 60) min"
+        default: return "After \(secs / 3600) hour\(secs >= 7200 ? "s" : "")"
+        }
+    }
+
     init() {
         let legacy = UserDefaults.standard.object(forKey: Self.legacyEnabledKey) as? Bool
         core = AppLock(legacyEnabled: legacy)
         let s = core.state()
         isEnabled = s.enabled
         isUnlocked = s.unlocked
+        graceSecs = core.graceSecs()
+        blurInSwitcher = !s.enabled || core.blursInSwitcher()
         Self.shared = self
+    }
+
+    /// The switcher snapshot is blurred unless App Lock is on and the
+    /// listener turned the blur off.
+    var shouldBlurSnapshot: Bool { !isEnabled || blurInSwitcher }
+
+    /// The app went to the background: starts the auto-lock timer.
+    func wentToBackground() {
+        apply(core.wentToBackground(now: Date().timeIntervalSince1970))
+    }
+
+    /// The app is back: locks if it was away longer than the timer.
+    func cameToForeground() {
+        apply(core.cameToForeground(now: Date().timeIntervalSince1970))
     }
 
     private func apply(_ s: AppLockState) {
@@ -54,7 +90,7 @@ final class AppLockService: ObservableObject {
         }
     }
 
-    /// Called when the app goes to the background.
+    /// Lock now (Shortcuts "Lock Lumisound", the lock button).
     func lock() {
         apply(core.lock())
     }

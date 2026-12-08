@@ -57,6 +57,11 @@ struct LumenYouView: View {
                         LumenNavRow(title: "Library Health", systemImage: "stethoscope", tint: LumenPalette.success)
                     }
                     .buttonStyle(.plain)
+                    Divider().overlay(LumenPalette.hairline).padding(.leading, 48)
+                    NavigationLink(value: LumenRoute.toolbox) {
+                        LumenNavRow(title: "Toolbox", systemImage: "wrench.and.screwdriver.fill", tint: LumenPalette.azure)
+                    }
+                    .buttonStyle(.plain)
                     if carModeEnabled {
                         Divider().overlay(LumenPalette.hairline).padding(.leading, 48)
                         Button {

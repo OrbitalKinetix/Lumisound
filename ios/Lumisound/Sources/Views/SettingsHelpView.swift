@@ -61,6 +61,133 @@ struct SettingsHelpView: View {
     // MARK: — Category Data
 
     private static let categories: [HelpCategory] = [
+        HelpCategory(icon: "wrench.and.screwdriver", title: "Toolbox & New Tools", topics: [
+            HelpTopic(
+                icon: "wrench.and.screwdriver",
+                title: "The Toolbox",
+                body: "The Toolbox gathers the newer tools in one place. Find it in Settings (Classic), on the You tab (Lumen) or under Settings → Everything else (Strata). Song-level tools are in every song's menu under Song Tools."
+            ),
+            HelpTopic(
+                icon: "safari",
+                title: "Explore",
+                body: "Explore shows YouTube Music charts (pick a country), moods & genres, new releases, and artist, album and playlist pages. Tap a song to play it and the rest of the list queues after it; long-press to download just that song. On an album or playlist page, Download all queues every song in the Download Center; on an artist page it downloads their top songs. Search finds artists, albums and playlists."
+            ),
+            HelpTopic(
+                icon: "dot.radiowaves.left.and.right",
+                title: "Release Radar",
+                body: "Release Radar checks the 40 artists you play most for albums, singles and EPs from this year and last, and marks the ones that appeared in the past week as New. Pull down to check again. It refreshes on its own twice a day at most."
+            ),
+            HelpTopic(
+                icon: "arrow.down.circle",
+                title: "Download Center",
+                body: "Everything downloading, waiting, failed or finished today, in one list. Long-press a download to pause, resume, move it to the front or cancel it; Retry all tries every failed one again. When to download: Any time, Wi-Fi + charging, or Overnight (midnight to 6 am, on Wi-Fi). A single song always starts straight away; batches bigger than your chosen size wait for the schedule. The cellular limit makes songs bigger than that many megabytes wait for Wi-Fi."
+            ),
+            HelpTopic(
+                icon: "square.and.arrow.down",
+                title: "Downloading links and Share to Lumisound",
+                body: "Paste a link in the Download Center, or tap Share in Safari, YouTube, SoundCloud or almost any app and choose Lumisound. YouTube, YouTube Music, SoundCloud and Bandcamp links work, and so do most other music sites. A playlist or album link downloads every song in it. Shared links are picked up the next time you open Lumisound."
+            ),
+            HelpTopic(
+                icon: "waveform.badge.play",
+                title: "Preview the Chorus",
+                body: "Preview the Chorus in a song's menu plays 15 seconds from the part of the song people replay most (for YouTube songs) or the loudest repeated section (for your files). Whatever was playing pauses and picks up again afterwards. Play from the Chorus plays the song itself, starting at that part."
+            ),
+            HelpTopic(
+                icon: "star",
+                title: "Ratings",
+                body: "Song Tools → Rate gives a song one to five stars; tap the same star again to clear it. Shuffle and smart playlists pick higher-rated songs more often, and Filter Library can show only songs rated four stars or more."
+            ),
+            HelpTopic(
+                icon: "scissors.badge.ellipsis",
+                title: "Start & End Points",
+                body: "Song Tools → Start & End Points sets where a song starts and stops every time it plays, to skip a long intro, a skit or a quiet outro. While the song is playing, Use the current position takes the point from where you are. Play in full removes them."
+            ),
+            HelpTopic(
+                icon: "square.stack.3d.up",
+                title: "Other Versions",
+                body: "Lumisound groups remixes, live versions, acoustic, sped-up, slowed and other versions of the same song. When a song has others, Song Tools → Other Versions lists them; tap one to play it. Long-press a version that isn't really the same song to unlink it."
+            ),
+            HelpTopic(
+                icon: "waveform.path.ecg",
+                title: "Song Insights",
+                body: "Song Tools → Song Insights shows tempo, key (with its Camelot code for DJ mixing), loudness in LUFS, dynamic range, an energy curve, the file's format and the highest frequency it really contains. The quality check tells you when a file was made from a lower-quality source, for example a 320 kbps file that sounds like 128 kbps."
+            ),
+            HelpTopic(
+                icon: "list.number",
+                title: "Mix chapters",
+                body: "Long YouTube mixes that list their songs show the current one under the progress bar in Now Playing, with buttons to jump to the next or previous song. For a long file of your own, Song Tools → Chapters takes a pasted tracklist with times like 12:30 Artist - Title."
+            ),
+            HelpTopic(
+                icon: "character.bubble",
+                title: "Lyrics translation and romanization",
+                body: "In Now Playing's lyrics, Translate shows each line with a romanized version (Japanese kana, Korean, Russian and Greek are worked out on your iPhone; Chinese and kanji need a connection) or a translation into your iPhone's language (needs a connection; each song is translated once and remembered)."
+            ),
+            HelpTopic(
+                icon: "list.bullet.rectangle",
+                title: "Saved Queues",
+                body: "Toolbox → Saved Queues keeps your current queue, including which song you were on and where in it. Tap a saved queue to pick up exactly there. Long-press to replace it with the current queue or delete it. Private Vault songs are never saved in a queue."
+            ),
+            HelpTopic(
+                icon: "text.viewfinder",
+                title: "Import a Tracklist",
+                body: "Paste a list of songs (one per line, with or without times or numbers), or pick a screenshot of one. Lumisound matches each line to your library, can look up the rest online, and creates a playlist; songs that aren't in your library download into it."
+            ),
+            HelpTopic(
+                icon: "party.popper",
+                title: "Party Requests",
+                body: "Start a party and guests scan the QR code (or open the link) to search and request songs from their phone's browser, without an app or account. Requests appear in Party Requests: add them to your queue or decline them, or switch on Add requests automatically. You choose how many songs each guest can request. Parties end after 12 hours, or when you end them."
+            ),
+            HelpTopic(
+                icon: "point.topleft.down.to.point.bottomright.curvepath",
+                title: "Flow Sort",
+                body: "Flow Sort reorders a playlist so each song leads smoothly into the next by tempo, key and energy. Build & cool rises to a peak and winds down, Keep rising builds the whole way, and Smoothest only minimises the jumps. It shows how smooth the playlist is now and after. Undo it from Playlist History."
+            ),
+            HelpTopic(
+                icon: "clock.arrow.circlepath",
+                title: "Playlist History and locking",
+                body: "Every change to a playlist (songs added, removed or reordered, renamed, restored) is kept. Toolbox → Playlist History & Lock lists the versions; Restore puts a playlist back the way it was. Lock this playlist stops any change, including deleting it, until you unlock it."
+            ),
+            HelpTopic(
+                icon: "line.3.horizontal.decrease.circle",
+                title: "Filter Library",
+                body: "Filter Library narrows your library by where songs came from, their real quality, file format, whether they're locked Lumisound Audio, whether they're on your iPhone or only in the cloud, never played, added this week, or rated four stars or more. Each chip shows how many songs it matches. Save as playlist keeps the result."
+            ),
+            HelpTopic(
+                icon: "tag",
+                title: "Tag Editor",
+                body: "Choose one song or many. Fields you leave empty aren't changed, and with several songs the title and track number stay as they are. Suggest from MusicBrainz looks up the song's official title, artist, album, year, track number, genre and cover art; tap a suggestion to fill the fields, then Save tags. Locked Lumisound Audio files can't be retagged this way."
+            ),
+            HelpTopic(
+                icon: "square.and.arrow.up.on.square",
+                title: "Export",
+                body: "Song Tools → Export saves a song as its original file (Lumisound Audio is turned back into a normal file), as lossless FLAC, or as WAV, with its tags and artwork, and opens the share sheet. FLAC can't make a lossy song sound better; the export screen says when that's the case."
+            ),
+            HelpTopic(
+                icon: "lock.rectangle.stack",
+                title: "Private Vault",
+                body: "Move a song to the Private Vault from its menu. Vault songs leave your library, search, playlists, widgets, Siri, Discord and listening activity. Open the vault with Face ID (Toolbox or Settings → Privacy) to play them; it closes again when you leave it, and the Lock Lumisound Shortcut closes it too."
+            ),
+            HelpTopic(
+                icon: "icloud.and.arrow.up",
+                title: "Smart Offload",
+                body: "Smart Offload frees space by removing the iPhone's copy of songs that are in your cloud library and haven't been played for the number of days you choose, or the oldest-played ones when music goes over your storage limit. Favourites (optional), songs added in the last two weeks, songs not in the cloud, Always Keep on iPhone songs and Private Vault songs are never offloaded. Check what would go shows the plan before anything is removed. Bring them back downloads every offloaded song to where it was, in the same playlists."
+            ),
+            HelpTopic(
+                icon: "waveform.badge.exclamationmark",
+                title: "Lumisound Audio conversion",
+                body: "Your songs turn into Lumisound Audio in the background a few at a time. Toolbox → Lumisound Audio Conversion lets you pause it or run it only while charging, and set the battery level below which it waits when unplugged. It also waits while the iPhone is hot or in Low Power Mode. Songs that didn't convert are listed with why; Retry tries again, Keep as is leaves a song in its own format."
+            ),
+            HelpTopic(
+                icon: "desktopcomputer",
+                title: "Web Player",
+                body: "Open your server's address followed by /web in any computer's browser and sign in with your Lumisound account to play your cloud library, with search, shuffle and your playlists. Space plays and pauses; media keys work."
+            ),
+            HelpTopic(
+                icon: "timer",
+                title: "App Lock timer and switcher privacy",
+                body: "With App Lock on, Lock after chooses whether Lumisound locks as soon as you leave it or after 1, 5, 15 or 60 minutes away. Hide in app switcher blurs Lumisound's preview in the app switcher. The Shortcuts app has a Lock Lumisound action for automations such as when you leave home."
+            ),
+        ]),
         HelpCategory(icon: "house.fill", title: "Home", topics: [
             HelpTopic(
                 icon: "square.grid.2x2.fill",

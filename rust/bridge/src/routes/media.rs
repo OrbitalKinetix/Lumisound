@@ -108,7 +108,8 @@ pub async fn reject_ssrf(url: &str) -> ApiResult<()> {
 }
 
 async fn target_for(source: &str, id: &str, url: &Option<String>) -> ApiResult<String> {
-    if source == "soundcloud" || source == "bandcamp" {
+    // "web": a link from any other site yt-dlp can read (Audiomack, Mixcloud, Vimeo…).
+    if source == "soundcloud" || source == "bandcamp" || source == "web" {
         let u = url.clone().filter(|u| !u.is_empty()).ok_or_else(|| AppError::bad_request(format!("url parameter required for {source} source")))?;
         reject_ssrf(&u).await?;
         Ok(u)

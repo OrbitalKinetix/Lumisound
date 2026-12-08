@@ -1,5 +1,23 @@
 # ios — to do
 
+## Done (2026-12-07/08) — Toolbox feature set (thin Swift over the core)
+- `Services/FeatureTools.swift`: SongToolsCenter, DeviceConditions, HookPreviewPlayer (preview + Play from
+  the Chorus), DownloadCenterRunner (core `dl_next` → normal download path, share inbox drain, playlist
+  targets), ConversionGate, SongStartHooks (chapters, stream start points, party now-playing), PartyHost,
+  StreamPlay. `OffloadService.swift`, `LibraryManager+PlaylistGuard.swift` (lock + history on every edit).
+- `Views/Toolbox/`: ToolboxView (hub, Private Vault, Smart Offload, conversion report), DownloadCenterView,
+  ExploreView (+ YtmPageView, Release Radar), PartyAndQueuesViews (party, tracklist import, saved queues),
+  LibraryToolsViews (filters, tag editor, Flow Sort, playlist history), SongToolsSheet (rate, start/end,
+  versions, insights, chapters, export). Reached from Settings (Classic), You + Library (Lumen), Strata
+  settings; song menu → Song Tools.
+- `LumisoundShare/` Share extension (`com.lumisound.ios.share`, App Group only, no core): drops shared
+  text into `<group>/ShareInbox/*.txt`.
+- Hooks: vault filter + versions index in `rebuildAllSongs`, cue start in `SilenceTrimService.openingOffset`,
+  cue end in the SponsorBlock tick, chapter strip under the scrubber, lyrics romanize/translate, App Lock
+  timer + blur + "Lock Lumisound" intent, conversion pass gated and reported.
+- Open: SwiftUI views were only parsed on Linux; check the CI Xcode log (all errors) on the first build.
+  See TASKS-2026-12-07-features.md "what's left".
+
 ## Done (2026-12-07) — Auto EQ learns from the cloud library
 - All logic in Rust (core `engine/eq.rs`, media `eqmodel.rs`, bridge `eqtrain.rs`); the core
   fetches the model by itself. Swift only shows `eqModelSummary()` under the Auto EQ

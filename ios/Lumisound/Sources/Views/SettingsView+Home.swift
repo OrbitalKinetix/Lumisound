@@ -612,6 +612,9 @@ extension SettingsView {
             if let error = library.errorMessage {
                 LKBanner(icon: "exclamationmark.triangle.fill", text: error, tint: AppTheme.warning)
             }
+            LKCard {
+                LKLink(icon: "wrench.and.screwdriver", tint: .teal, title: "Toolbox", subtitle: "Explore, Download Center, saved queues, parties, tag editor and more") { ToolboxView() }
+            }
             LKCard(title: "Keep it clean") {
                 LKLink(icon: "heart.text.square", tint: .pink, title: "Library Health", subtitle: "Missing tags, low bitrate, duplicates and broken files at a glance") { LibraryHealthView() }
                 LKDivider()
@@ -872,8 +875,22 @@ extension SettingsView {
     private var privacyPage: some View {
         page(.privacy) {
             if appLock.biometryAvailable() {
-                LKCard(title: "App lock", footer: "Lumisound asks for \(appLock.biometryTypeName) whenever it comes back from the background.") {
+                LKCard(title: "App lock", footer: "Lumisound asks for \(appLock.biometryTypeName) when it comes back after the time you choose. The Shortcuts app has a \"Lock Lumisound\" action for automations.") {
                     LKToggle(icon: "lock.shield", tint: .red, title: "Require \(appLock.biometryTypeName)", isOn: $appLock.isEnabled)
+                    if appLock.isEnabled {
+                        LKDivider()
+                        LKControlRow(icon: "timer", tint: .orange, title: "Lock after") {
+                            Picker("Lock after", selection: $appLock.graceSecs) {
+                                ForEach(AppLockService.graceChoices, id: \.self) { Text(AppLockService.graceLabel($0)).tag($0) }
+                            }
+                            .labelsHidden()
+                        }
+                        LKDivider()
+                        LKToggle(icon: "eye.slash", tint: .indigo, title: "Hide in app switcher", isOn: $appLock.blurInSwitcher)
+                    }
+                }
+                LKCard {
+                    LKLink(icon: "lock.rectangle.stack", tint: .purple, title: "Private Vault", subtitle: "Songs and playlists only you can open") { PrivateVaultView() }
                 }
             } else {
                 LKBanner(icon: "lock.slash", text: "This device has no Face ID or Touch ID set up, so App Lock isn't available.", tint: AppTheme.warning)

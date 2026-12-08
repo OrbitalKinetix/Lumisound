@@ -23,6 +23,7 @@ extension AudioPlayerManager {
     /// Each position tick: jump past a part to skip (each once per play;
     /// going back into one plays it).
     func checkSponsorBlockSkip() {
+        checkCueEnd()
         guard isPlaying, !isCrossfading, let url = currentSong?.url, !url.isFileURL else { return }
         let length = duration > 0 ? duration : (currentSong?.duration ?? 0)
         guard let skip = sponsorblockSkip(url: url.absoluteString, position: position, duration: length) else { return }
@@ -31,5 +32,14 @@ extension AudioPlayerManager {
         // gapless, radio and repeat all behave as at a natural end).
         seek(to: skip.endOfTrack ? max(0, length - 0.25) : skip.to)
         ToastCenter.shared.show(skip.label, icon: "forward.fill")
+    }
+
+    /// The song's own end point (Start & End): move on as at a natural end.
+    private func checkCueEnd() {
+        guard isPlaying, !isCrossfading, let song = currentSong else { return }
+        let length = duration > 0 ? duration : song.duration
+        guard length > 10, cueShouldEnd(songId: song.id, position: position, duration: length) else { return }
+        appLog("Start & End: \"\(song.displayName)\" ends at \(Int(position))s", category: "audio")
+        seek(to: max(0, length - 0.25))
     }
 }

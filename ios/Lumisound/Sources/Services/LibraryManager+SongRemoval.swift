@@ -240,7 +240,14 @@ extension LibraryManager {
             let imported = self.importedSongs
 
             let (combined, artists, albums, genres, byID, byArtist, byAlbum, byGenre) = await Task.detached(priority: .userInitiated) {
-                let combined = (media + imported).sortedByDisplayName()
+                // Private Vault: vaulted songs stay out of the library, search
+                // and playlist views until they're opened from the vault.
+                let everything = media + imported
+                let hidden = vaultMask(songIds: everything.map(\.id))
+                let visible = hidden.contains(true) ? zip(everything, hidden).filter { !$0.1 }.map(\.0) : everything
+                let combined = visible.sortedByDisplayName()
+                // Song Versions groups remixes/live/sped-up cuts of the same song.
+                _ = versionsIndexSet(songs: everything.map { VersionSong(id: $0.id, title: $0.title, artist: $0.artist, duration: $0.duration) })
                 let artists = Array(Set(combined.map(\.artistName))).sorted()
                 // `groupableAlbumName` (not `albumName`) so folder-name-inferred
                 // pseudo-albums collapse into the same "Unknown Album" bucket as

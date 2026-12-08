@@ -11,7 +11,25 @@ const DOC: &str = "app_lock";
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 struct Persisted {
     enabled: bool,
+    /// Lock only after the app was away this long (0 = straight away).
+    #[serde(default)]
+    grace_secs: u32,
+    /// Blur the app in the app switcher (on by default with App Lock).
+    #[serde(default)]
+    no_blur: bool,
 }
+
+/// Auto-lock choices offered in Settings (seconds).
+pub const GRACE_CHOICES: [u32; 5] = [0, 60, 300, 900, 3600];
+
+/// The auto-lock choices for Settings, in seconds.
+#[uniffi::export]
+pub fn app_lock_grace_choices() -> Vec<u32> {
+    GRACE_CHOICES.to_vec()
+}
+
+/// When the app last went to the background (unix seconds; in memory).
+static AWAY_SINCE: Mutex<Option<f64>> = Mutex::new(None);
 
 #[derive(uniffi::Record, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AppLockState {
@@ -35,7 +53,7 @@ impl AppLock {
             store::load::<Persisted>(DOC).enabled
         } else {
             let e = legacy_enabled.unwrap_or(false);
-            store::save(DOC, &Persisted { enabled: e });
+            store::save(DOC, &Persisted { enabled: e, ..Default::default() });
             e
         };
         std::sync::Arc::new(Self { st: Mutex::new(AppLockState { enabled, unlocked: !enabled, authenticating: false }) })
@@ -51,8 +69,54 @@ impl AppLock {
         let mut s = self.st.lock().unwrap();
         s.enabled = enabled;
         s.unlocked = !enabled;
-        store::save(DOC, &Persisted { enabled });
+        let p = store::load::<Persisted>(DOC);
+        store::save(DOC, &Persisted { enabled, ..p });
         *s
+    }
+
+    /// Seconds away before it locks (0 = straight away).
+    pub fn grace_secs(&self) -> u32 {
+        store::load::<Persisted>(DOC).grace_secs
+    }
+
+    pub fn set_grace_secs(&self, secs: u32) {
+        let p = store::load::<Persisted>(DOC);
+        store::save(DOC, &Persisted { grace_secs: secs.min(86_400), ..p });
+    }
+
+    /// Blur Lumisound in the app switcher while App Lock is on.
+    pub fn blurs_in_switcher(&self) -> bool {
+        let p = store::load::<Persisted>(DOC);
+        p.enabled && !p.no_blur
+    }
+
+    pub fn set_blur_in_switcher(&self, on: bool) {
+        let p = store::load::<Persisted>(DOC);
+        store::save(DOC, &Persisted { no_blur: !on, ..p });
+    }
+
+    /// The app went to the background: start the auto-lock timer (locks
+    /// straight away when there's no grace period).
+    pub fn went_to_background(&self, now: f64) -> AppLockState {
+        if self.grace_secs() == 0 {
+            return self.lock();
+        }
+        let mut away = AWAY_SINCE.lock().unwrap();
+        if away.is_none() {
+            *away = Some(now);
+        }
+        self.state()
+    }
+
+    /// The app is back: lock if it was away longer than the grace period.
+    pub fn came_to_foreground(&self, now: f64) -> AppLockState {
+        let since = AWAY_SINCE.lock().unwrap().take();
+        if let Some(t) = since {
+            if now - t >= self.grace_secs() as f64 {
+                return self.lock();
+            }
+        }
+        self.state()
     }
 
     /// App went to the background (or the user asked): lock if enabled.
@@ -102,5 +166,25 @@ mod tests {
         assert!(!l.lock().unlocked);
         assert!(l.begin_authentication());
         assert!(l.finish_authentication(false, false).unlocked, "no passcode on device");
+    }
+
+    #[test]
+    fn grace_period() {
+        let (_g, _d) = store::test_store();
+        let l = AppLock::new(Some(true));
+        assert!(l.begin_authentication());
+        assert!(l.finish_authentication(true, true).unlocked);
+        l.set_grace_secs(300);
+        assert!(l.went_to_background(1000.0).unlocked, "not yet");
+        assert!(l.came_to_foreground(1200.0).unlocked, "back within 5 minutes");
+        l.went_to_background(2000.0);
+        assert!(!l.came_to_foreground(2400.0).unlocked, "away too long");
+        assert!(l.blurs_in_switcher());
+        l.set_blur_in_switcher(false);
+        assert!(!l.blurs_in_switcher());
+        l.set_grace_secs(0);
+        assert!(l.begin_authentication());
+        l.finish_authentication(true, true);
+        assert!(!l.went_to_background(3000.0).unlocked, "straight away");
     }
 }

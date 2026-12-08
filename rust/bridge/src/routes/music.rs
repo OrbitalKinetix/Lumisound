@@ -39,6 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/user/music/artwork-flag", patch(artwork_flag))
         .route("/user/music/waveform", get(get_waveform))
         .route("/user/music/stream", get(stream_music))
+        .route("/user/music/web-stream", get(stream_music_web))
         .route("/user/music/artwork-upload", post(artwork_upload))
         .route("/user/music/artwork", get(music_artwork))
         .route("/user/music/metadata", get(list_metadata))
@@ -656,6 +657,8 @@ async fn upload(State(st): State<AppState>, u: User, Q(q): Q<UploadQ>, req: Requ
         let (st2, uid) = (st.clone(), u.id.clone());
         tokio::spawn(async move { st2.maybe_warn_storage_quota(&uid).await });
     }
+    // Locked uploads become Lumisound Audio right away, not at the next pass.
+    crate::lms3_cloud::convert_uploaded(&st, u.id.clone(), dest.clone());
     let track = track_row(&st, &u.id, &hash).await;
     Ok((
         StatusCode::CREATED,
@@ -762,11 +765,69 @@ async fn legacy_wrap_cached(src: &Path) -> Option<PathBuf> {
 }
 
 async fn stream_music(State(st): State<AppState>, u: User, headers: HeaderMap, Q(q): Q<IdQ>) -> ApiResult<Response> {
-    let (dir, p) = user_file(&st, &u.id, q.path)?;
+    stream_music_for(st, &u.id, headers, q, false).await
+}
+
+/// The Web Player's stream: a ticket in the URL (an `<audio>` element can't
+/// send a Bearer header) and always a plain file a browser plays — LMS3 and
+/// locked files are unwrapped, nothing re-encoded.
+async fn stream_music_web(State(st): State<AppState>, t: SessionOrTicket, headers: HeaderMap, Q(q): Q<IdQ>) -> ApiResult<Response> {
+    stream_music_for(st, &t.user, headers, q, true).await
+}
+
+/// A browser-playable copy of an LMS3 or locked file, kept an hour so the
+/// player's range requests and replays don't unwrap it again. None for
+/// files a browser plays as they are.
+async fn web_plain_copy(src: &Path, name: &str) -> Option<PathBuf> {
+    let is_lms3 = lumisound_media::lms3::is_lms3(src);
+    let locked = !is_lms3 && lumisound_media::lock::is_locked(src);
+    if !is_lms3 && !locked {
+        return None;
+    }
+    let dir = std::env::temp_dir().join("lumi-web-plain");
+    let _ = tokio::fs::create_dir_all(&dir).await;
+    let mtime = std::fs::metadata(src).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+    let key = hex::encode(&sha2::Sha256::digest(format!("{}|{mtime}", src.display()).as_bytes())[..12]);
+    let (src, name, dir2) = (src.to_path_buf(), name.to_string(), dir.clone());
+    tokio::task::spawn_blocking(move || {
+        // Sweep copies older than an hour.
+        if let Ok(rd) = std::fs::read_dir(&dir2) {
+            for e in rd.flatten() {
+                if e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > Duration::from_secs(3600)) {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
+        let ext = if is_lms3 { lumisound_media::lms3_export::export_ext_of(&src)?.to_string() } else { lock::inner_ext(&name)? };
+        let out = dir2.join(format!("{key}.{ext}"));
+        if out.is_file() {
+            let _ = filetime_touch(&out);
+            return Some(out);
+        }
+        let tmp = dir2.join(format!(".{key}-{}.{ext}", uuid::Uuid::new_v4().simple()));
+        let ok = if is_lms3 { lumisound_media::lms3_export::export_to_path(&src, &tmp).is_ok() } else { lumisound_media::lock::unlock_file(&src, &tmp).is_ok() };
+        if !ok || std::fs::rename(&tmp, &out).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            return None;
+        }
+        Some(out)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Mark a cached copy as just used (rewrite its mtime).
+fn filetime_touch(p: &Path) -> std::io::Result<()> {
+    std::fs::File::options().append(true).open(p)?.set_modified(std::time::SystemTime::now())
+}
+
+async fn stream_music_for(st: AppState, user_id: &str, headers: HeaderMap, q: IdQ, plain: bool) -> ApiResult<Response> {
+    let (dir, p) = user_file(&st, user_id, q.path)?;
     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
     let rel = p.strip_prefix(&dir).map(|r| r.to_string_lossy().into_owned()).unwrap_or_default();
     let lufs: Option<Option<f64>> = sqlx::query_scalar("SELECT loudness_lufs FROM ios_user_music_metadata WHERE user_id = $1 AND filename = $2")
-        .bind(&u.id)
+        .bind(user_id)
         .bind(&rel)
         .fetch_optional(&st.db)
         .await
@@ -782,6 +843,14 @@ async fn stream_music(State(st): State<AppState>, u: User, headers: HeaderMap, Q
     // which they unlock as before).
     let wants_transcode = matches!(q.quality.as_deref(), Some("low" | "medium"));
     let mut exported: Option<PathBuf> = None;
+    if plain {
+        if let Some(copy) = web_plain_copy(&serve_path, &name).await {
+            let ext = copy.extension().and_then(|x| x.to_str()).unwrap_or("m4a").to_lowercase();
+            media = audio_media_type(&ext).to_string();
+            name = format!("{}.{ext}", Path::new(&name).file_stem().and_then(|s| s.to_str()).unwrap_or("track").trim_end_matches(".lms"));
+            serve_path = copy;
+        }
+    }
     if lumisound_media::lms3::is_lms3(&serve_path) {
         if wants_transcode {
             let src = serve_path.clone();

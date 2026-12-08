@@ -150,7 +150,13 @@ pub(crate) fn shuffle_with(
     }
 
     // 1. Weighted random order (Efraimidis–Spirakis: key = ln(u) / w, largest first).
-    let mut keyed: Vec<(f64, usize)> = items.iter().enumerate().map(|(i, it)| (rng.unit().ln() / weight(&it.id, plays, skips, now), i)).collect();
+    // Star ratings: 5 stars come up about twice as often, 1 star far less.
+    let stars = crate::extras::ratings_for(items.iter().map(|it| it.id.clone()).collect());
+    let mut keyed: Vec<(f64, usize)> = items
+        .iter()
+        .enumerate()
+        .map(|(i, it)| (rng.unit().ln() / (weight(&it.id, plays, skips, now) * crate::extras::rating_weight_of(stars[i])), i))
+        .collect();
     keyed.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
     let mut rest: VecDeque<usize> = keyed.into_iter().map(|(_, i)| i).collect();
 

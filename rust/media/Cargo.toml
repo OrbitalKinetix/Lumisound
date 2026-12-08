@@ -13,6 +13,8 @@ opus-decoder = "0.1"
 syom = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 rustfft = "6"
+flacenc = { version = "0.4", default-features = false }
+md5 = { package = "md-5", version = "0.10" }
 symphonia = { version = "0.5", default-features = false, features = ["mp1", "mp2", "mp3", "aac", "isomp4", "flac", "wav", "pcm", "ogg", "vorbis", "alac", "adpcm", "aiff", "caf", "mkv"] }
 
 [dev-dependencies]

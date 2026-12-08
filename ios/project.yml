@@ -84,6 +84,7 @@ targets:
         DEVELOPMENT_TEAM: ""
     dependencies:
       - target: LumisoundWidget
+      - target: LumisoundShare
       - framework: RustCore/LumisoundCore.xcframework
         embed: false
       - sdk: Security.framework
@@ -125,6 +126,24 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.lumisound.ios.widget
         INFOPLIST_FILE: LumisoundWidget/Resources/Info.plist
         CODE_SIGN_ENTITLEMENTS: LumisoundWidget/LumisoundWidget.entitlements
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        SKIP_INSTALL: "YES"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+
+  # "Share to Lumisound" (links from any app → Download Center). Tiny on
+  # purpose: no Rust core, it only drops the shared text in the App Group.
+  LumisoundShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LumisoundShare/Sources
+      - path: Shared/AppGroup.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lumisound.ios.share
+        INFOPLIST_FILE: LumisoundShare/Resources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: LumisoundShare/LumisoundShare.entitlements
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ""
         SKIP_INSTALL: "YES"

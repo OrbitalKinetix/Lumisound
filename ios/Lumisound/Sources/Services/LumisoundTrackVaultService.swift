@@ -224,6 +224,8 @@ enum LumisoundTrackVaultService {
         // Whole-file lock/decode work: skip this round while the device is hot
         // (the five-minute loop and background task retry).
         guard await HeatGovernor.waitForHeadroom(job: ".lms conversion pass") else { return }
+        // Paused, charging-only, Low Power Mode or low battery (core convqueue.rs).
+        guard ConversionGate.mayRun() else { return }
         guard let library = LibraryManager.shared else { return }
         let passStartedAt = Date()
         let currentlyPlayingID = AudioPlayerManager.shared?.currentSong?.id
@@ -277,7 +279,8 @@ enum LumisoundTrackVaultService {
         let candidateIDs = Set(conversionState.compactMap { state in
             state.converted || !(state.tagged || state.importable) ? nil : state.id
         })
-        let candidates = library.importedSongs.filter { candidateIDs.contains($0.id) }
+        // Songs that failed recently or that the listener keeps as they are.
+        let candidates = library.importedSongs.filter { candidateIDs.contains($0.id) && convShouldTry(songId: $0.id) }
         LMS3LibraryProgress.shared.refresh()
         guard !candidates.isEmpty else {
             appLog("LumisoundTrackVaultService: conversion pass complete — no candidates, elapsed=\(String(format: "%.2f", Date().timeIntervalSince(passStartedAt)))s", category: "background")
@@ -290,10 +293,21 @@ enum LumisoundTrackVaultService {
             if Task.isCancelled || Date().timeIntervalSince(passStartedAt) > passBudget { break }
             // Re-check heat before every track, not just once per pass.
             guard await HeatGovernor.waitForHeadroom(job: "Lumisound Audio conversion") else { break }
-            if await library.convertToLumisoundExclusiveExtension(songID: song.id, currentlyPlayingID: AudioPlayerManager.shared?.currentSong?.id ?? currentlyPlayingID) {
+            guard ConversionGate.mayRun() else { break }
+            let playingID = AudioPlayerManager.shared?.currentSong?.id ?? currentlyPlayingID
+            let busy = song.id == playingID || AudioPlayerManager.shared?.isInActiveQueue(songID: song.id) == true
+            let started = Date()
+            if await library.convertToLumisoundExclusiveExtension(songID: song.id, currentlyPlayingID: playingID) {
                 converted += 1
-            } else if failedSongIDs.count < 5 {
-                failedSongIDs.append(song.id)
+                convRecordSuccess(songId: song.id, seconds: Date().timeIntervalSince(started))
+            } else {
+                if failedSongIDs.count < 5 { failedSongIDs.append(song.id) }
+                // In the queue isn't a failure: it converts once it's played.
+                if !busy {
+                    let reason = song.url.map { FileManager.default.fileExists(atPath: $0.path) } == false
+                        ? "The file is missing" : "Couldn't convert this file (it may be damaged or in an unusual format)"
+                    convRecordFailure(songId: song.id, title: song.displayName, reason: reason)
+                }
             }
             if (index + 1) % batchSize == 0 {
                 await Task.yield()

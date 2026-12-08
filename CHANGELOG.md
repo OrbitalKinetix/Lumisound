@@ -16,6 +16,33 @@ back to the commit titles, so write them here.
 ## Unreleased
 
 ### Added
+- [iOS] Toolbox (Settings, Lumen's You tab and Strata's settings): one place for Explore, Release Radar, the Download Center, saved queues, parties, the tag editor and the rest of what's new below.
+- [iOS] Explore: YouTube Music charts for 22 countries, moods & genres, new releases, and artist, album and playlist pages. Play anything, or download a whole album, playlist or an artist's top songs in one tap.
+- [iOS] Search for artists, albums and playlists, not only songs (Explore → Search).
+- [iOS] Release Radar: new albums and singles from the artists you play most, with a "New" badge for the past week.
+- [iOS] Download Center: everything downloading or waiting, grouped by album or playlist, with pause, resume, "download next", retry all and cancel.
+- [iOS] Download schedule: big batches can wait for Wi-Fi and charging, or for the night, with a cellular limit and how many download at once. A single song always starts straight away.
+- [iOS] Download links from almost any music site, and share a link to Lumisound from any app with the new Share to Lumisound option. Playlists and albums download every song.
+- [iOS] Preview the Chorus: hear 15 seconds of a song's best part from the song menu without touching your queue, or Play from the Chorus to start the song there.
+- [iOS] Star ratings (Song Tools → Rate). Higher-rated songs come up more in shuffle and smart playlists.
+- [iOS] Start & End Points: skip a song's long intro or outro every time it plays.
+- [iOS] Other Versions: remixes, live takes, sped-up and acoustic cuts of the same song are grouped, with a quick way to switch.
+- [iOS] Song Insights: tempo, key, loudness, dynamic range, an energy curve and a real-quality check that spots files upscaled from lower quality.
+- [iOS] Mix chapters: long YouTube mixes show the current song under the progress bar, with next and previous chapter buttons. Paste a tracklist to add chapters to any long file.
+- [iOS] Lyrics can show a romanized line (Japanese, Korean, Chinese, Russian and Greek) or a translation into your language under each line.
+- [iOS] Saved Queues: keep a queue with your place in it and come back to it later.
+- [iOS] Import a Tracklist: paste a list of songs or pick a screenshot, and get a playlist of what's in your library plus downloads for the rest.
+- [iOS] Party Requests: guests scan a QR code with their phone camera and request songs from a web page, no app needed. Accept them one by one or add them automatically.
+- [iOS] Flow Sort: reorder a playlist so each song leads smoothly into the next, by tempo, key and energy.
+- [iOS] Playlist History: every change to a playlist is kept and can be restored, and playlists can be locked against changes.
+- [iOS] Private Vault: songs you move there disappear from your library, search, widgets, Siri, Discord and listening activity until you open the vault with Face ID.
+- [iOS] App Lock timer (lock right away or after 1 minute to 1 hour), a choice to hide Lumisound in the app switcher, and a "Lock Lumisound" Shortcuts action.
+- [iOS] Filter Library by source, real quality, format, locked or not, on iPhone or cloud only, never played, added this week and rating, and save the result as a playlist.
+- [iOS] Tag Editor: change tags for one song or many at once, with suggestions and cover art from MusicBrainz.
+- [iOS] Export songs as the original file, FLAC or WAV, with tags and artwork; several songs export as one zip.
+- [iOS] Smart Offload: songs you haven't played for a while and that are in your cloud library leave the iPhone to free space, and come back to the same playlists with one tap.
+- [iOS] Lumisound Audio conversion can be paused or set to run only while charging; it waits when the battery is low or Low Power Mode is on, shows how long the rest will take, has a Convert a batch now button, and lists songs that didn't convert with Retry and Keep as is.
+- Web Player: listen to your cloud library from any computer's browser at your server's /web address.
 - [iOS] Auto EQ now learns from the cloud library: every measured upload teaches it the kinds of sound music falls into, and each song is tuned toward what music like it should sound like. A dark piano piece is no longer brightened and a bass-heavy remix no longer loses its bass. It retrains itself as new songs are uploaded, and Settings → Audio → Auto EQ shows what it has learned.
 - [iOS] SponsorBlock: YouTube downloads now arrive without the skits, talking and story scenes many music videos open or close with, and without sponsor reads and subscribe reminders. The cut is lossless. Choose what to skip, or turn it off, in Settings → yt-dlp → SponsorBlock.
 - [iOS] Streamed YouTube songs now jump past those same parts, with a short notice. Each part is skipped once, so scrubbing back into it plays it.
@@ -30,6 +57,7 @@ back to the commit titles, so write them here.
 - [RPC] Works with Serein and other third-party Discord apps, including Flatpak installs.
 
 ### Changed
+- Songs uploaded to the cloud are converted to Lumisound Audio on the server too.
 - [iOS] LumiSpace rooms and crossfeed now turn themselves off on speakers, car kits and TVs, and come back on headphones.
 - [iOS] Bug reports now include your audio output, network, storage, battery and heat, and the last 40 steps in the app with times.
 - [iOS] The Help & Feature Guide now covers LumiBoost 2.0, fade styles, Advanced Sound Options, Your Audio Devices and what a bug report sends.

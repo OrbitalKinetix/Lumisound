@@ -3,6 +3,17 @@
 Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 
 
+## Done (2026-12-07/08) — Toolbox feature set (see TASKS-2026-12-07-features.md)
+- New modules: extras (ratings, cue points, saved queues, playlist locks, vault, version links, offload pins;
+  synced in `/user/sync` as `core_extras_json`), musicfeat (chroma + RMS frames), hooks (chorus finder +
+  `/api/hook` for streams), versions, romanize, chapters, flowsort, playlist_history, insights, tracklist,
+  dlcenter, offload (records keep the song id: `offload_offloaded_ids`), libfilter, exporter (FLAC via flacenc,
+  WAV, zip), ytm (Explore pages + Release Radar), party, shareinbox (classifies `.txt` drops from the Share
+  extension), convqueue (conversion gate / report / ETA), tageditor (MusicBrainz suggestions, batch write, art).
+- `applock.rs`: grace period + switcher-blur choice. `strata.rs`: Toolbox / Download Center / Explore links.
+- Open: versions "switch at the same point" (no player API yet), chapter title for the Live Activity /
+  Discord presence, queue rename + vault playlists in the UI, cloud copy in the tag editor.
+
 ## Done (2026-12-07) — Auto EQ learns from the cloud library (`engine/eq.rs`)
 - `model_current` / `eq_model_refresh` / `eq_model_set`: downloads the bridge's
   tonal-family model (`GET /api/eq/model?have=<rev>`), at most every 6 h, in the

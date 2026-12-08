@@ -117,6 +117,7 @@ fn number(field: &str, s: &SmartSong, h: &Hist, t: f64) -> Option<f64> {
         "duration" => (s.duration > 0.0).then_some(s.duration),
         "bpm" => s.bpm,
         "playCount" => Some(h.count(&s.id) as f64),
+        "rating" => Some(crate::extras::rating_get(s.id.clone()) as f64),
         "daysSincePlayed" => Some(h.last(&s.id).map(|l| (t - l) / 86_400.0).unwrap_or(f64::MAX)),
         "daysSinceAdded" => s.date_added.map(|d| (t - d) / 86_400.0),
         _ => None,
@@ -201,6 +202,12 @@ pub fn smart_order(playlist_json: Vec<u8>, songs: Vec<SmartSong>) -> Vec<String>
             }
         }
         "playCountDesc" => v.sort_by_key(|s| std::cmp::Reverse(h.count(&s.id))),
+        "ratingDesc" => {
+            let r = crate::extras::ratings_for(v.iter().map(|s| s.id.clone()).collect());
+            let mut z: Vec<(u8, SmartSong)> = r.into_iter().zip(v).collect();
+            z.sort_by_key(|(r, _)| std::cmp::Reverse(*r));
+            v = z.into_iter().map(|(_, s)| s).collect();
+        }
         "recentlyPlayedDesc" => v.sort_by(|a, b| h.last(&b.id).unwrap_or(f64::MIN).partial_cmp(&h.last(&a.id).unwrap_or(f64::MIN)).unwrap_or(std::cmp::Ordering::Equal)),
         "recentlyAddedDesc" => v.sort_by(|a, b| b.date_added.unwrap_or(f64::MIN).partial_cmp(&a.date_added.unwrap_or(f64::MIN)).unwrap_or(std::cmp::Ordering::Equal)),
         _ => v.sort_by(|a, b| ci(&a.display_name, &b.display_name)),

@@ -148,15 +148,19 @@ struct LumisoundApp: App {
             .preferredColorScheme(.dark)
             .onChange(of: scenePhase) { phase in
                 if phase == .inactive {
-                    isSnapshotBlurred = true
+                    isSnapshotBlurred = appLock.shouldBlurSnapshot
                 } else if phase == .active {
                     isSnapshotBlurred = false
+                    appLock.cameToForeground()
+                    DownloadCenterRunner.shared.drainShareInbox()
+                    DownloadCenterRunner.shared.pump()
                     Task { await account.refreshMeIfStale() }
                     // Friends Listening widget data (at most every 5 min).
                     FriendsWidgetService.shared.refreshIfNeeded()
                 }
                 if phase == .background {
-                    appLock.lock()
+                    isSnapshotBlurred = appLock.shouldBlurSnapshot
+                    appLock.wentToBackground()
                     // Core stores write to disk on a background thread; make
                     // sure nothing is pending if iOS suspends or ends us now.
                     coreFlush()
@@ -312,6 +316,9 @@ struct LumisoundApp: App {
                     aiDJ.setVolume = { player.audioSettings.volume = $0 }
                     aiDJ.attach(player: player, account: account)
                     silenceTrim.attach(player: player)
+                    SongStartHooks.shared.attach(player: player)
+                    DownloadCenterRunner.shared.start()
+                    DownloadCenterRunner.shared.drainShareInbox()
                     LongTrackResumeService.shared.attach(player: player)
 
                     // Route transport commands from the watch companion to the player.

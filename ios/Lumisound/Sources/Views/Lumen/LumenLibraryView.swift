@@ -47,6 +47,9 @@ struct LumenLibraryView: View {
             Category(id: "moods", title: "Moods", icon: "theatermasks.fill", tint: Color(red: 0.95, green: 0.45, blue: 0.85), route: .moods),
             Category(id: "podcasts", title: "Podcasts", icon: "mic.square.fill", tint: Color(red: 0.6, green: 0.35, blue: 0.95), route: .podcasts),
             Category(id: "downloads", title: "Downloads", icon: "arrow.down.circle.fill", tint: LumenPalette.azure, route: .downloads),
+            Category(id: "dlcenter", title: "Download Center", icon: "tray.and.arrow.down.fill", tint: LumenPalette.azure, route: .downloadCenter),
+            Category(id: "explore", title: "Explore", icon: "safari.fill", tint: Color(red: 1, green: 0.35, blue: 0.35), route: .explore),
+            Category(id: "toolbox", title: "Toolbox", icon: "wrench.and.screwdriver.fill", tint: LumenPalette.iris, route: .toolbox),
             Category(id: "deleted", title: "Recently Deleted", icon: "trash.fill", tint: LumenPalette.textTertiary, route: .recentlyDeleted),
         ]
     }

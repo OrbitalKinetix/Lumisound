@@ -222,7 +222,7 @@ extension StreamingService {
         }
         if fmt == "m4a" && !aria2Enabled {
             appLog("downloadToLibrary: attempting faster transport for \"\(track.title)\" [source: \(track.source), fmt: \(fmt)]", category: "network")
-            if track.source == "soundcloud" || track.source == "bandcamp" {
+            if track.source == "soundcloud" || track.source == "bandcamp" || track.source == "web" {
                 let attemptStart = Date()
                 do {
                     let destURL = try await attemptDirectFetch(track: track, safeName: safeName, importDir: importDir)
@@ -267,7 +267,7 @@ extension StreamingService {
             URLQueryItem(name: "thumbnail", value: track.thumbnailURL),
             URLQueryItem(name: "duration", value: String(track.durationSeconds)),
         ]
-        if track.source == "soundcloud" || track.source == "bandcamp" {
+        if track.source == "soundcloud" || track.source == "bandcamp" || track.source == "web" {
             queryItems.append(URLQueryItem(name: "url", value: track.youtubeURL))
         }
         if let destinationFolderName, !destinationFolderName.isEmpty {
@@ -621,7 +621,7 @@ extension StreamingService {
             URLQueryItem(name: "format", value: preferredFormat),
             URLQueryItem(name: "title", value: safeName),
         ]
-        if track.source == "soundcloud" || track.source == "bandcamp" {
+        if track.source == "soundcloud" || track.source == "bandcamp" || track.source == "web" {
             queryItems.append(URLQueryItem(name: "url", value: track.youtubeURL))
         }
         // Defense-in-depth dedupe, mirroring the job-based path: the server's

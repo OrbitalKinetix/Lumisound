@@ -84,6 +84,37 @@ pub fn spawn(st: &AppState) {
     });
 }
 
+/// Convert a just-uploaded locked track to LMS3 now instead of at the next
+/// six-hourly pass (after a short wait so the app finishes its metadata
+/// calls first). Same safety as the pass: sample-identical check, original
+/// kept in the backup folder.
+pub fn convert_uploaded(st: &AppState, user: String, path: PathBuf) {
+    if std::env::var("LMS3_CLOUD").is_ok_and(|v| v.eq_ignore_ascii_case("off")) || !is_cloud_track(&path) {
+        return;
+    }
+    let st = st.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        let Some(dir) = st.user_music_dir(&user) else { return };
+        if !path.exists() || lms3::is_lms3(&path) {
+            return;
+        }
+        let r = {
+            let _slot = st.ytdlp.transcode.slot().await;
+            let (d, p) = (dir.clone(), path.clone());
+            tokio::task::spawn_blocking(move || convert_one(&d, &p)).await.unwrap_or_else(|e| Err(e.to_string()))
+        };
+        match r {
+            Ok(Outcome::Converted { after, kbps, .. }) => {
+                update_row(&st, &user, &dir, &path, after, kbps).await;
+                tracing::info!("lms3 cloud: converted upload {}", path.display());
+            }
+            Ok(_) => {}
+            Err(e) => note_error(format!("{} (on upload): {e}", path.display())),
+        }
+    });
+}
+
 async fn user_ids(st: &AppState) -> Vec<String> {
     sqlx::query_scalar("SELECT id FROM ios_users ORDER BY created_at").fetch_all(&st.db).await.unwrap_or_default()
 }

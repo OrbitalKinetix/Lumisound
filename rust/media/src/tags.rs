@@ -117,6 +117,27 @@ pub fn write(path: &Path, f: &Fields) -> Result<(), String> {
     }
 }
 
+/// Replace the embedded cover art (JPEG or PNG bytes). LMS3 keeps it in
+/// its metadata; MP4, MP3, FLAC, Ogg and WAV/AIFF get a front-cover picture.
+pub fn write_artwork(path: &Path, image: &[u8]) -> Result<(), String> {
+    use lofty::picture::{MimeType, Picture, PictureType};
+    use lofty::tag::TagExt;
+    let mime = if image.starts_with(&[0x89, b'P', b'N', b'G']) { "image/png" } else { "image/jpeg" };
+    if crate::lms3::is_lms3(path) {
+        let mut m = crate::lms3::read_meta(path).unwrap_or_default();
+        m.art = Some(image.to_vec());
+        m.art_mime = Some(mime.to_string());
+        return crate::lms3::set_meta(path, &m).map_err(|e| e.to_string());
+    }
+    let file = lofty::read_from_path(path).map_err(|e| e.to_string())?;
+    let tt = file.primary_tag_type();
+    let mut tag = file.tag(tt).cloned().unwrap_or_else(|| Tag::new(tt));
+    let pic = Picture::new_unchecked(PictureType::CoverFront, Some(if mime == "image/png" { MimeType::Png } else { MimeType::Jpeg }), None, image.to_vec());
+    tag.remove_picture_type(PictureType::CoverFront);
+    tag.push_picture(pic);
+    tag.save_to_path(path, WriteOptions::default()).map_err(|e| e.to_string())
+}
+
 /// (source id, thumbnail URL) written by Lumisound, if present.
 /// Open a file for tag reading. Locked `.lms` files are read through
 /// `MaskedFile` (unmasked on the fly, format detected from content) — no

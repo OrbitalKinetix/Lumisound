@@ -111,6 +111,26 @@ text, and the same live progress line iOS computes from `/user/achievements`
 where the metric is known) — same content as `AchievementsView.badgeDetailSheet`,
 tvOS-sized.
 
+## 2026-12-07 feature set (iPhone only for now)
+
+The Toolbox features landed on iPhone first. Their logic is in the Rust core
+(explore/ytm.rs, dlcenter.rs, extras.rs, hooks.rs, versions.rs, chapters.rs,
+romanize.rs, flowsort.rs, playlist_history.rs, party.rs, …), so a tvOS port is
+SwiftUI screens only. Status per feature:
+
+- **Possible, worth porting:** Explore (charts, moods, new releases, artist /
+  album / playlist pages — streams only on TV), Release Radar, mix chapters in
+  Now Playing (chapter strip + next/previous chapter on the remote), romanized /
+  translated lyrics, Party Requests hosting (the QR code on a TV is the natural
+  fit), Saved Queues, star ratings, Preview the Chorus for streams.
+- **Possible, deliberately skipped:** Start & End points, Other Versions, Song
+  Insights, Flow Sort, Playlist History & lock, Library filters, Tag editor,
+  Export, Smart Offload, the conversion controls — they work on local files,
+  and tvOS has no local file library.
+- **Not possible:** Share to Lumisound (tvOS has no share extensions), the
+  Download Center (no downloads on tvOS), Private Vault's Face ID (no
+  biometrics on Apple TV), App Lock timer.
+
 ---
 
 ## Where this fits in the bigger picture

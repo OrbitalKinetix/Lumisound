@@ -252,6 +252,10 @@ pub fn sync_build_payload(local: SyncLocal) -> Vec<u8> {
     m.insert("bookmarks_json".into(), opt(&local.blobs.bookmarks_json));
     let bpm: Map<String, Value> = local.bpm_by_source.iter().map(|b| (b.source_track_id.clone(), json!(b.bpm))).collect();
     m.insert("bpm_by_source_track_id_json".into(), if bpm.is_empty() { Value::Null } else { json!(Value::Object(bpm).to_string()) });
+    // Ratings, start/end points, saved queues, vault, playlist locks… (core-owned).
+    if let Some(x) = crate::extras::sync_blob() {
+        m.insert("core_extras_json".into(), json!(x));
+    }
     serde_json::to_vec(&Value::Object(m)).unwrap_or_default()
 }
 
@@ -311,6 +315,12 @@ fn parse_hex(hex: &str) -> Option<AccentRgb> {
 #[uniffi::export]
 pub fn sync_pull_plan(remote: Vec<u8>, local: SyncPullLocal) -> Result<SyncPullPlan, crate::error::CoreError> {
     let v: Value = serde_json::from_slice(&remote).map_err(|e| crate::error::CoreError::invalid(format!("sync payload: {e}")))?;
+    if let Some(x) = s(&v, "core_extras_json") {
+        let n = crate::extras::merge_sync_blob(&x);
+        if n > 0 {
+            crate::logger::logger_breadcrumb(format!("Sync: {n} rating/queue/vault change(s) from your other devices"));
+        }
+    }
     let have_fav: HashSet<&str> = local.favorite_ids.iter().map(String::as_str).collect();
     let mut seen = HashSet::new();
     let remote_favs: Vec<String> = v["favorites"].as_array().into_iter().flatten().filter_map(|f| s(f, "song_id")).collect();

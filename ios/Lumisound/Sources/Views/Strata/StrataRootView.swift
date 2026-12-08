@@ -63,6 +63,7 @@ struct StrataRootView: View {
         .tint(StrataPalette.accent)
         .acoustIDConfirmSheet()
         .clipMakerSheet()
+        .songToolsSheet()
         // Pickers the Rust screens ask for (Add to playlist).
         .lumiSheet(item: $store.sheetRoute) { route in
             NavigationStack { StrataScreenHost(route: route) }
@@ -372,6 +373,9 @@ struct StrataClassicSheet: View {
             case "signin": NavigationStack { LoginView() }
             case "account": NavigationStack { AccountView() }
             case "help": NavigationStack { SettingsHelpView() }
+            case "toolbox": NavigationStack { ToolboxView() }
+            case "downloads": NavigationStack { DownloadCenterView() }
+            case "explore": NavigationStack { ExploreView() }
             default: SettingsView()
             }
         }

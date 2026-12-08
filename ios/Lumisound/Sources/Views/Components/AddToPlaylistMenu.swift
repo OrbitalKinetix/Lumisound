@@ -85,6 +85,53 @@ struct SongContextMenuContent: View {
             }
         }
 
+        // MARK: Song tools (rating, chorus preview, start/end, versions, …)
+        Button {
+            HookPreviewPlayer.shared.toggle(song)
+        } label: {
+            Label("Preview the Chorus", systemImage: "waveform.badge.play")
+        }
+        Button {
+            HookPreviewPlayer.shared.playFromChorus(song)
+        } label: {
+            Label("Play from the Chorus", systemImage: "forward.end.alt")
+        }
+        LumiMenu {
+            Button { SongToolsCenter.shared.open(.rate, song: song) } label: {
+                let stars = ratingGet(songId: song.id)
+                Label(stars > 0 ? "Rating: \(String(repeating: "★", count: Int(stars)))" : "Rate", systemImage: "star")
+            }
+            Button { SongToolsCenter.shared.open(.cues, song: song) } label: { Label("Start & End Points", systemImage: "scissors.badge.ellipsis") }
+            if versionsOf(songId: song.id).count > 1 {
+                Button { SongToolsCenter.shared.open(.versions, song: song) } label: { Label("Other Versions", systemImage: "square.stack.3d.up") }
+            }
+            if song.url?.isFileURL == true {
+                Button { SongToolsCenter.shared.open(.insights, song: song) } label: { Label("Song Insights", systemImage: "waveform.path.ecg") }
+                Button { SongToolsCenter.shared.open(.export, song: song) } label: { Label("Export…", systemImage: "square.and.arrow.up.on.square") }
+            }
+            if song.duration >= 600 || song.duration == 0 {
+                Button { SongToolsCenter.shared.open(.chapters, song: song) } label: { Label("Chapters", systemImage: "list.number") }
+            }
+            if song.persistentID == nil {
+                let inVault = vaultContains(songId: song.id)
+                Button {
+                    vaultSetSongs(songIds: [song.id], hidden: !inVault)
+                    library.rebuildAllSongs()
+                    ToastCenter.shared.show(inVault ? "Taken out of the Private Vault" : "Moved to the Private Vault", category: .success, icon: "lock.rectangle.stack")
+                } label: {
+                    Label(inVault ? "Take out of Vault" : "Move to Private Vault", systemImage: inVault ? "lock.open" : "lock.rectangle.stack")
+                }
+            }
+            if song.url?.isFileURL == true {
+                let pinned = offloadIsPinned(songId: song.id)
+                Button { offloadPin(songId: song.id, pinned: !pinned) } label: {
+                    Label(pinned ? "Allow Offload" : "Always Keep on iPhone", systemImage: pinned ? "pin.slash" : "pin")
+                }
+            }
+        } label: {
+            Label("Song Tools", systemImage: "wrench.and.screwdriver")
+        }
+
         Divider()
 
         // MARK: Add to Playlist submenu

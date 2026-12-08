@@ -67,6 +67,10 @@ extension LibraryManager {
     }
 
     func deletePlaylist(_ playlist: Playlist) {
+        if playlistIsLocked(playlistId: playlist.id.uuidString) {
+            ToastCenter.shared.show("\"\(playlist.name)\" is locked. Unlock it to delete it.", category: .warning, icon: "lock.fill")
+            return
+        }
         DeletedPlaylistsStore.shared.trash(playlist)
         playlists.removeAll { $0.id == playlist.id }
         persistence.savePlaylists(playlists)
@@ -88,9 +92,11 @@ extension LibraryManager {
 
     func renamePlaylist(_ playlist: Playlist, to newName: String) {
         guard let index = playlists.firstIndex(where: { $0.id == playlist.id }) else { return }
+        guard playlistEditAllowed(index) else { return }
         appLog("renamePlaylist: \"\(playlist.name)\" -> \"\(newName)\" (id: \(playlist.id))", category: "library")
         playlists[index].name = newName
         persistence.savePlaylists(playlists)
+        playlistEdited(index, reason: "Renamed")
     }
 
     func setFolder(_ folder: String?, forPlaylistID playlistID: UUID) {

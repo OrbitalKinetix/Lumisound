@@ -12,6 +12,7 @@ extension NowPlayingView {
     var timelineSection: some View {
         VStack(spacing: 6) {
             NowPlayingScrubber(seekerStyle: seekerStyle, seekHaptic: seekHaptic)
+            NowPlayingChapterStrip()
             if playtimeCounterStyle != .hidden {
                 Button {
                     selectHaptic.selectionChanged()
@@ -169,5 +170,32 @@ private struct NowPlayingPlaytimeCounter: View {
             .foregroundStyle(AppTheme.textSecondary)
             .contentTransition(.numericText())
             .animation(LumiMotion.snap, value: progress.position)
+    }
+}
+
+/// Mix chapters: the current chapter's title with previous / next buttons.
+/// Hidden for songs without chapters. Progress-isolated like the scrubber.
+private struct NowPlayingChapterStrip: View {
+    @EnvironmentObject private var progress: PlaybackProgress
+    @EnvironmentObject private var player: AudioPlayerManager
+
+    var body: some View {
+        if let song = player.currentSong,
+           let c = chapterState(songId: song.id, position: progress.position, duration: progress.duration > 0 ? progress.duration : song.duration) {
+            HStack(spacing: 10) {
+                Button { player.seek(to: c.previousStart) } label: { Image(systemName: "backward.end.fill") }
+                    .accessibilityLabel("Previous chapter")
+                VStack(spacing: 1) {
+                    Text(c.title).font(.footnote.weight(.semibold)).lineLimit(1)
+                    Text("Chapter \(c.index + 1) of \(c.count)").font(.caption2).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                Button { if let n = c.nextStart { player.seek(to: n) } } label: { Image(systemName: "forward.end.fill") }
+                    .disabled(c.nextStart == nil)
+                    .accessibilityLabel("Next chapter")
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 6)
+        }
     }
 }

@@ -47,6 +47,9 @@ enum LumenRoute: Hashable {
     case downloads
     case recentlyDeleted
     case libraryHealth
+    case toolbox
+    case downloadCenter
+    case explore
 }
 
 extension View {
@@ -124,6 +127,9 @@ struct LumenRouteDestination: View {
         case .downloads:       hosted(DownloadsManagementView(), title: "Downloads")
         case .recentlyDeleted: hosted(RecentlyDeletedView(), title: "Recently Deleted")
         case .libraryHealth:   hosted(LibraryHealthView(), title: "Library Health")
+        case .toolbox:         hosted(ToolboxView(), title: "Toolbox")
+        case .downloadCenter:  hosted(DownloadCenterView(), title: "Download Center")
+        case .explore:         hosted(ExploreView(), title: "Explore")
         }
     }
 

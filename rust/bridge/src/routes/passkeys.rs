@@ -83,7 +83,7 @@ static AUTH: LazyLock<Store<DiscoverableAuthentication>> = LazyLock::new(Store::
 static APP_CODES: LazyLock<Store<(String, String)>> = LazyLock::new(Store::new);
 static WEBAUTHN: LazyLock<Mutex<Option<std::sync::Arc<Webauthn>>>> = LazyLock::new(Default::default);
 
-fn origin() -> String {
+pub(crate) fn origin() -> String {
     std::env::var("BRIDGE_PUBLIC_URL").ok().filter(|o| !o.is_empty()).unwrap_or_else(|| "https://lumisound-bridge.xenusanimations.studio".into()).trim_end_matches('/').to_string()
 }
 

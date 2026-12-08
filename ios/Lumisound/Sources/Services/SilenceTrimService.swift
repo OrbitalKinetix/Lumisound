@@ -30,7 +30,11 @@ final class SilenceTrimService: ObservableObject {
     /// Where to open `url` when playing it from the top: its cached intro
     /// skip, or 0 (feature off, not analysed yet, nothing to skip). Instant.
     static func openingOffset(for url: URL) -> TimeInterval {
-        guard shared?.isEnabled == true, url.isFileURL else { return 0 }
+        guard url.isFileURL else { return 0 }
+        // The listener's own start point for this song wins (core extras.rs).
+        let cue = cueStartFor(songId: url.path, duration: 0)
+        if cue > 0 { return cue }
+        guard shared?.isEnabled == true else { return 0 }
         return SilenceTrimAnalyzer.cachedStart(for: url) ?? 0
     }
 

@@ -238,6 +238,25 @@ struct CycleRepeatModeIntent: AppIntent {
     }
 }
 
+/// Locks Lumisound (App Lock) from Shortcuts, Siri or an automation, e.g.
+/// "when I leave home". Closes the Private Vault too.
+struct LockLumisoundIntent: AppIntent {
+    static var title: LocalizedStringResource = "Lock Lumisound"
+    static var description = IntentDescription("Locks Lumisound right away and closes the Private Vault. Needs App Lock turned on.")
+    static var openAppWhenRun: Bool = false
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        vaultSetOpen(open: false)
+        LibraryManager.shared?.rebuildAllSongs()
+        guard let lock = AppLockService.shared, lock.isEnabled else {
+            return .result(dialog: "Private Vault closed. Turn on App Lock in Settings to lock the whole app.")
+        }
+        lock.lock()
+        return .result(dialog: "Lumisound is locked.")
+    }
+}
+
 /// Lets Siri/Shortcuts start a sleep timer without opening the app.
 struct StartSleepTimerIntent: AppIntent {
     static var title: LocalizedStringResource = "Start Sleep Timer"

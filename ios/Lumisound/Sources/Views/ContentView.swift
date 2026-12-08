@@ -507,6 +507,7 @@ struct ClassicContentView: View {
         }
         .acoustIDConfirmSheet()
         .clipMakerSheet()
+        .songToolsSheet()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .lumiFullScreenCover(isPresented: $showCarMode) {
             CarModeView()

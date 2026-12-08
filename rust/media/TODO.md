@@ -2,6 +2,11 @@
 
 Shared media primitives (lock format, artwork, decode). History: [`RUST-PORT.md`](../../RUST-PORT.md).
 
+## Done (2026-12-07/08) — export + chapters
+- `export.rs`: streaming FLAC (flacenc 0.4, own MD5, fixed block size) and WAV writers with progress/cancel.
+- `chapters.rs`: tracklist / description chapter parser shared by core and bridge.
+- `tags::write_artwork` (LMS3 meta.art or a front-cover picture).
+
 ## Done (2026-12-07) — `eqmodel.rs`
 - Shared trainer for Auto EQ (bridge trains, core applies): k-means++ (deterministic
   xorshift, 6 restarts) over weighted ten-band profiles, 1 family per 400 tracks

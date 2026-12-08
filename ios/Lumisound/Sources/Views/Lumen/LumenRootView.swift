@@ -140,6 +140,7 @@ struct LumenRootView: View {
         .preferredColorScheme(.dark)
         .acoustIDConfirmSheet()
         .clipMakerSheet()
+        .songToolsSheet()
         .lumiFullScreenCover(isPresented: $showCarMode) {
             CarModeView().environmentObject(player)
         }
