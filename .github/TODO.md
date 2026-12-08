@@ -11,6 +11,9 @@
 - Each job selects the newest Xcode on the image (`Select Xcode` step), so all
   three images build the project.
 
+- Proven on 2.0.0.86 (Intel fallback got Macs at once and built everything) and rolled
+  out to Nyxframe, SwarmPanel and PixelBoost on 2026-12-08.
+
 ## Open
 - `macos-26-intel` exists too, but it isn't clear whether it's a standard (free) label
   or a larger runner; not used until checked.
