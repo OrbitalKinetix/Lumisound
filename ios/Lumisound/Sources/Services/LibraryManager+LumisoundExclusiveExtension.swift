@@ -19,7 +19,6 @@ extension LibraryManager {
     ///     playback; it's simply picked up on a later pass once it's no
     ///     longer playing.
     @discardableResult
-    @discardableResult
     func convertToLumisoundExclusiveExtension(songID: String, currentlyPlayingID: String?) async -> Song? {
         // Split out of one big `guard` (temporarily, for field diagnosis —
         // see the session that added this comment) so a failure logs WHICH

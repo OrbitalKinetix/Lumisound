@@ -155,7 +155,7 @@ struct SettingsHelpView: View {
             HelpTopic(
                 icon: "tag",
                 title: "Tag Editor",
-                body: "Choose one song or many. Fields you leave empty aren't changed, and with several songs the title and track number stay as they are. Suggest from MusicBrainz looks up the song's official title, artist, album, year, track number, genre and cover art; tap a suggestion to fill the fields, then Save tags. When you're signed in, "Also update the Cloud Library copy" changes the tags of the copy in your Cloud Library too, so your other devices and the web player show them (cover art stays on this iPhone). Locked Lumisound Audio files on the iPhone can't be retagged this way."
+                body: "Choose one song or many. Fields you leave empty aren't changed, and with several songs the title and track number stay as they are. Suggest from MusicBrainz looks up the song's official title, artist, album, year, track number, genre and cover art; tap a suggestion to fill the fields, then Save tags. When you're signed in, “Also update the Cloud Library copy” changes the tags of the copy in your Cloud Library too, so your other devices and the web player show them (cover art stays on this iPhone). Locked Lumisound Audio files on the iPhone can't be retagged this way."
             ),
             HelpTopic(
                 icon: "square.and.arrow.up.on.square",
