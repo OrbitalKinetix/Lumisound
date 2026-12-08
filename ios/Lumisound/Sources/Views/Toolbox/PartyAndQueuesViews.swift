@@ -237,9 +237,9 @@ struct SavedQueuesView: View {
 
     private func reload() { queues = queueList() }
 
-    private func currentItems() -> [QueueItem] {
+    private func currentItems() -> [SavedQueueItem] {
         player.queue.filter { !vaultPrivate(songId: $0.id) }.map {
-            QueueItem(songId: $0.id, title: $0.title, artist: $0.artistName, url: $0.url?.isFileURL == true ? nil : $0.url?.absoluteString,
+            SavedQueueItem(songId: $0.id, title: $0.title, artist: $0.artistName, url: $0.url?.isFileURL == true ? nil : $0.url?.absoluteString,
                       sourceKey: $0.sourceTrackID, duration: $0.duration)
         }
     }

@@ -223,7 +223,7 @@ pub fn cue_should_end(song_id: String, position: f64, duration: f64) -> bool {
 // ---- saved queues ----------------------------------------------------------------------------
 
 #[derive(uniffi::Record, Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct QueueItem {
+pub struct SavedQueueItem {
     pub song_id: String,
     pub title: String,
     pub artist: String,
@@ -238,7 +238,7 @@ pub struct QueueItem {
 pub struct SavedQueue {
     pub id: String,
     pub name: String,
-    pub items: Vec<QueueItem>,
+    pub items: Vec<SavedQueueItem>,
     pub current_index: u32,
     pub position: f64,
     pub created: f64,
@@ -257,14 +257,14 @@ pub struct SavedQueueInfo {
     pub cover_song_ids: Vec<String>,
 }
 
-fn clamp_items(mut items: Vec<QueueItem>) -> Vec<QueueItem> {
+fn clamp_items(mut items: Vec<SavedQueueItem>) -> Vec<SavedQueueItem> {
     items.truncate(MAX_QUEUE_ITEMS);
     items
 }
 
 /// Save the queue under `name`; returns its id. Oldest queues go past 50.
 #[uniffi::export]
-pub fn queue_save(name: String, items: Vec<QueueItem>, current_index: u32, position: f64) -> String {
+pub fn queue_save(name: String, items: Vec<SavedQueueItem>, current_index: u32, position: f64) -> String {
     let id = uuid::Uuid::new_v4().to_string();
     let now = store::now();
     let name = if name.trim().is_empty() { "Saved queue".to_string() } else { name.trim().chars().take(80).collect() };
@@ -293,7 +293,7 @@ pub fn queue_save(name: String, items: Vec<QueueItem>, current_index: u32, posit
 
 /// Replace a saved queue's songs / place (e.g. "Update with current queue").
 #[uniffi::export]
-pub fn queue_update(id: String, items: Vec<QueueItem>, current_index: u32, position: f64) -> bool {
+pub fn queue_update(id: String, items: Vec<SavedQueueItem>, current_index: u32, position: f64) -> bool {
     with(|x| {
         let Some(mut q) = x.queues.get(&id).and_then(|s| s.v.clone()) else { return false };
         q.current_index = current_index.min(items.len().saturating_sub(1) as u32);
@@ -358,7 +358,7 @@ pub fn queue_get(id: String) -> Option<SavedQueue> {
 
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
 pub struct QueueResolved {
-    pub item: QueueItem,
+    pub item: SavedQueueItem,
     /// The library song this item is on this device (None = stream it from
     /// `item.url`, or it isn't here).
     pub library_id: Option<String>,
@@ -686,7 +686,7 @@ mod tests {
     #[test]
     fn saved_queues_round_trip_and_resolve() {
         let (_g, _d) = store::test_store();
-        let item = |id: &str, src: Option<&str>| QueueItem {
+        let item = |id: &str, src: Option<&str>| SavedQueueItem {
             song_id: id.into(),
             title: id.into(),
             artist: "A".into(),
