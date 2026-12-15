@@ -960,8 +960,35 @@ async fn download(State(st): State<AppState>, _k: ApiKey, headers: HeaderMap, Q(
     Ok((StatusCode::ACCEPTED, Json(json!({"job_id": job_id}))).into_response())
 }
 
+/// Per-account download slots (2026-12-14). Every /api/download starts its
+/// job at once and they all queued for the shared yt-dlp slots in arrival
+/// order, so one account's 1,000-song run put everyone else's single song
+/// behind it (and caused 1,482 gateway 503s in an hour on 12-01). An account
+/// now runs at most this many at once (LUMI_DOWNLOADS_PER_USER; default two
+/// thirds of the shared slots, at least 2); the rest wait as "pending".
+static USER_SLOTS: std::sync::LazyLock<dashmap::DashMap<String, Arc<tokio::sync::Semaphore>>> = std::sync::LazyLock::new(dashmap::DashMap::new);
+
+fn user_slots(st: &AppState, user: &str) -> Arc<tokio::sync::Semaphore> {
+    let per_user = std::env::var("LUMI_DOWNLOADS_PER_USER")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .unwrap_or_else(|| (st.cfg.ytdlp_max * 2 / 3).max(2))
+        .max(1);
+    USER_SLOTS.entry(user.to_string()).or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(per_user))).clone()
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_download_job(st: AppState, job_id: String, source: String, id: String, target: String, format: String, p: DownloadQ, user: Option<String>) {
+    let _user_slot = match user.as_deref() {
+        Some(u) => user_slots(&st, u).acquire_owned().await.ok(),
+        None => None,
+    };
+    // Waited so long the job record was swept (15 min): nobody will collect
+    // the result, so don't spend a yt-dlp run on it.
+    if !st.download_jobs.contains_key(&job_id) {
+        tracing::info!("download job {job_id} expired while waiting for its account's slot; skipped");
+        return;
+    }
     let start = Instant::now();
     let display = p.full_title.clone().filter(|s| !s.is_empty()).or_else(|| p.title.clone().filter(|s| !s.is_empty())).unwrap_or_else(|| id.clone());
     let r = do_download_job(&st, &job_id, &source, &id, &target, &format, &p, user.as_deref(), &display).await;
@@ -1113,6 +1140,7 @@ async fn do_download_job(
                 yt.note_jar_botwall(&jars[jar].owner);
                 if jar + 1 < jars.len() && attempt < max_attempts {
                     jar += 1;
+                    yt.grace_spent(&jars[jar]);
                     cookies = jars[jar].args.clone();
                     let _ = tokio::fs::remove_dir_all(&tmp_dir).await;
                     tracing::info!("Bot wall on attempt {attempt}/{max_attempts} for {safe}; retrying with cookie jar {}", jars[jar].owner);

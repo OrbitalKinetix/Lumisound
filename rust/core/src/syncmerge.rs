@@ -297,14 +297,14 @@ pub fn sync_build_merge_payload(local: SyncLocal, account: String) -> Vec<u8> {
     v["merge"] = json!(true);
     v["removed_favorites"] = json!(removed_favs);
     v["removed_playlists"] = json!(removed_pls);
-    *PENDING.lock().unwrap() = Some(next);
+    *PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(next);
     serde_json::to_vec(&v).unwrap_or_default()
 }
 
 /// The last `sync_build_merge_payload` body was accepted by the server.
 #[uniffi::export]
 pub fn sync_push_committed() {
-    if let Some(next) = PENDING.lock().unwrap().take() {
+    if let Some(next) = PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
         crate::store::save(NS, &next);
     }
 }
@@ -312,7 +312,7 @@ pub fn sync_push_committed() {
 /// Forget the base (sign-out / account switch).
 #[uniffi::export]
 pub fn sync_base_reset() {
-    *PENDING.lock().unwrap() = None;
+    *PENDING.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     crate::store::save(NS, &SyncBase::default());
 }
 

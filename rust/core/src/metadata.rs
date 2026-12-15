@@ -60,7 +60,7 @@ fn miss_fresh(key: &str) -> bool {
 
 fn note_result(key: &str, found: bool) {
     static LOCK: Mutex<()> = Mutex::new(());
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, Miss> = crate::store::load(MISSES);
     if found {
         if m.remove(key).is_none() {
@@ -164,12 +164,12 @@ pub async fn metadata_lookup(title: String, artist: String) -> Option<MetaLookup
         return None;
     }
     let key = format!("{t}|{a}");
-    if let Some(hit) = CACHE.lock().unwrap().get(&key) {
+    if let Some(hit) = CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key) {
         return hit.clone();
     }
     let disk_key = key.to_lowercase();
     if miss_fresh(&disk_key) {
-        CACHE.lock().unwrap().insert(key, None);
+        CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, None);
         return None;
     }
     let answers_before = ANSWERS.load(Ordering::Relaxed);
@@ -187,7 +187,15 @@ pub async fn metadata_lookup(title: String, artist: String) -> Option<MetaLookup
     if res.is_some() || ANSWERS.load(Ordering::Relaxed) > answers_before {
         note_result(&disk_key, res.is_some());
     }
-    CACHE.lock().unwrap().insert(key, res.clone());
+    {
+        // Bounded (2026-12-14): it lived for the whole process, one entry
+        // (with its candidate list) per title ever looked up.
+        let mut c = CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if c.len() >= 4_000 {
+            c.clear();
+        }
+        c.insert(key, res.clone());
+    }
     res
 }
 

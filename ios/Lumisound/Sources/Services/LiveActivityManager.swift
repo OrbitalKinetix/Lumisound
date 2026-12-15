@@ -33,6 +33,14 @@ enum LiveActivityManager {
     private static var known: [String: LumiActivity] = [:]
     /// A drain loop is running (all ActivityKit calls happen inside it).
     private static var running = false
+    /// When the running drain started, and which one it is. An ActivityKit
+    /// call that never returns (seen while the app is suspended) used to keep
+    /// `running` set for good: no update went out again that session and the
+    /// card stayed on an old song. After `stuckAfter` a new drain takes over
+    /// and the old one stops at its next step (2026-12-14).
+    private static var runningSince: Date?
+    private static var generation = 0
+    private static let stuckAfter: TimeInterval = 15
     /// The planner asked to be called again later (coalescing, spacing, budget).
     private static var wakeTask: Task<Void, Never>?
     private static var inIntent = false
@@ -145,7 +153,7 @@ enum LiveActivityManager {
     /// Called every player tick: lets the planner check delivery and retry
     /// what it held back. At most every 2 s; nothing when it's already busy.
     static func verify() {
-        guard latest != nil, !running, wakeTask == nil else { return }
+        guard latest != nil, !running || executorStuck, wakeTask == nil else { return }
         let now = Date()
         if let last = lastVerify, now.timeIntervalSince(last) < 2 { return }
         lastVerify = now
@@ -186,15 +194,31 @@ enum LiveActivityManager {
 
     // MARK: Executor
 
+    private static var executorStuck: Bool {
+        running && (runningSince.map { Date().timeIntervalSince($0) > stuckAfter } ?? false)
+    }
+
     private static func pump() {
         wakeTask?.cancel()
         wakeTask = nil
-        guard !running else { return } // the running loop decides again after its current call
+        if running {
+            // The running loop decides again after its current call, unless
+            // that call has hung: then start over without it.
+            guard executorStuck else { return }
+            count("executor_stuck")
+            appWarn("LiveActivityManager: an ActivityKit call hung for over \(Int(stuckAfter)) s; starting a fresh update loop", category: "widget")
+        }
         running = true
+        runningSince = Date()
+        generation &+= 1
+        let gen = generation
         let bgTask = UIApplication.shared.applicationState == .active ? UIBackgroundTaskIdentifier.invalid : beginBackgroundWork()
         Task { @MainActor in
-            await drain()
-            running = false
+            await drain(gen)
+            if gen == generation {
+                running = false
+                runningSince = nil
+            }
             endBackgroundWork(bgTask)
         }
     }
@@ -210,8 +234,10 @@ enum LiveActivityManager {
     }
 
     /// Decide → carry out → report, until the planner says idle.
-    private static func drain() async {
+    private static func drain(_ gen: Int) async {
         for _ in 0..<12 {
+            // A newer loop took over (this one had hung): stop here.
+            guard gen == generation else { return }
             let plan = planner.decide(env: environment())
             for note in plan.notes { count(note) }
             if !plan.endIds.isEmpty {

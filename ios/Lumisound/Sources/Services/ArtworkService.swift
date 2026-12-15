@@ -349,7 +349,7 @@ final class ArtworkService {
         }
 
         artworkNoArtMark(key: key)
-        appWarn("Artwork: no source found for \"\(song.displayName)\" (key=\(key), sourceTrackID=\(song.sourceTrackID ?? "nil")) — retrying in 5 min",
+        appWarn("Artwork: no source found for \"\(song.displayName)\" (key=\(key), sourceTrackID=\(song.sourceTrackID ?? "nil")) — next try after a growing pause (5 min to a week)",
                 category: "artwork")
         return nil
     }
@@ -357,6 +357,7 @@ final class ArtworkService {
     /// Caches artwork the core already processed (JPEG at the cache size).
     private func persistProcessed(_ data: Data, forKey key: String) -> UIImage? {
         guard let image = UIImage(data: data) else { return nil }
+        artworkNoArtForget(key: key)
         setMemoryCache(image, forKey: key)
         _ = blobCachePut(namespace: Self.artNS, key: key, data: data)
         invalidateThumbnails(forKey: key)
@@ -373,6 +374,7 @@ final class ArtworkService {
     /// bucketed thumbnails when re-fetching art for a key that already had
     /// some cached.
     private func persistFullArtwork(_ image: UIImage, forKey key: String) -> UIImage {
+        artworkNoArtForget(key: key)
         let resized = resizedImage(image, maxDimension: Self.artworkCacheDimension)
         setMemoryCache(resized, forKey: key)
         saveToDisk(image: resized, key: key)

@@ -38,7 +38,7 @@ const COALESCE: Duration = Duration::from_millis(250);
 static WRITER: LazyLock<()> = LazyLock::new(|| {
     let _ = std::thread::Builder::new().name("lumisound-store".into()).spawn(|| loop {
         {
-            let mut d = DIRTY.lock().unwrap();
+            let mut d = DIRTY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             while d.is_empty() {
                 d = WAKE.wait(d).unwrap();
             }
@@ -54,9 +54,9 @@ pub fn core_configure(data_dir: String) {
     core_flush();
     let p = PathBuf::from(data_dir);
     let _ = std::fs::create_dir_all(&p);
-    *DIR.write().unwrap() = Some(p);
-    CACHE.lock().unwrap().clear();
-    TYPED.lock().unwrap().clear();
+    *DIR.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(p);
+    CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    TYPED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
 }
 
 /// Write every pending change to disk now (app backgrounding / termination).
@@ -66,11 +66,11 @@ pub fn core_flush() {
 }
 
 fn write_pending() {
-    let _w = WRITE.lock().unwrap();
-    let pending = std::mem::take(&mut *DIRTY.lock().unwrap());
+    let _w = WRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let pending = std::mem::take(&mut *DIRTY.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
     for (ns, p) in pending {
         // Serialise the newest cached value, not the one from save time.
-        let bytes = CACHE.lock().unwrap().get(&ns).and_then(|v| serde_json::to_vec(v).ok());
+        let bytes = CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&ns).and_then(|v| serde_json::to_vec(v).ok());
         let Some(bytes) = bytes else { continue };
         write_atomic(&p, &bytes);
     }
@@ -87,22 +87,22 @@ fn write_atomic(p: &std::path::Path, bytes: &[u8]) {
 }
 
 fn path(ns: &str) -> Option<PathBuf> {
-    DIR.read().unwrap().as_ref().map(|d| d.join(format!("{ns}.json")))
+    DIR.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|d| d.join(format!("{ns}.json")))
 }
 
 /// True once a namespace has been written (used to run one-time migrations).
 pub fn exists(ns: &str) -> bool {
-    CACHE.lock().unwrap().contains_key(ns) || path(ns).is_some_and(|p| p.exists())
+    CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(ns) || path(ns).is_some_and(|p| p.exists())
 }
 
 pub fn load<T: DeserializeOwned + Default>(ns: &str) -> T {
-    if let Some(v) = CACHE.lock().unwrap().get(ns) {
+    if let Some(v) = CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(ns) {
         // Parsed straight from the cached value (no copy of the document).
         return T::deserialize(v).unwrap_or_default();
     }
     let v: serde_json::Value = path(ns).and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(serde_json::Value::Null);
     let out = T::deserialize(&v).unwrap_or_default();
-    CACHE.lock().unwrap().entry(ns.to_string()).or_insert(v);
+    CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(ns.to_string()).or_insert(v);
     out
 }
 
@@ -110,12 +110,12 @@ pub fn load<T: DeserializeOwned + Default>(ns: &str) -> T {
 /// namespace is next saved. Use it wherever a caller reads one entry out of
 /// a per-song map.
 pub fn load_shared<T: DeserializeOwned + Default + Send + Sync + 'static>(ns: &str) -> std::sync::Arc<T> {
-    if let Some(hit) = TYPED.lock().unwrap().get(ns).cloned().and_then(|a| a.downcast::<T>().ok()) {
+    if let Some(hit) = TYPED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(ns).cloned().and_then(|a| a.downcast::<T>().ok()) {
         return hit;
     }
     let seen = SAVES.load(std::sync::atomic::Ordering::Acquire);
     let fresh = std::sync::Arc::new(load::<T>(ns));
-    let mut typed = TYPED.lock().unwrap();
+    let mut typed = TYPED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     // Keep it only if nothing was saved while it was being parsed (a save
     // in between would otherwise leave this stale copy behind for good).
     if SAVES.load(std::sync::atomic::Ordering::Acquire) == seen {
@@ -129,15 +129,15 @@ pub fn save<T: Serialize>(ns: &str, value: &T) {
     {
         // Both under the value lock, so a reader can't pair the new value
         // with a stale parsed copy.
-        let mut c = CACHE.lock().unwrap();
+        let mut c = CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         c.insert(ns.to_string(), v);
-        let mut typed = TYPED.lock().unwrap();
+        let mut typed = TYPED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         SAVES.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         typed.remove(ns);
     }
     let Some(p) = path(ns) else { return };
     LazyLock::force(&WRITER);
-    let mut d = DIRTY.lock().unwrap();
+    let mut d = DIRTY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !d.iter().any(|(n, q)| n == ns && *q == p) {
         d.push((ns.to_string(), p));
     }
@@ -176,17 +176,17 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         // Use the private path directly so this test doesn't race other
         // tests over the global data dir.
-        CACHE.lock().unwrap().insert("wb_test".into(), serde_json::json!({"n": 1}));
-        DIRTY.lock().unwrap().push(("wb_test".into(), f.clone()));
+        CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert("wb_test".into(), serde_json::json!({"n": 1}));
+        DIRTY.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(("wb_test".into(), f.clone()));
         WAKE.notify_one();
         core_flush();
         assert_eq!(std::fs::read_to_string(&f).unwrap(), r#"{"n":1}"#);
         // Coalesced: two changes, newest value wins.
         // (Marked dirty after both, as `save` does: marking it between them let
         // a fast writer flush {"n":2} and never see the newer value.)
-        CACHE.lock().unwrap().insert("wb_test".into(), serde_json::json!({"n": 2}));
-        CACHE.lock().unwrap().insert("wb_test".into(), serde_json::json!({"n": 3}));
-        DIRTY.lock().unwrap().push(("wb_test".into(), f.clone()));
+        CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert("wb_test".into(), serde_json::json!({"n": 2}));
+        CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert("wb_test".into(), serde_json::json!({"n": 3}));
+        DIRTY.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(("wb_test".into(), f.clone()));
         LazyLock::force(&WRITER);
         WAKE.notify_one();
         for _ in 0..40 {

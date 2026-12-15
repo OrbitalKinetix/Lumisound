@@ -437,7 +437,7 @@ struct Store {
 static STATE: Mutex<Option<Store>> = Mutex::new(None);
 
 fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
-    let mut g = STATE.lock().unwrap();
+    let mut g = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if g.is_none() {
         *g = Some(crate::store::load(MODEL_KEY));
     }

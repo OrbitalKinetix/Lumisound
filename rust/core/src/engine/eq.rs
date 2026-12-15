@@ -138,13 +138,17 @@ impl LumiEq {
     pub fn set_gains_over(&mut self, gains: &[f32], secs: f32) {
         // Same curve again (the app re-sends settings often): keep any glide
         // in progress instead of restarting it at slider speed.
-        if (0..10).all(|i| (gains.get(i).copied().unwrap_or(0.0).clamp(-EQ_MAX_DB, EQ_MAX_DB) - self.target[i]).abs() < 1e-4) {
+        // NaN/Inf bands count as flat: `clamp` keeps NaN, and a NaN gain
+        // would poison the band filters for good.
+        let gain = |i: usize| gains.get(i).copied().filter(|g| g.is_finite()).unwrap_or(0.0).clamp(-EQ_MAX_DB, EQ_MAX_DB);
+        let secs = if secs.is_finite() { secs } else { GLIDE_SECS };
+        if (0..10).all(|i| (gain(i) - self.target[i]).abs() < 1e-4) {
             let (head, loud) = level_plan(&self.target, self.rate);
             self.pre_target = if self.loudness_match { head.min(loud) } else { head };
             return;
         }
         for i in 0..10 {
-            self.target[i] = gains.get(i).copied().unwrap_or(0.0).clamp(-EQ_MAX_DB, EQ_MAX_DB);
+            self.target[i] = gain(i);
         }
         let blocks = ((secs.clamp(0.01, 5.0) * self.rate) as u32 / GLIDE_BLOCK).max(1);
         for i in 0..10 {
@@ -594,18 +598,18 @@ static CHECKED_AT: LazyLock<Mutex<f64>> = LazyLock::new(|| Mutex::new(crate::sto
 /// The model in use; asks the bridge for a newer one in the background when
 /// the last check is old (never blocks a pick).
 fn model_current() -> Option<Arc<EqModel>> {
-    let checked: f64 = *CHECKED_AT.lock().unwrap();
+    let checked: f64 = *CHECKED_AT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !cfg!(test) && crate::store::now() - checked > MODEL_REFRESH_SECS {
-        let mut busy = REFRESHING.lock().unwrap();
+        let mut busy = REFRESHING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !*busy {
             *busy = true;
             crate::RT.spawn(async {
                 let _ = eq_model_refresh().await;
-                *REFRESHING.lock().unwrap() = false;
+                *REFRESHING.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = false;
             });
         }
     }
-    MODEL.read().unwrap().clone()
+    MODEL.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
 fn family_words(preset: &str) -> &'static str {
@@ -632,9 +636,9 @@ pub fn eq_model_set(json: String) -> bool {
         return false;
     }
     let now = crate::store::now();
-    *CHECKED_AT.lock().unwrap() = now;
+    *CHECKED_AT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = now;
     crate::store::save(MODEL_NS, &ModelStore { model: Some(m.clone()), checked_at: now });
-    *MODEL.write().unwrap() = Some(Arc::new(m));
+    *MODEL.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(m));
     true
 }
 
@@ -643,9 +647,9 @@ pub fn eq_model_set(json: String) -> bool {
 #[uniffi::export]
 pub async fn eq_model_refresh() -> bool {
     crate::on_rt(async {
-        let have = MODEL.read().unwrap().as_ref().map_or(0, |m| m.revision);
+        let have = MODEL.read().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map_or(0, |m| m.revision);
         let now = crate::store::now();
-        *CHECKED_AT.lock().unwrap() = now;
+        *CHECKED_AT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = now;
         let mut s: ModelStore = crate::store::load(MODEL_NS);
         s.checked_at = now;
         crate::store::save(MODEL_NS, &s);
@@ -676,7 +680,7 @@ pub struct EqModelInfo {
 
 #[uniffi::export]
 pub fn eq_model_info() -> Option<EqModelInfo> {
-    let m = MODEL.read().unwrap().clone()?;
+    let m = MODEL.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()?;
     let name = |id: &str| PRESETS.iter().find(|p| p.0 == id).map(|p| p.1).unwrap_or(id).to_string();
     Some(EqModelInfo {
         revision: m.revision,
@@ -692,7 +696,7 @@ pub fn eq_model_info() -> Option<EqModelInfo> {
 /// Hall and Spoken Word." None until a model has been downloaded.
 #[uniffi::export]
 pub fn eq_model_summary() -> Option<String> {
-    let m = MODEL.read().unwrap().clone()?;
+    let m = MODEL.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()?;
     let name = |id: &str| PRESETS.iter().find(|p| p.0 == id).map(|p| p.1).unwrap_or(id).to_string();
     let mut learned: Vec<String> = Vec::new();
     for f in &m.families {
@@ -721,7 +725,7 @@ pub fn eq_model_summary() -> Option<String> {
 
 #[cfg(test)]
 pub(crate) fn model_install_for_test(m: Option<EqModel>) {
-    *MODEL.write().unwrap() = m.map(Arc::new);
+    *MODEL.write().unwrap_or_else(std::sync::PoisonError::into_inner) = m.map(Arc::new);
 }
 
 /// Bass-minus-treble balance (live analyzer, 0…1 levels) of typical music:
@@ -730,13 +734,22 @@ pub(crate) fn model_install_for_test(m: Option<EqModel>) {
 /// measuring against 0 cut the bass on nearly every track.
 pub const ANALYZER_TYPICAL_BALANCE: f32 = 0.39;
 const ANALYZER_TOLERANCE: f32 = 0.22;
+/// Bass + treble level below this is silence, not a measurement.
+const ANALYZER_MIN_SIGNAL: f32 = 0.02;
 
 /// The analyzer's small low-end correction on top of an Auto EQ pick, or
 /// None when the track's balance is within the normal range. Applied to the
 /// gains Auto EQ set (`auto_gains`), never stacked on an earlier correction.
 #[uniffi::export]
 pub fn eq_analyzer_correction(auto_gains: Vec<f32>, bass_level: f32, treble_level: f32) -> Option<Vec<f32>> {
-    if auto_gains.len() != 10 || !bass_level.is_finite() || !treble_level.is_finite() {
+    if auto_gains.len() != 10 || auto_gains.iter().any(|g| !g.is_finite()) || !bass_level.is_finite() || !treble_level.is_finite() {
+        return None;
+    }
+    // Levels outside the analyzer's 0…1 range are a broken reading, and two
+    // near-zero levels are silence (paused, or the tap not running during
+    // the window), not a track short on bass: it used to read as "too
+    // little bass" and boost the low end by ~0.9 dB (2026-12-14).
+    if !(0.0..=1.5).contains(&bass_level) || !(0.0..=1.5).contains(&treble_level) || bass_level + treble_level < ANALYZER_MIN_SIGNAL {
         return None;
     }
     let dev = (bass_level - treble_level) - ANALYZER_TYPICAL_BALANCE;
@@ -759,7 +772,7 @@ pub fn eq_response_curve(gains: Vec<f32>, points: u32, loudness_match: bool) -> 
     let rate = 48_000.0;
     let mut g = [0f32; 10];
     for (i, v) in gains.iter().take(10).enumerate() {
-        g[i] = v.clamp(-EQ_MAX_DB, EQ_MAX_DB);
+        g[i] = if v.is_finite() { v.clamp(-EQ_MAX_DB, EQ_MAX_DB) } else { 0.0 };
     }
     let freqs = log_freqs(points.clamp(2, 512) as usize, 20.0, 20_000.0);
     let (head, loud) = level_plan(&g, rate);
@@ -987,6 +1000,42 @@ mod tests {
                 let (l, r) = eq.process((i as f32 * 0.3).sin(), (i as f32 * 0.7).cos());
                 assert!(l.is_finite() && r.is_finite() && l.abs() < 4.0);
             }
+        }
+    }
+
+    #[test]
+    fn analyzer_correction_ignores_silence_and_bad_input() {
+        let flat = vec![0.0f32; 10];
+        // Silence (paused during the window): no correction.
+        assert_eq!(eq_analyzer_correction(flat.clone(), 0.0, 0.0), None);
+        assert_eq!(eq_analyzer_correction(flat.clone(), 0.005, 0.004), None);
+        // Out-of-range or NaN input.
+        assert_eq!(eq_analyzer_correction(flat.clone(), 7.0, 0.1), None);
+        assert_eq!(eq_analyzer_correction(flat.clone(), -0.2, 0.1), None);
+        let mut bad = flat.clone();
+        bad[3] = f32::NAN;
+        assert_eq!(eq_analyzer_correction(bad, 0.9, 0.1), None);
+        // A real reading far from typical still corrects.
+        assert!(eq_analyzer_correction(flat, 0.95, 0.05).is_some());
+        // Drawing a curve with a NaN band stays finite.
+        let mut g = vec![2.0f32; 10];
+        g[4] = f32::NAN;
+        assert!(eq_response_curve(g, 64, true).iter().all(|d| d.is_finite()));
+    }
+
+    #[test]
+    fn nan_gains_count_as_flat() {
+        let mut eq = LumiEq::new(48_000.0);
+        eq.enabled = true;
+        let mut g = [3.0f32; 10];
+        g[2] = f32::NAN;
+        g[7] = f32::INFINITY;
+        eq.set_gains_over(&g, f32::NAN);
+        let t = eq.gains();
+        assert_eq!((t[2], t[7], t[0]), (0.0, 0.0, 3.0));
+        for i in 0..4000 {
+            let (l, r) = eq.process((i as f32 * 0.05).sin() * 0.5, 0.0);
+            assert!(l.is_finite() && r.is_finite());
         }
     }
 }

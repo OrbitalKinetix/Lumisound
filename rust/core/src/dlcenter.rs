@@ -154,7 +154,7 @@ fn key(source: &str, id: &str) -> String {
 }
 
 fn with<R>(f: impl FnOnce(&mut Queue) -> R) -> R {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut q: Queue = store::load(NS);
     let r = f(&mut q);
     store::save(NS, &q);

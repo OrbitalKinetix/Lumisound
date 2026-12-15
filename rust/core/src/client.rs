@@ -40,7 +40,11 @@ pub struct ApiClient {
 }
 
 pub(crate) fn http_client() -> reqwest::Client {
+    // connect_timeout (2026-12-14): a request made without its own timeout
+    // could wait on an unreachable bridge (captive Wi-Fi, server down) until
+    // iOS killed the task. Requests keep their own overall timeouts.
     reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
         .pool_idle_timeout(Duration::from_secs(90))
         .tcp_keepalive(Duration::from_secs(30))
         .user_agent(concat!("Lumisound-Core/", env!("CARGO_PKG_VERSION")))
@@ -63,7 +67,7 @@ fn host_of(url: &str) -> Option<String> {
 
 fn remember_bridge(base: &str) {
     if let Some(h) = host_of(base) {
-        let mut v = BRIDGE_HOSTS.write().unwrap();
+        let mut v = BRIDGE_HOSTS.write().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !v.contains(&h) {
             v.push(h);
         }
@@ -94,7 +98,7 @@ pub(crate) fn encode_query_plus(url: &str) -> std::borrow::Cow<'_, str> {
 /// `encode_query_plus` for requests to the bridge only (other services may
 /// use '+' for spaces on purpose).
 fn bridge_url(url: &str) -> std::borrow::Cow<'_, str> {
-    let is_bridge = host_of(url).is_some_and(|h| BRIDGE_HOSTS.read().unwrap().contains(&h));
+    let is_bridge = host_of(url).is_some_and(|h| BRIDGE_HOSTS.read().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&h));
     if is_bridge { encode_query_plus(url) } else { url.into() }
 }
 
@@ -117,24 +121,24 @@ impl ApiClient {
 
     pub fn set_base_url(&self, url: String) {
         remember_bridge(&url);
-        *self.base.write().unwrap() = url;
+        *self.base.write().unwrap_or_else(std::sync::PoisonError::into_inner) = url;
     }
 
     pub fn base_url(&self) -> String {
-        self.base.read().unwrap().clone()
+        self.base.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
     pub fn set_token(&self, token: Option<String>) {
-        *self.token.write().unwrap() = token.filter(|t| !t.is_empty());
+        *self.token.write().unwrap_or_else(std::sync::PoisonError::into_inner) = token.filter(|t| !t.is_empty());
     }
 
     pub fn has_token(&self) -> bool {
-        self.token.read().unwrap().is_some()
+        self.token.read().unwrap_or_else(std::sync::PoisonError::into_inner).is_some()
     }
 
     /// Shared bridge API key (X-API-Key) for the public /api routes.
     pub fn set_api_key(&self, key: Option<String>) {
-        *self.api_key.write().unwrap() = key.filter(|k| !k.is_empty());
+        *self.api_key.write().unwrap_or_else(std::sync::PoisonError::into_inner) = key.filter(|k| !k.is_empty());
     }
 
     /// Authenticated JSON request. GETs retry up to 3 times on transient
@@ -147,7 +151,7 @@ impl ApiClient {
     /// `request` with an explicit retry budget (for idempotent bulk writes
     /// like the inventory replace).
     pub async fn request_with_retry(&self, path: String, method: String, body: Option<Vec<u8>>, timeout_secs: Option<f64>, max_attempts: u32, base_delay: f64) -> CoreResult<Vec<u8>> {
-        let (http, url, tok, key) = (self.http.clone(), join(&self.base_url(), &path), self.token.read().unwrap().clone(), self.api_key.read().unwrap().clone());
+        let (http, url, tok, key) = (self.http.clone(), join(&self.base_url(), &path), self.token.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone(), self.api_key.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone());
         let timeout = Duration::from_secs_f64(timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS).max(1.0));
         let method = reqwest::Method::from_bytes(method.to_uppercase().as_bytes()).map_err(|_| CoreError::invalid("bad method"))?;
         on_rt(async move {
@@ -180,7 +184,7 @@ impl ApiClient {
     /// Raw request for callers that need status + content type (uploads,
     /// file downloads that are not JSON). Never retried.
     pub async fn send_raw(&self, path: String, method: String, body: Option<Vec<u8>>, content_type: Option<String>, timeout_secs: Option<f64>) -> CoreResult<HttpResponse> {
-        let (http, url, tok, key) = (self.http.clone(), join(&self.base_url(), &path), self.token.read().unwrap().clone(), self.api_key.read().unwrap().clone());
+        let (http, url, tok, key) = (self.http.clone(), join(&self.base_url(), &path), self.token.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone(), self.api_key.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone());
         let timeout = Duration::from_secs_f64(timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS).max(1.0));
         let method = reqwest::Method::from_bytes(method.to_uppercase().as_bytes()).map_err(|_| CoreError::invalid("bad method"))?;
         on_rt(async move {
@@ -289,7 +293,7 @@ mod etag {
     /// different account must never get this account's cached body).
     pub fn key(url: &str, headers: &[HttpHeader]) -> Option<String> {
         let host = super::host_of(url)?;
-        if !super::BRIDGE_HOSTS.read().unwrap().contains(&host) {
+        if !super::BRIDGE_HOSTS.read().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&host) {
             return None;
         }
         let who: String = headers
@@ -302,7 +306,7 @@ mod etag {
     }
 
     pub fn get(key: &str) -> Option<Hit> {
-        let e = MEM.lock().unwrap().0.get(key).cloned().or_else(|| {
+        let e = MEM.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0.get(key).cloned().or_else(|| {
             let b = crate::blobcache::blob_cache_get(NS.into(), key.into())?;
             serde_json::from_slice::<Entry>(&b).ok()
         })?;
@@ -318,7 +322,7 @@ mod etag {
         if let Ok(b) = serde_json::to_vec(&e) {
             crate::blobcache::blob_cache_put(NS.into(), key.into(), b);
         }
-        let mut m = MEM.lock().unwrap();
+        let mut m = MEM.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let size = e.body.len();
         if m.1 + size > MEM_CAP {
             m.0.clear();
@@ -332,7 +336,7 @@ mod etag {
 
     /// Forget everything (sign-out).
     pub fn clear() {
-        let mut m = MEM.lock().unwrap();
+        let mut m = MEM.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         m.0.clear();
         m.1 = 0;
         crate::blobcache::blob_cache_clear(NS.into());

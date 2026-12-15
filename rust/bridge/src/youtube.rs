@@ -611,10 +611,10 @@ impl YouTube {
     // ---- Spotify (catalog metadata only) ------------------------------------------------
 
     async fn spotify_token(&self, id: &str, secret: &str) -> Option<String> {
-        if let Some((t, exp)) = self.spotify_token.lock().unwrap().clone() {
-            if Instant::now() < exp {
-                return Some(t);
-            }
+        if let Some((t, exp)) = self.spotify_token.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+            && Instant::now() < exp
+        {
+            return Some(t);
         }
         let r = self
             .http
@@ -632,7 +632,7 @@ impl YouTube {
         let data: Value = r.json().await.ok()?;
         let token = data["access_token"].as_str()?.to_string();
         let ttl = (data["expires_in"].as_i64().unwrap_or(3600) - 60).max(60) as u64;
-        *self.spotify_token.lock().unwrap() = Some((token.clone(), Instant::now() + Duration::from_secs(ttl)));
+        *self.spotify_token.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((token.clone(), Instant::now() + Duration::from_secs(ttl)));
         Some(token)
     }
 

@@ -226,6 +226,17 @@ struct Monitor {
     clip_run: u64,
     last_clip_incident: u64,
     frames: u64,
+    /// `frames` at the last processor rebuild (NaN recovery), 0 = never.
+    last_rebuild: u64,
+}
+
+/// A setting from the app as a number the DSP can use: NaN/Inf (a bad
+/// slider value, a division by zero upstream) become `fallback`. `clamp`
+/// passes NaN straight through, and one NaN gain poisons a filter's state
+/// for good: the output then stays silent until the app is restarted.
+#[inline]
+fn fin(x: f32, fallback: f32) -> f32 {
+    if x.is_finite() { x } else { fallback }
 }
 
 impl Mixer {
@@ -275,36 +286,37 @@ impl Mixer {
                 self.master.to(0.0, fade_frames.max(self.short_fade()));
             }
             Cmd::Volume(v) => {
-                self.volume = v.clamp(0.0, 2.0);
+                self.volume = fin(v, self.volume).clamp(0.0, 2.0);
                 if self.playing && !self.pausing {
                     self.master.to(self.volume, self.short_fade() * 3);
                 }
             }
             Cmd::TrackGain(g) => {
                 if let Some(d) = self.cur.as_mut() {
-                    d.set_gain(g.clamp(0.0, 4.0));
+                    d.set_gain(fin(g, 1.0).clamp(0.0, 4.0));
                 }
             }
             Cmd::Eq { gains, enabled, loudness_match, glide_secs } => {
                 self.eq.enabled = enabled;
                 self.eq.loudness_match = loudness_match;
-                self.eq.set_gains_over(&gains, glide_secs);
+                self.eq.set_gains_over(&gains.map(|g| fin(g, 0.0)), fin(glide_secs, 0.06));
             }
             Cmd::Character(c) => {
                 self.character.set(c);
             }
             Cmd::Boost { db, route } => {
                 self.boost.set_route(route);
-                self.boost.set_amount(db);
+                self.boost.set_amount(fin(db, 0.0));
             }
             Cmd::Effects { reverb_wet, reverb_preset, mono, night } => {
-                self.reverb.set_wet(reverb_wet);
+                self.reverb.set_wet(fin(reverb_wet, 0.0));
                 self.reverb.set_preset(&reverb_preset);
                 self.reverb_preset = reverb_preset;
                 self.mono = mono;
                 self.comp.enabled = night;
             }
             Cmd::Spatial { mode, yaw_deg } => {
+                let yaw_deg = fin(yaw_deg, 0.0);
                 if self.immersive.0 {
                     self.upmix.set(true, yaw_deg, self.head.0, self.head.1);
                 }
@@ -313,10 +325,10 @@ impl Mixer {
                 self.spatial_yaw = yaw_deg;
             }
             Cmd::Modulation { pan_hz, tremolo_hz, tremolo_depth, vibrato_hz, vibrato_semitones } => {
-                self.vibrato.set(vibrato_hz, vibrato_semitones);
-                self.pan_hz = pan_hz.clamp(0.0, 4.0);
-                self.trem_hz = tremolo_hz.clamp(0.0, 20.0);
-                self.trem_depth = tremolo_depth.clamp(0.0, 1.0);
+                self.vibrato.set(fin(vibrato_hz, 0.0), fin(vibrato_semitones, 0.0));
+                self.pan_hz = fin(pan_hz, 0.0).clamp(0.0, 4.0);
+                self.trem_hz = fin(tremolo_hz, 0.0).clamp(0.0, 20.0);
+                self.trem_depth = fin(tremolo_depth, 0.0).clamp(0.0, 1.0);
             }
             Cmd::Replace(d) => {
                 self.swap = None;
@@ -407,6 +419,7 @@ impl Mixer {
                 }
             }
             Cmd::Master { pure, true_peak, ceiling_db } => {
+                let ceiling_db = fin(ceiling_db, -0.3);
                 self.pure = pure;
                 self.true_peak = true_peak;
                 self.ceiling_db = ceiling_db;
@@ -414,6 +427,7 @@ impl Mixer {
                 self.limiter.set_ceiling_db(ceiling_db);
             }
             Cmd::Contour { enabled, system_volume } => {
+                let system_volume = fin(system_volume, 1.0);
                 self.contour_set = (enabled, system_volume);
                 self.contour.set(enabled, system_volume);
             }
@@ -467,7 +481,15 @@ impl Mixer {
             return;
         }
         self.rate = rate;
-        let r = rate as f32;
+        self.rebuild_processors();
+    }
+
+    /// Fresh rate-dependent processors (EQ, character, boost, reverb,
+    /// compressor, limiter, space, vibrato, contour, correction, immersive),
+    /// carrying every setting over. For a new device rate, and to recover
+    /// when a processor's state blew up (see `render`).
+    fn rebuild_processors(&mut self) {
+        let r = self.rate as f32;
         let (eq_on, gains, lm) = (self.eq.enabled, self.eq.gains(), self.eq.loudness_match);
         self.eq = LumiEq::new(r);
         self.eq.enabled = eq_on;
@@ -873,6 +895,15 @@ impl Mixer {
         self.tele.playing.store(self.playing, Ordering::Relaxed);
         self.tele.boost_reduction_bits.store(self.boost.take_reduction().to_bits(), Ordering::Relaxed);
         self.tele.levels_bits.store(((pk_l.to_bits() as u64) << 32) | pk_r.to_bits() as u64, Ordering::Relaxed);
+        // A processor produced NaN/Inf: its filter state stays poisoned, so
+        // every later buffer would come out silent (scrubbed above). Rebuild
+        // the processors with the same settings, at most every 2 s (it
+        // allocates, so not on every bad buffer).
+        if nonfinite > 0 && (self.mon.last_rebuild == 0 || self.mon.frames.saturating_sub(self.mon.last_rebuild) > self.rate as u64 * 2) {
+            self.rebuild_processors();
+            self.mon.last_rebuild = self.mon.frames.max(1);
+            self.tele.health.dsp_rebuilds.fetch_add(1, Ordering::Relaxed);
+        }
         self.account(out.len() / 2, t_start, playing_frames, nonfinite, clipped);
     }
 

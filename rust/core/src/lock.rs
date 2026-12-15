@@ -39,11 +39,11 @@ static LMS3_EXT_CACHE: LazyLock<Mutex<ExtCache>> = LazyLock::new(|| Mutex::new(H
 fn lms3_export_ext_cached(p: &Path) -> Option<&'static str> {
     let key = p.to_string_lossy().into_owned();
     let m = mtime(p);
-    if let Some((_, e)) = LMS3_EXT_CACHE.lock().unwrap().get(&key).filter(|(t, _)| *t == m) {
+    if let Some((_, e)) = LMS3_EXT_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).filter(|(t, _)| *t == m) {
         return *e;
     }
     let e = lumisound_media::lms3_export::export_ext_of(p);
-    let mut c = LMS3_EXT_CACHE.lock().unwrap();
+    let mut c = LMS3_EXT_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if c.len() > 20_000 {
         c.clear();
     }
@@ -77,7 +77,7 @@ static NOT_CONVERTIBLE: LazyLock<Mutex<std::collections::HashSet<String>>> = Laz
 #[uniffi::export]
 pub fn lms_needs_upgrade(path: String) -> bool {
     let p = Path::new(&path);
-    lms_is_converted(path.clone()) && p.is_file() && !lumisound_media::lms3::is_lms3(p) && !NOT_CONVERTIBLE.lock().unwrap().contains(&path)
+    lms_is_converted(path.clone()) && p.is_file() && !lumisound_media::lms3::is_lms3(p) && !NOT_CONVERTIBLE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&path)
 }
 
 /// True when the file starts with the LMSLOCK1 header (reads 8 bytes).
@@ -115,7 +115,7 @@ fn cache_path(locked: &Path, cache_dir: &Path) -> PathBuf {
 static UNLOCK_LOCKS: LazyLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn path_lock(key: &str) -> Arc<Mutex<()>> {
-    UNLOCK_LOCKS.lock().unwrap().entry(key.to_string()).or_default().clone()
+    UNLOCK_LOCKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(key.to_string()).or_default().clone()
 }
 
 /// Read tags/artwork of `path` with `f`: a locked file is read in place
@@ -154,7 +154,7 @@ pub fn lms_playable_path(path: String, cache_dir: String) -> String {
         return path;
     }
     let guard = path_lock(&path);
-    let _g = guard.lock().unwrap();
+    let _g = guard.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let (p, dir) = (Path::new(&path), Path::new(&cache_dir));
     let _ = std::fs::create_dir_all(dir);
     let out = cache_path(p, dir);
@@ -397,7 +397,7 @@ pub fn lms_convert(plain_path: String, locked_path: String, tmp_dir: String, ver
                 let _ = std::fs::remove_file(locked);
                 return out(None, false, locked_bytes, false, "locked file failed round-trip verification".into());
             }
-            NOT_CONVERTIBLE.lock().unwrap().insert(locked_path.clone());
+            NOT_CONVERTIBLE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(locked_path.clone());
             format!("wrapped (LMSLOCK1: {why})")
         }
     };
@@ -440,7 +440,7 @@ pub fn lms_relock_in_place(path: String, tmp_dir: String, verifier: Option<Arc<d
         }
         Err(lms3::WriteError::Io(_)) => return false,
         Err(_) => {
-            NOT_CONVERTIBLE.lock().unwrap().insert(path.clone());
+            NOT_CONVERTIBLE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(path.clone());
         }
     }
     if fmt::is_locked(p) {
@@ -758,11 +758,11 @@ fn badge_uncached(p: &Path) -> LmsBadge {
 pub fn lms_badge(path: String) -> LmsBadge {
     let p = Path::new(&path);
     let m = mtime(p);
-    if let Some((_, b)) = BADGE_CACHE.lock().unwrap().get(&path).filter(|(t, _)| *t == m) {
+    if let Some((_, b)) = BADGE_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&path).filter(|(t, _)| *t == m) {
         return b.clone();
     }
     let b = badge_uncached(p);
-    let mut c = BADGE_CACHE.lock().unwrap();
+    let mut c = BADGE_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if c.len() > 20_000 {
         c.clear();
     }
@@ -774,7 +774,7 @@ pub fn lms_badge(path: String) -> LmsBadge {
 /// Probes headers only; refusals are remembered for the session.
 #[uniffi::export]
 pub fn lms_convertible(path: String) -> bool {
-    if NOT_CONVERTIBLE.lock().unwrap().contains(&path) {
+    if NOT_CONVERTIBLE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&path) {
         return false;
     }
     let p = Path::new(&path);
@@ -790,7 +790,7 @@ pub fn lms_convertible(path: String) -> bool {
     })()
     .unwrap_or(false);
     if !ok {
-        NOT_CONVERTIBLE.lock().unwrap().insert(path);
+        NOT_CONVERTIBLE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(path);
     }
     ok
 }

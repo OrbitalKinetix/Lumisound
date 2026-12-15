@@ -85,16 +85,16 @@ static CACHE: LazyLock<Mutex<HashMap<String, (Instant, YtmPage)>>> = LazyLock::n
 const TTL: Duration = Duration::from_secs(10 * 60);
 
 async fn get_page(path: String) -> Option<YtmPage> {
-    if let Some((t, p)) = CACHE.lock().unwrap().get(&path) {
-        if t.elapsed() < TTL {
-            return Some(p.clone());
-        }
+    if let Some((t, p)) = CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&path)
+        && t.elapsed() < TTL
+    {
+        return Some(p.clone());
     }
     let p2 = path.clone();
     let res = crate::on_rt(async move { crate::bridge::call("GET", &p2, None, 25.0).await }).await;
     let Ok((200, body)) = res else { return None };
     let page: YtmPage = serde_json::from_slice(&body).ok()?;
-    let mut c = CACHE.lock().unwrap();
+    let mut c = CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if c.len() > 60 {
         c.clear();
     }

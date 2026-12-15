@@ -802,12 +802,12 @@ mod tests {
 
     impl SessionListener for Log {
         fn need_source(&self, key: String) {
-            self.events.lock().unwrap().push(format!("need {key}"));
-            if self.hold.lock().unwrap().contains(&key) {
+            self.events.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!("need {key}"));
+            if self.hold.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&key) {
                 return;
             }
-            let s = self.session.lock().unwrap().upgrade();
-            let path = self.dir.lock().unwrap().join(&key);
+            let s = self.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner).upgrade();
+            let path = self.dir.lock().unwrap_or_else(std::sync::PoisonError::into_inner).join(&key);
             if let Some(s) = s {
                 // Like the app: answered from another thread, a moment later.
                 std::thread::spawn(move || {
@@ -816,13 +816,13 @@ mod tests {
             }
         }
         fn on_current_changed(&self, index: u32, key: String, automatic: bool) {
-            self.events.lock().unwrap().push(format!("current {index} {key} {}", if automatic { "auto" } else { "manual" }));
+            self.events.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!("current {index} {key} {}", if automatic { "auto" } else { "manual" }));
         }
         fn on_state_changed(&self, state: SessionState) {
-            self.events.lock().unwrap().push(format!("state {state:?}"));
+            self.events.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!("state {state:?}"));
         }
         fn on_item_failed(&self, key: String, message: String) {
-            self.events.lock().unwrap().push(format!("failed {key} {message}"));
+            self.events.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!("failed {key} {message}"));
         }
     }
 
@@ -857,9 +857,9 @@ mod tests {
             wav(&dir.join(file), *secs, *freq);
         }
         let log = Arc::new(Log::default());
-        *log.dir.lock().unwrap() = dir;
+        *log.dir.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = dir;
         let s = PlaySession::new(log.clone());
-        *log.session.lock().unwrap() = Arc::downgrade(&s);
+        *log.session.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::downgrade(&s);
         (s, log)
     }
 
@@ -875,7 +875,7 @@ mod tests {
         let mut frames = 0usize;
         while (frames as f64) < secs * eng.output_rate() as f64 && !done() {
             let t = std::time::Instant::now();
-            while s.state() == SessionState::Ready && !eng.mixer.lock().unwrap().decks_ready(chunk) && t.elapsed() < Duration::from_millis(300) {
+            while s.state() == SessionState::Ready && !eng.mixer.lock().unwrap_or_else(std::sync::PoisonError::into_inner).decks_ready(chunk) && t.elapsed() < Duration::from_millis(300) {
                 std::thread::sleep(Duration::from_millis(1));
             }
             all.extend(eng.render_offline(chunk));
@@ -887,7 +887,7 @@ mod tests {
     }
 
     fn has(log: &Log, what: &str) -> bool {
-        log.events.lock().unwrap().iter().any(|e| e == what)
+        log.events.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|e| e == what)
     }
 
     fn wait(log: &Log, what: &str) {
@@ -895,7 +895,7 @@ mod tests {
         while !has(log, what) && t.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(has(log, what), "never saw `{what}` in {:?}", log.events.lock().unwrap());
+        assert!(has(log, what), "never saw `{what}` in {:?}", log.events.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
     }
 
     /// Dominant frequency of a mono slice (zero crossings).
@@ -913,7 +913,7 @@ mod tests {
         wait(&log, "state Ready");
         let audio = run(&s, 6.0, || has(&log, "state Ended"));
         wait(&log, "state Ended");
-        let e = log.events.lock().unwrap().clone();
+        let e = log.events.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         assert!(e.contains(&"current 0 a.wav manual".to_string()), "{e:?}");
         assert!(e.contains(&"current 1 b.wav auto".to_string()), "{e:?}");
         assert!(e.contains(&"current 2 c.wav auto".to_string()), "{e:?}");
@@ -931,17 +931,17 @@ mod tests {
     #[test]
     fn waits_for_a_file_and_skips_one_that_never_comes() {
         let (s, log) = setup("wait", &[("a.wav", 0.5, 440.0), ("c.wav", 0.5, 660.0)]);
-        log.hold.lock().unwrap().insert("a.wav".into());
+        log.hold.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert("a.wav".into());
         s.set_play(true);
         s.set_queue(items(&["a.wav", "missing.wav", "c.wav"]), 0, 0.0);
         assert_eq!(s.state(), SessionState::Buffering);
         run(&s, 0.2, || false);
-        let dir = log.dir.lock().unwrap().clone();
+        let dir = log.dir.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         s.provide_source("a.wav".into(), Some(dir.join("a.wav").to_string_lossy().into()), None);
         assert_eq!(s.state(), SessionState::Ready);
         run(&s, 4.0, || has(&log, "state Ended"));
         wait(&log, "state Ended");
-        let e = log.events.lock().unwrap().clone();
+        let e = log.events.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         assert!(e.iter().any(|x| x.starts_with("failed missing.wav")), "{e:?}");
         assert!(e.contains(&"current 2 c.wav auto".to_string()), "{e:?}");
     }
@@ -967,7 +967,7 @@ mod tests {
         assert_eq!(s.peek(true), Some(0));
         // Repeat one: the same track comes round again on its own.
         s.set_repeat(SessionRepeat::One);
-        log.events.lock().unwrap().clear();
+        log.events.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
         run(&s, 3.0, || has(&log, "current 2 c.wav auto"));
         wait(&log, "current 2 c.wav auto");
         // Shuffle keeps the playing track and still visits everything once.
@@ -995,7 +995,7 @@ mod tests {
         s.remove(1, 2);
         assert_eq!(s.peek(true), Some(1)); // a
         // Removing the playing track plays what took its place.
-        log.events.lock().unwrap().clear();
+        log.events.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
         s.remove(0, 1);
         assert_eq!(s.current_index(), Some(0));
         wait(&log, "current 0 a.wav manual");
@@ -1019,7 +1019,7 @@ mod tests {
             audio.extend(s.engine().render_offline(480));
             std::thread::sleep(Duration::from_millis(9));
         }
-        assert!(has(&log, "current 1 b.wav auto"), "{:?}", log.events.lock().unwrap());
+        assert!(has(&log, "current 1 b.wav auto"), "{:?}", log.events.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         // The fade began before the first track was over.
         let played = audio.len() as f64 / 2.0 / rate as f64;
         assert!(played < 2.9, "second track only started after {played} s");
@@ -1043,7 +1043,7 @@ mod tests {
             audio.extend(s.engine().render_offline(960));
             std::thread::sleep(Duration::from_millis(6));
         }
-        assert!(has(&log, "current 1 b.wav auto"), "{:?}", log.events.lock().unwrap());
+        assert!(has(&log, "current 1 b.wav auto"), "{:?}", log.events.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         let played = 5.0 + audio.len() as f64 / 2.0 / rate as f64;
         assert!(played < 11.95, "the blend only started at {played} s of a 12 s track");
         assert!(!has(&log, "failed b.wav could not be decoded"));

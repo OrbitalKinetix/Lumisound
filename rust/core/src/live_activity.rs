@@ -40,7 +40,7 @@ fn bump(kind: &str, by: u64) {
     if kind.is_empty() || by == 0 {
         return;
     }
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut c: Counts = store::load(NS);
     if c.since == 0.0 {
         c.since = store::now();
@@ -83,7 +83,7 @@ pub fn live_activity_ingest_marks(path: String) {
 /// last summary, then starts over. None when nothing was counted.
 #[uniffi::export]
 pub fn live_activity_take_summary() -> Option<String> {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let c: Counts = store::load(NS);
     if c.counts.values().all(|v| *v == 0) {
         return None;
@@ -126,6 +126,13 @@ const REQUEST_TIMEOUT_SECS: f64 = 5.0;
 const REQUEST_COOLDOWN_SECS: f64 = 60.0;
 /// How long after an update the card's own state is checked against it.
 const VERIFY_AFTER_SECS: f64 = 3.0;
+/// Resends of one revision while the card shows the wrong track or play
+/// state, as waits since the previous try (2026-12-14). It used to be one
+/// resend in the background and then nothing until the next change, so a
+/// track change iOS dropped left the card a song behind for the rest of the
+/// track (or longer, with long tracks). Still bounded: four tries over ~4 min.
+const RESEND_WAITS_BG: [f64; 4] = [VERIFY_AFTER_SECS, 15.0, 60.0, 180.0];
+const RESEND_WAITS_FG: [f64; 3] = [VERIFY_AFTER_SECS, 10.0, 30.0];
 /// Sliding window for the update budget.
 const WINDOW_SECS: f64 = 60.0;
 /// Seeks land this far before the end at most, so a tap on the last segment
@@ -301,11 +308,29 @@ fn end_at(c: &LiveActivityContent) -> Option<f64> {
 
 /// The card goes stale (iOS redraws it) when the next track takes over, or
 /// just after the track ends: the view then shows what comes next by itself.
+/// Kept for the test that pins this rule; real plans use `stale_at_from`.
+#[cfg(test)]
 fn stale_at(c: &LiveActivityContent) -> Option<f64> {
     if !c.is_playing {
         return None;
     }
     c.advance_at.or_else(|| end_at(c).map(|e| e + 0.75))
+}
+
+/// `stale_at` as of `now`: a planned advance that is already due (playback
+/// stalled after it was planned) or a track end already past would make the
+/// card go stale at once and jump ahead of what is playing; use the next
+/// moment that is still ahead, else none.
+fn stale_at_from(c: &LiveActivityContent, now: f64) -> Option<f64> {
+    if !c.is_playing {
+        return None;
+    }
+    if let Some(a) = c.advance_at
+        && a > now + 0.5
+    {
+        return Some(a);
+    }
+    end_at(c).map(|e| e + 0.75).filter(|e| *e > now + 0.5)
 }
 
 fn opt_secs_differ(a: Option<f64>, b: Option<f64>, tolerance: f64) -> bool {
@@ -606,7 +631,7 @@ impl PlannerState {
         if self.sent.as_ref().is_some_and(|s| s.track_id != content.track_id) {
             plan.notes.push("update_track".into());
         }
-        self.hand_out(LiveActivityStep::Update { id: primary }, &content, false, &mut plan);
+        self.hand_out(LiveActivityStep::Update { id: primary }, &content, false, now, &mut plan);
         plan
     }
 
@@ -664,12 +689,12 @@ impl PlannerState {
             return;
         }
         self.requesting_since = Some(now);
-        self.hand_out(LiveActivityStep::Request, content, false, plan);
+        self.hand_out(LiveActivityStep::Request, content, false, now, plan);
     }
 
     /// The card holds an older revision than the one it was sent: resend the
-    /// latest once (twice in the foreground), and only when it shows the wrong
-    /// track or play state. Never a loop.
+    /// latest on a short schedule (`RESEND_WAITS_*`), and only while it shows
+    /// the wrong track or play state. Never a loop.
     fn check_delivery(
         &mut self,
         env: &LiveActivityEnv,
@@ -688,15 +713,15 @@ impl PlannerState {
         if !wrong {
             return;
         }
-        let allowed = if fg { 2 } else { 1 };
-        if self.resends >= allowed {
+        let waits: &[f64] = if fg { &RESEND_WAITS_FG } else { &RESEND_WAITS_BG };
+        let Some(&wait) = waits.get(self.resends as usize) else {
             self.gave_up = true;
             plan.notes.push("resend_gave_up".into());
             return;
-        }
+        };
         let since = env.now - self.sent_at;
-        if since < VERIFY_AFTER_SECS {
-            plan.wait_ms = Some(ms(VERIFY_AFTER_SECS - since));
+        if since < wait {
+            plan.wait_ms = Some(ms(wait - since));
             return;
         }
         if self.recent.len() >= Change::Major.cap(fg) {
@@ -705,13 +730,13 @@ impl PlannerState {
         self.resends += 1;
         plan.notes.push(if fg { "resend_fg" } else { "resend_bg" }.into());
         plan.notes.push("update_sent".into());
-        self.hand_out(LiveActivityStep::Update { id: primary.to_string() }, content, true, plan);
+        self.hand_out(LiveActivityStep::Update { id: primary.to_string() }, content, true, env.now, plan);
     }
 
-    fn hand_out(&mut self, step: LiveActivityStep, content: &LiveActivityContent, resend: bool, plan: &mut LiveActivityPlan) {
+    fn hand_out(&mut self, step: LiveActivityStep, content: &LiveActivityContent, resend: bool, now: f64, plan: &mut LiveActivityPlan) {
         plan.step = step;
         plan.revision = content.revision;
-        plan.stale_at = stale_at(content);
+        plan.stale_at = stale_at_from(content, now);
         plan.relevance = if content.is_playing { 100.0 } else { 50.0 };
         self.in_flight = Some(content.clone());
         self.in_flight_resend = resend;
@@ -1170,8 +1195,9 @@ mod tests {
             }
             t += 0.5; // the player tick
         }
-        // The track change plus one resend, in ten minutes.
-        assert_eq!(updates, 2);
+        // The track change plus four spaced resends (3 s, 15 s, 60 s, 180 s),
+        // then nothing for the rest of the ten minutes.
+        assert_eq!(updates, 5);
         // Back in the foreground: one more try.
         let plan = p.decide(env(t, true, acts.clone()));
         assert!(is_update(&plan, "la"));
@@ -1185,7 +1211,8 @@ mod tests {
                 more += 1;
             }
         }
-        assert!(more <= 2, "foreground resends {more}");
+        // Foreground: at most three more (3 s, 10 s, 30 s).
+        assert!(more <= 3, "foreground resends {more}");
     }
 
     #[test]
@@ -1324,6 +1351,40 @@ mod tests {
         let paused = LiveActivityContent { position: 42.0, ..track("a", 1, false, T0) };
         assert_eq!(stale_at(&paused), None);
         assert_eq!(live_activity_elapsed(paused, T0 + 99.0), 42.0);
+    }
+
+    #[test]
+    fn stale_date_never_in_the_past() {
+        // Planned advance already due (a stall after it was planned): use the
+        // track end if still ahead, else no stale date.
+        let c = LiveActivityContent { advance_at: Some(T0 + 10.0), ..track("a", 1, true, T0) };
+        assert_eq!(stale_at_from(&c, T0 + 20.0), Some(T0 + 200.75));
+        assert_eq!(stale_at_from(&c, T0 + 300.0), None);
+        assert_eq!(stale_at_from(&c, T0), Some(T0 + 10.0));
+    }
+
+    #[test]
+    fn resends_are_spaced_and_bounded_in_the_background() {
+        let p = LiveActivityPlanner::new();
+        p.publish(Some(track("a", 1, true, T0)), T0);
+        let acts = vec![handle("la", LiveActivityPhase::Active, Some(1), "a")];
+        p.decide(env(T0, false, acts.clone()));
+        p.publish(Some(track("b", 2, true, T0 + 10.0)), T0 + 10.0);
+        let mut times = Vec::new();
+        let mut t = T0 + 10.05;
+        while t < T0 + 1200.0 {
+            let plan = p.decide(env(t, false, acts.clone()));
+            if let LiveActivityStep::Update { id } = plan.step {
+                p.updated(id, plan.revision, t);
+                times.push(t - (T0 + 10.05));
+            }
+            t += 0.5;
+        }
+        assert_eq!(times.len(), 5, "{times:?}");
+        let gaps: Vec<f64> = times.windows(2).map(|w| w[1] - w[0]).collect();
+        for (g, want) in gaps.iter().zip([3.0, 15.0, 60.0, 180.0]) {
+            assert!((g - want).abs() <= 0.6, "gaps {gaps:?}");
+        }
     }
 
     #[test]

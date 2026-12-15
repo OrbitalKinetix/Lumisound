@@ -1122,7 +1122,7 @@ fn push_playback_if_changed(st: &AppState, user: &str, b: &PlaybackBody) {
     let shown = serde_json::to_string(&(&b.song_id, &b.title, &b.artist, b.is_playing, &b.artwork_url, &b.engine, &b.track_url, b.chapter())).unwrap_or_default();
     let start = epoch - b.position_seconds;
     {
-        let mut m = LAST_PLAYBACK_PUSH.lock().unwrap();
+        let mut m = LAST_PLAYBACK_PUSH.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((prev, prev_start)) = m.get(user) {
             if *prev == shown && (!b.is_playing || (start - prev_start).abs() <= 2.0) {
                 return;

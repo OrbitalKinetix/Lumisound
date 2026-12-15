@@ -454,7 +454,7 @@ pub fn output_device_connected(info: AudioOutputInfo, headphone_auto: bool, now_
     if report {
         report_device(&p);
     }
-    *CURRENT.lock().unwrap() = Some(p.clone());
+    *CURRENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(p.clone());
     p
 }
 
@@ -479,7 +479,7 @@ pub fn output_devices() -> Vec<OutputDevice> {
 /// The profile of the device playing now (None before the first route reading).
 #[uniffi::export]
 pub fn output_current_profile() -> Option<OutputProfile> {
-    CURRENT.lock().unwrap().clone()
+    CURRENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
 }
 
 /// Lyrics and visuals: the playback position the listener is hearing now.
@@ -491,7 +491,7 @@ pub fn output_heard_position(position_secs: f64, engine_clock: bool) -> f64 {
     if !engine_clock {
         return position_secs;
     }
-    let delay = CURRENT.lock().unwrap().as_ref().map(|p| p.heard_delay_ms).unwrap_or(0);
+    let delay = CURRENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|p| p.heard_delay_ms).unwrap_or(0);
     (position_secs - delay as f64 / 1000.0).max(0.0)
 }
 
@@ -500,7 +500,7 @@ pub fn output_heard_position(position_secs: f64, engine_clock: bool) -> f64 {
 /// its name matches, for worn devices only.
 #[uniffi::export]
 pub fn output_correction_model(headphone_auto: bool) -> Option<String> {
-    let cur = CURRENT.lock().unwrap();
+    let cur = CURRENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let d = &cur.as_ref()?.device;
     profile(d.clone(), headphone_auto).correction_model
 }
@@ -509,13 +509,13 @@ pub fn output_correction_model(headphone_auto: bool) -> Option<String> {
 /// on the current output: not on speakers, car kits and TVs.
 #[uniffi::export]
 pub fn output_allows_spatial() -> bool {
-    !CURRENT.lock().unwrap().as_ref().is_some_and(|p| p.loudspeaker)
+    !CURRENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().is_some_and(|p| p.loudspeaker)
 }
 
 /// One line about the current output (bug reports, diagnostics).
 #[uniffi::export]
 pub fn output_summary() -> String {
-    CURRENT.lock().unwrap().as_ref().map(|p| p.summary.clone()).unwrap_or_else(|| "unknown output".into())
+    CURRENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().map(|p| p.summary.clone()).unwrap_or_else(|| "unknown output".into())
 }
 
 /// The listener's changes for one device. `chosen_model`: Some(name) picks a
@@ -540,7 +540,7 @@ pub fn output_device_update(key: String, chosen_model: Option<String>, reset_mod
     let d = d.clone();
     save(&reg);
     let p = profile(d, headphone_auto);
-    let mut cur = CURRENT.lock().unwrap();
+    let mut cur = CURRENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if cur.as_ref().is_some_and(|c| c.device.key == key) {
         *cur = Some(p.clone());
     }
@@ -555,7 +555,7 @@ pub fn output_device_remember_boost(key: String, setting_db: f32) {
     d.boost_db = Some(setting_db.clamp(0.0, 12.0));
     let (boost, personalize) = (d.boost_db, d.personalize);
     save(&reg);
-    let mut cur = CURRENT.lock().unwrap();
+    let mut cur = CURRENT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(c) = cur.as_mut().filter(|c| c.device.key == key) {
         c.device.boost_db = boost;
         c.boost_db = boost.filter(|_| personalize);

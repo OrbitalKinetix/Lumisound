@@ -52,13 +52,13 @@ fn is_locked(p: &Path) -> bool {
 pub fn stream_cache_configure(dir: String, cap_bytes: u64) {
     let dir = PathBuf::from(dir);
     let _ = std::fs::create_dir_all(&dir);
-    let mut c = CFG.lock().unwrap();
+    let mut c = CFG.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     c.dir = Some(dir);
     c.cap = cap_bytes.max(64 * 1024 * 1024);
 }
 
 fn dir() -> Option<PathBuf> {
-    CFG.lock().unwrap().dir.clone()
+    CFG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).dir.clone()
 }
 
 fn stem(source_key: &str) -> String {
@@ -143,7 +143,7 @@ fn list() -> Vec<(PathBuf, u64, SystemTime)> {
 /// Least recently used files go until the cache is under its cap; `keep`
 /// (the file just stored) always stays.
 fn evict(keep: &Path) {
-    let cap = CFG.lock().unwrap().cap;
+    let cap = CFG.lock().unwrap_or_else(std::sync::PoisonError::into_inner).cap;
     let mut files = list();
     let mut total: u64 = files.iter().map(|f| f.1).sum();
     if total <= cap {
@@ -231,12 +231,12 @@ pub(crate) async fn fetch(source_key: String, url: String, headers: Vec<HttpHead
         return Ok(StreamFile { path: p, cached: true, bytes, status: 200, seconds: 0.0, loudness_gain_db: None });
     }
     let d = dir().ok_or_else(|| CoreError::invalid("stream cache not configured"))?;
-    let lock = INFLIGHT.lock().unwrap().entry(source_key.clone()).or_default().clone();
+    let lock = INFLIGHT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(source_key.clone()).or_default().clone();
     let _g = lock.lock().await;
     // Another caller may have finished it while this one waited.
     if let Some(p) = stream_cache_lookup(source_key.clone()) {
         let bytes = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
-        INFLIGHT.lock().unwrap().remove(&source_key);
+        INFLIGHT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&source_key);
         return Ok(StreamFile { path: p, cached: true, bytes, status: 200, seconds: started.elapsed().as_secs_f64(), loudness_gain_db: None });
     }
     let part = d.join(format!(".{}.{}.part", stem(&source_key), uuid::Uuid::new_v4().simple()));
@@ -265,7 +265,7 @@ pub(crate) async fn fetch(source_key: String, url: String, headers: Vec<HttpHead
         Err(e) => Err(e),
     };
     let _ = std::fs::remove_file(&part);
-    INFLIGHT.lock().unwrap().remove(&source_key);
+    INFLIGHT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&source_key);
     out
 }
 

@@ -60,13 +60,13 @@ impl AppLock {
     }
 
     pub fn state(&self) -> AppLockState {
-        *self.st.lock().unwrap()
+        *self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Turning it on locks on the next `lock()`, not immediately; the
     /// current session stays unlocked only when turning it off.
     pub fn set_enabled(&self, enabled: bool) -> AppLockState {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.enabled = enabled;
         s.unlocked = !enabled;
         let p = store::load::<Persisted>(DOC);
@@ -101,7 +101,7 @@ impl AppLock {
         if self.grace_secs() == 0 {
             return self.lock();
         }
-        let mut away = AWAY_SINCE.lock().unwrap();
+        let mut away = AWAY_SINCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if away.is_none() {
             *away = Some(now);
         }
@@ -110,7 +110,7 @@ impl AppLock {
 
     /// The app is back: lock if it was away longer than the grace period.
     pub fn came_to_foreground(&self, now: f64) -> AppLockState {
-        let since = AWAY_SINCE.lock().unwrap().take();
+        let since = AWAY_SINCE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
         if let Some(t) = since {
             if now - t >= self.grace_secs() as f64 {
                 return self.lock();
@@ -121,7 +121,7 @@ impl AppLock {
 
     /// App went to the background (or the user asked): lock if enabled.
     pub fn lock(&self) -> AppLockState {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if s.enabled {
             s.unlocked = false;
         }
@@ -131,7 +131,7 @@ impl AppLock {
     /// True when the caller should show the prompt now (enabled, locked,
     /// nothing already in flight); marks one as in flight.
     pub fn begin_authentication(&self) -> bool {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !s.enabled || s.unlocked || s.authenticating {
             return false;
         }
@@ -142,7 +142,7 @@ impl AppLock {
     /// `policy_available` false = the device has no passcode/biometrics at
     /// all, so the lock can't be enforced and opens.
     pub fn finish_authentication(&self, success: bool, policy_available: bool) -> AppLockState {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.authenticating = false;
         if success || !policy_available {
             s.unlocked = true;

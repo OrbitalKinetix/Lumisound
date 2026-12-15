@@ -118,7 +118,7 @@ impl DropdownEngine {
     }
 
     pub fn set_options(&self, options: Vec<DropdownOption>) {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.options = options;
         if s.highlighted.as_ref().is_some_and(|h| !s.options.iter().any(|o| &o.id == h)) {
             s.highlighted = None;
@@ -128,50 +128,50 @@ impl DropdownEngine {
     /// Whether the options carry searchable labels (search field shown for
     /// long lists only when true).
     pub fn set_searchable(&self, searchable: bool) {
-        self.st.lock().unwrap().searchable = searchable;
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).searchable = searchable;
     }
 
     pub fn set_selected(&self, id: Option<String>) {
-        self.st.lock().unwrap().selected = id;
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).selected = id;
     }
 
     pub fn selected(&self) -> Option<String> {
-        self.st.lock().unwrap().selected.clone()
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).selected.clone()
     }
 
     /// Label for the closed control (the selected option's).
     pub fn selected_label(&self) -> Option<String> {
-        let s = self.st.lock().unwrap();
+        let s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let sel = s.selected.as_ref()?;
         s.options.iter().find(|o| &o.id == sel).map(|o| o.label.clone())
     }
 
     pub fn open(&self) {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.open = true;
         s.query.clear();
         s.highlighted = s.selected.clone();
     }
 
     pub fn close(&self) {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.open = false;
         s.query.clear();
     }
 
     pub fn is_open(&self) -> bool {
-        self.st.lock().unwrap().open
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).open
     }
 
     pub fn set_query(&self, query: String) {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.query = query;
         let first = s.visible().into_iter().find(|(i, _, _)| s.options[*i].enabled).map(|(i, _, _)| s.options[i].id.clone());
         s.highlighted = first;
     }
 
     pub fn rows(&self) -> Vec<DropdownRow> {
-        let s = self.st.lock().unwrap();
+        let s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.visible()
             .into_iter()
             .map(|(i, _, r)| {
@@ -191,7 +191,7 @@ impl DropdownEngine {
 
     /// Move the highlight by `delta` rows (skipping disabled), wrapping.
     pub fn move_highlight(&self, delta: i32) -> Option<String> {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let rows: Vec<usize> = s.visible().into_iter().map(|(i, _, _)| i).filter(|&i| s.options[i].enabled).collect();
         if rows.is_empty() {
             return None;
@@ -209,7 +209,7 @@ impl DropdownEngine {
 
     /// Type-ahead: highlight the next enabled option whose label starts with `prefix`.
     pub fn typeahead(&self, prefix: String) -> Option<String> {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let p = lower(&prefix);
         let start = s.highlighted.as_ref().and_then(|h| s.options.iter().position(|o| &o.id == h)).map_or(0, |i| i + 1);
         let n = s.options.len();
@@ -227,7 +227,7 @@ impl DropdownEngine {
     /// Choose `id` (or the highlighted row when None). Closes. Returns the
     /// new selection when it changed.
     pub fn choose(&self, id: Option<String>) -> Option<String> {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let pick = id.or_else(|| s.highlighted.clone())?;
         if !s.options.iter().any(|o| o.id == pick && o.enabled) {
             return None;
@@ -243,7 +243,7 @@ impl DropdownEngine {
     /// (whichever side has more room), clamped inside `viewport` minus the
     /// safe `insets` (top, bottom), at least as wide as the anchor.
     pub fn layout(&self, anchor: DropRect, viewport: DropRect, inset_top: f64, inset_bottom: f64, row_height: f64, max_rows: u32, min_width: f64) -> DropdownLayout {
-        let s = self.st.lock().unwrap();
+        let s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let rows = s.visible().len().max(1);
         let show_search = s.searchable && s.options.len() > SEARCH_THRESHOLD;
         let header = if show_search { row_height + 8.0 } else { 0.0 };

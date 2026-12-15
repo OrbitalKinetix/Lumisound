@@ -1,5 +1,27 @@
 # rust/core — to do
 
+## Written 2026-12-14 on the Gentoo PC — NOT built or tested yet (do it on the main OS)
+- [x] client.rs: 15 s connect timeout on the shared HTTP client
+- [x] artresolve.rs: artwork misses saved across launches with growing cool-offs (1 h / 1 day / 1 week), only
+      when the search services answered (offline misses stay 5 min in memory); `artwork_no_art_forget` (new
+      UniFFI export, called from ArtworkService when art gets cached); test `miss_cooloff_grows`
+- [x] logger.rs: panic hook (installed by logger_configure) turns core panics into error log lines (try_lock only)
+- [x] every std Mutex/RwLock `.unwrap()` -> `unwrap_or_else(PoisonError::into_inner)` (one panic no longer makes
+      every later call into that part of the core panic)
+- [x] metadata.rs: session lookup cache capped at 4,000 entries
+- [x] live_activity.rs: resends of a card stuck on the wrong track/play state on a schedule (bg 3/15/60/180 s,
+      fg 3/10/30 s) instead of once then never; stale date never in the past (`stale_at_from`); tests
+      `resends_are_spaced_and_bounded_in_the_background`, `stale_date_never_in_the_past`
+- [x] engine: every float setting through `fin()` at the mixer's command intake (NaN slider/gain no longer
+      poisons EQ/volume/boost/reverb/space); NaN/Inf out of the chain rebuilds the processors (max every 2 s,
+      new health counter `dsp_rebuilds` / `dspRebuilds`); eq.rs NaN gains = flat; chain.rs volume/modulation
+- [x] eq.rs `eq_analyzer_correction`: no correction from silence (bass+treble < 0.02), out-of-range or NaN
+      input; `eq_response_curve` NaN-safe; tests `analyzer_correction_ignores_silence_and_bad_input`,
+      `nan_gains_count_as_flat`
+- [ ] Build: `cargo build --keep-going`, `cargo test --no-fail-fast`, `cargo clippy --keep-going`; regenerate the
+      Swift bindings (artworkNoArtForget); type-check ArtworkService.swift; LumiMusic gets it at the next core sync
+
+
 Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 
 
@@ -133,6 +155,16 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 - Spatial: `symmetry_tests::yaw_zero_is_mirror_symmetric` — at yaw 0 every mode mirrors levels within
   0.5 dB and never reverses a lean. FFVII's −3 dB "vs dry" is the track: its bass (which bypasses the
   virtual speakers) leans the other way. engine_cloud's yaw-0 check now allows narrowing, not flips.
+
+## Open (found 2026-12-15) — LMS3 WebM mid-track seek
+
+- `tests/lms3_systems.rs` fails on the WebM fixture only (Opus/Ogg, AAC, FLAC, MP3 still agree) when the
+  fixtures are made with ffmpeg 8.1.3 (Gentoo PC): `decode_mono` from 5 s on the LMS3 reads +2.4 dB vs
+  -23.2 dB for the WebM source from a continuous decode, and `blend_profile` differs. It passed on
+  2026-11-15 (older ffmpeg). The failing code (lumisound-media decode/lms3, core blend.rs) was not
+  touched by the guardrails change, so this is the newer ffmpeg's WebM, not a regression from it.
+  Next: dump the 8.1.3 WebM cues/block layout, check `lms3::write_verified`'s packet copy and the
+  seek index for WebM sources, fix, and rerun `cargo test --release -p lumisound-core --test lms3_systems`.
 
 ## Done (2026-11-15) — every system on LMS3
 - `tests/lms3_systems.rs`: probe, decode, BPM, key, waveform, transition/spectral profiles, loudness,

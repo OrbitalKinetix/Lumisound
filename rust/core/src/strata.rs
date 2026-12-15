@@ -311,7 +311,7 @@ impl StrataCore {
 
     /// Hand over the library (replaces it). Builds every index once.
     pub fn set_library(&self, songs: Vec<StrataSong>, playlists: Vec<StrataPlaylist>) {
-        let sorts = std::mem::take(&mut self.lib.write().unwrap().sorts);
+        let sorts = std::mem::take(&mut self.lib.write().unwrap_or_else(std::sync::PoisonError::into_inner).sorts);
         let mut l = Lib { songs, playlists, sorts, ..Default::default() };
         for (i, s) in l.songs.iter().enumerate() {
             l.by_id.insert(s.id.clone(), i);
@@ -330,12 +330,12 @@ impl StrataCore {
             t.extend(words(&s.album));
             l.tokens.push(t);
         }
-        *self.lib.write().unwrap() = l;
+        *self.lib.write().unwrap_or_else(std::sync::PoisonError::into_inner) = l;
     }
 
     /// Update play counts / favorites without re-sending the library.
     pub fn update_song_stats(&self, id: String, plays: u32, last_played: f64, favorite: bool) {
-        let mut l = self.lib.write().unwrap();
+        let mut l = self.lib.write().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(&i) = l.by_id.get(&id) {
             let s = &mut l.songs[i];
             s.plays = plays;
@@ -345,13 +345,13 @@ impl StrataCore {
     }
 
     pub fn song_count(&self) -> u32 {
-        self.lib.read().unwrap().songs.len() as u32
+        self.lib.read().unwrap_or_else(std::sync::PoisonError::into_inner).songs.len() as u32
     }
 
     /// The screen for a route. `now` = unix seconds, `hour` = local hour,
     /// `current` = the playing song, `queue` + `queue_index` for Queue.
     pub fn screen(&self, route: StrataRoute, now: f64, hour: u32, current: Option<String>, queue: Vec<String>, queue_index: u32, values: HashMap<String, StrataValue>) -> StrataScreen {
-        let l = self.lib.read().unwrap();
+        let l = self.lib.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         let v = Values(&values);
         match route.clone() {
             StrataRoute::Home => home(&l, now, hour, current.as_deref()),
@@ -365,7 +365,7 @@ impl StrataCore {
             StrataRoute::History => history(&l),
             StrataRoute::Queue => queue_screen(&l, &queue, queue_index as usize),
             StrataRoute::You => you(&l, now),
-            StrataRoute::Cloud { query } => cloud(&l, &self.remote.read().unwrap(), &query),
+            StrataRoute::Cloud { query } => cloud(&l, &self.remote.read().unwrap_or_else(std::sync::PoisonError::into_inner), &query),
             StrataRoute::Settings { page } => settings(&page, &v),
             StrataRoute::Account => account(&l, &v),
             StrataRoute::AddToPlaylist { ids } => add_to_playlist(&l, &ids),
@@ -374,17 +374,17 @@ impl StrataCore {
 
     /// Library tab sort order (persisted by Swift, restored at launch).
     pub fn set_sort(&self, tab: String, sort: String) {
-        self.lib.write().unwrap().sorts.insert(tab, sort);
+        self.lib.write().unwrap_or_else(std::sync::PoisonError::into_inner).sorts.insert(tab, sort);
     }
 
     /// Your uploaded cloud library (Cloud screen with no query).
     pub fn set_cloud(&self, tracks: Vec<StrataRemote>) {
-        self.remote.write().unwrap().cloud = tracks;
+        self.remote.write().unwrap_or_else(std::sync::PoisonError::into_inner).cloud = tracks;
     }
 
     /// Online results for `query` (`searching` while the request is out).
     pub fn set_results(&self, query: String, results: Vec<StrataRemote>, searching: bool) {
-        let mut r = self.remote.write().unwrap();
+        let mut r = self.remote.write().unwrap_or_else(std::sync::PoisonError::into_inner);
         r.query = query;
         r.results = results;
         r.searching = searching;
@@ -392,13 +392,13 @@ impl StrataCore {
 
     /// More items of a paged section (`offset` onward).
     pub fn page(&self, route: StrataRoute, section_id: String, offset: u32, limit: u32) -> Vec<StrataItem> {
-        let l = self.lib.read().unwrap();
+        let l = self.lib.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         section_page(&l, &route, &section_id, offset as usize, limit.clamp(1, 500) as usize)
     }
 
     /// Song ids of a long section, in play order (for `PlayFrom`).
     pub fn section_ids(&self, route: StrataRoute, section_id: String) -> Vec<String> {
-        let l = self.lib.read().unwrap();
+        let l = self.lib.read().unwrap_or_else(std::sync::PoisonError::into_inner);
         section_order(&l, &route, &section_id).map(|(idx, _)| idx.iter().map(|&i| l.songs[i].id.clone()).collect()).unwrap_or_default()
     }
 }

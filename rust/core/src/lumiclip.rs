@@ -218,7 +218,7 @@ impl LumiRender {
         if dur <= 0.01 || PcmStream::open(p, 0.0).is_none() {
             return false;
         }
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let rate = st.rate as f64;
         st.segs.push(Seg {
             input: Input::Track { path: seg.path, start },
@@ -239,29 +239,29 @@ impl LumiRender {
             return;
         }
         let stereo: Vec<f32> = if channels <= 1 { samples.iter().flat_map(|v| [*v, *v]).collect() } else { samples.chunks(channels as usize).flat_map(|f| [f[0], f[1]]).collect() };
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let frames = ((stereo.len() / 2) as f64 * st.rate as f64 / sample_rate as f64).round() as u64;
         st.segs.push(Seg { input: Input::Pcm { samples: stereo, rate: sample_rate }, frames, at: 0, fade_in: 0, fade_out: 0, gain: 1.0, is_track: false });
         st.layout();
     }
 
     pub fn duration_secs(&self) -> f64 {
-        let st = self.st.lock().unwrap();
+        let st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         st.total as f64 / st.rate as f64
     }
 
     pub fn sample_rate(&self) -> u32 {
-        self.st.lock().unwrap().rate
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).rate
     }
 
     pub fn progress(&self) -> f64 {
-        let st = self.st.lock().unwrap();
+        let st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if st.total == 0 { 1.0 } else { (st.cursor as f64 / st.total as f64).min(1.0) }
     }
 
     /// Up to `max_frames` of interleaved stereo; empty when finished.
     pub fn next_chunk(&self, max_frames: u32) -> Vec<f32> {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let rate = st.rate;
         let n = (max_frames.max(1) as u64).min(st.total.saturating_sub(st.cursor)) as usize;
         if n == 0 {

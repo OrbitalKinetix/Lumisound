@@ -65,7 +65,7 @@ fn diff_counts(old: &[String], new: &[String]) -> (u32, u32, bool) {
 /// Record the playlist as it is now (after a change).
 #[uniffi::export]
 pub fn playlist_history_record(playlist_id: String, name: String, song_ids: Vec<String>, reason: String) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut all: HashMap<String, Vec<Step>> = store::load(NS);
     let now = store::now();
     let steps = all.entry(playlist_id).or_default();
@@ -140,7 +140,7 @@ pub fn playlist_history_name(playlist_id: String, version_id: String) -> Option<
 /// Forget a deleted playlist's history.
 #[uniffi::export]
 pub fn playlist_history_forget(playlist_id: String) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut all: HashMap<String, Vec<Step>> = store::load(NS);
     if all.remove(&playlist_id).is_some() {
         store::save(NS, &all);

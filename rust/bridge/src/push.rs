@@ -89,7 +89,7 @@ impl Push {
     }
 
     fn apns_token(a: &Apns) -> Option<String> {
-        let mut g = a.token.lock().unwrap();
+        let mut g = a.token.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((t, at)) = g.as_ref() {
             if at.elapsed() < Duration::from_secs(50 * 60) {
                 return Some(t.clone());

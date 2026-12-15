@@ -52,7 +52,7 @@ pub fn bpm_cached(path: String) -> Option<f64> {
 /// Seed the cache from the Swift-era bpm_cache_v1.json (same key format).
 #[uniffi::export]
 pub fn bpm_import_legacy(json: Vec<u8>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if store::exists(BPM_CACHE) {
         return;
     }
@@ -69,7 +69,7 @@ pub fn bpm_estimate(path: String, cache_dir: String, pcm: Option<Vec<i16>>) -> O
     }
     let samples = pcm.or_else(|| decode_mono(path.clone(), cache_dir, 11025, 0.0, 60.0))?;
     let v = dsp::bpm_simple(&samples)?;
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, f64> = store::load(BPM_CACHE);
     m.insert(cache_key(&path), v);
     store::save(BPM_CACHE, &m);
@@ -149,7 +149,7 @@ pub fn spectral_profile_cached(path: String, cache_dir: String) -> Option<Vec<f6
         return (v.len() == 10).then(|| v.clone());
     }
     let v = spectral_profile(path, cache_dir)?;
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, Vec<f64>> = store::load(SPECTRAL_CACHE);
     if m.len() > 4000 {
         m.clear();
@@ -188,7 +188,7 @@ fn norm_key(path: &str) -> String {
 /// One-time import of the Swift-era normalization cache (same key format).
 #[uniffi::export]
 pub fn normalization_import_legacy(json: Vec<u8>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if store::exists(NORM_CACHE) {
         return;
     }
@@ -219,7 +219,7 @@ pub fn normalization_gain(path: String, cache_dir: String) -> f32 {
         .and_then(|(rate, ch)| dsp::integrated_lufs(rate, &ch))
         .map(|lufs| ((-18.0 - lufs).clamp(-20.0, 12.0)) as f32)
         .unwrap_or(0.0);
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, f32> = store::load(NORM_CACHE);
     if m.len() > 4000 {
         m.clear();
@@ -245,7 +245,7 @@ pub(crate) fn cached_f64(ns: &str, path: &str) -> Option<f64> {
 }
 
 pub(crate) fn put_f64(ns: &str, path: &str, v: f64) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, f64> = store::load(ns);
     if m.len() > 5000 {
         m.clear();
@@ -257,7 +257,7 @@ pub(crate) fn put_f64(ns: &str, path: &str, v: f64) {
 /// One-time import of a Swift-era `[String: Double]` cache file into `ns`.
 #[uniffi::export]
 pub fn analysis_import_legacy(namespace: String, json: Vec<u8>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if store::exists(&namespace) {
         return;
     }
@@ -383,7 +383,7 @@ pub fn beat_grid(path: String, cache_dir: String, pcm: Option<Vec<i16>>) -> Vec<
         }
     }
     let v = pcm.or_else(|| decode_mono(path.clone(), cache_dir, 11025, 0.0, 720.0)).map(|s| beat_grid_from(&s, 11025.0)).unwrap_or_default();
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, Vec<f64>> = store::load(BEAT_CACHE);
     if m.len() > 1500 {
         m.clear();
@@ -401,7 +401,7 @@ pub fn beat_grid_cached(path: String) -> Option<Vec<f64>> {
 
 #[uniffi::export]
 pub fn beat_grid_import_legacy(json: Vec<u8>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if store::exists(BEAT_CACHE) {
         return;
     }
@@ -492,7 +492,7 @@ pub fn pitch_contour(path: String, cache_dir: String, pcm: Option<Vec<i16>>, max
     let s = pcm.or_else(|| decode_mono(path.clone(), cache_dir, 8000, 0.0, max_secs))?;
     let c = contour_from(&s, 8000.0)?;
     if cache {
-        let _g = LOCK.lock().unwrap();
+        let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut m: HashMap<String, Vec<f32>> = store::load(PITCH_CACHE);
         if m.len() > 5000 {
             m.clear();
@@ -511,7 +511,7 @@ pub fn pitch_contour_cached(path: String) -> Option<Vec<f32>> {
 
 #[uniffi::export]
 pub fn pitch_contour_import_legacy(json: Vec<u8>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if store::exists(PITCH_CACHE) {
         return;
     }
@@ -628,7 +628,7 @@ pub fn audio_fingerprint(path: String, cache_dir: String, pcm: Option<Vec<i16>>)
         }
     };
     let v = fingerprint_from(&s)?;
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, Vec<Vec<f32>>> = store::load(FP_CACHE);
     if m.len() > 8000 {
         m.clear();
@@ -640,7 +640,7 @@ pub fn audio_fingerprint(path: String, cache_dir: String, pcm: Option<Vec<i16>>)
 
 #[uniffi::export]
 pub fn audio_fingerprint_import_legacy(json: Vec<u8>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if store::exists(FP_CACHE) {
         return;
     }

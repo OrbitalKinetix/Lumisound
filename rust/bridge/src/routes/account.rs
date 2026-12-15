@@ -887,7 +887,7 @@ pub(crate) async fn fetch_releases(st: &AppState) -> Value {
         Ok(r) if r.status().is_success() => match r.json::<Value>().await {
             Ok(v) => {
                 st.release_cache.set((), v.clone());
-                *st.release_stale.lock().unwrap() = Some(v.clone());
+                *st.release_stale.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(v.clone());
                 return v;
             }
             Err(e) => tracing::warn!("GitHub releases decode failed: {e}"),
@@ -895,7 +895,7 @@ pub(crate) async fn fetch_releases(st: &AppState) -> Value {
         Ok(r) => tracing::warn!("GitHub releases fetch failed: HTTP {} (private repo needs GITHUB_RELEASES_TOKEN)", r.status()),
         Err(e) => tracing::warn!("GitHub releases fetch failed: {e}"),
     }
-    st.release_stale.lock().unwrap().clone().unwrap_or(json!([]))
+    st.release_stale.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().unwrap_or(json!([]))
 }
 
 /// The address the caller reached this bridge on (behind the tunnel: https).

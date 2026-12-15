@@ -33,11 +33,11 @@ static SESSION: LazyLock<RwLock<Session>> = LazyLock::new(Default::default);
 pub fn bridge_session_set(base_url: String, api_key: String, account_token: Option<String>) {
     let base = base_url.trim_end_matches('/').to_string();
     crate::client::client_register_bridge(base.clone());
-    *SESSION.write().unwrap() = Session { base, api_key, token: account_token.unwrap_or_default() };
+    *SESSION.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Session { base, api_key, token: account_token.unwrap_or_default() };
 }
 
 fn session() -> Option<Session> {
-    let s = SESSION.read().unwrap().clone();
+    let s = SESSION.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
     (!s.base.is_empty() && !s.token.is_empty()).then_some(s)
 }
 
@@ -105,7 +105,7 @@ static CLOUD_META: LazyLock<tokio::sync::Mutex<Option<CloudMeta>>> = LazyLock::n
 #[uniffi::export]
 pub async fn cloud_metadata_fetch(account_token: String) -> CoreResult<Vec<u8>> {
     crate::on_rt(async move {
-        let s = SESSION.read().unwrap().clone();
+        let s = SESSION.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         if s.base.is_empty() {
             return Err(CoreError::invalid("bridge not configured"));
         }

@@ -257,7 +257,7 @@ impl AriaLyricsJob {
     }
 
     async fn follow(self: Arc<Self>, job_id: String, observer: Arc<dyn AriaLyricsObserver>, has_hint: bool, started: Instant) -> CoreResult<AriaLyricsResult> {
-        *self.job_id.lock().unwrap() = Some(job_id.clone());
+        *self.job_id.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(job_id.clone());
         let url = self.url(STATUS, &[("job_id", &job_id)]);
         let mut misses = 0u32;
         let mut last_fraction = UPLOAD_SHARE;
@@ -388,7 +388,7 @@ impl AriaLyricsJob {
     /// Stops following the job and asks the bridge to stop it too.
     pub async fn cancel(self: Arc<Self>) {
         self.cancelled.store(true, Ordering::Relaxed);
-        let id = self.job_id.lock().unwrap().clone();
+        let id = self.job_id.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         if let Some(id) = id {
             let url = self.url(STATUS, &[("job_id", &id)]);
             let _ = crate::on_rt(async move { http_send("DELETE".into(), url, self.auth(), None, 10.0).await }).await;

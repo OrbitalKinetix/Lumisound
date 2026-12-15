@@ -19,6 +19,11 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 const MEMORY_FLOOR_MB: f64 = 900.0;
 const COOKIE_CACHE_TTL: Duration = Duration::from_secs(300);
 const MIN_ACCOUNT_AGE_DAYS_FOR_GLOBAL_COOKIES: i64 = 15;
+/// Accounts younger than the gate above may still use the shared jars as a
+/// fallback after YouTube's bot wall stops their cookieless try, this many
+/// times a day (2026-12-14: 109 streams of 7 new users failed in a week).
+/// LUMI_NEW_ACCOUNT_GRACE_PER_DAY overrides; 0 turns the fallback off.
+const NEW_ACCOUNT_GRACE_PER_DAY: u32 = 20;
 const RATE_LIMIT_MARKERS: &[&str] = &[
     // yt-dlp prints "you’re" with a typographic apostrophe; match the tail.
     "not a bot",
@@ -40,6 +45,11 @@ const PERMANENT_FAILURE_MARKERS: &[&str] = &[
     "unavailable in your country",
     // Same answer on every client without Premium cookies.
     "only available to music premium",
+    // Channel-membership videos: no cookie jar of ours is a member, so a
+    // retry can't help (2 videos were retried 10 times each, review 2026-12-06).
+    "members-only content",
+    "available to this channel's members",
+    "join this channel to get access",
 ];
 pub const ARIA2_ARGS: &[&str] = &[
     "--downloader",
@@ -149,7 +159,7 @@ impl LaunchPacer {
 
     pub async fn wait(&self, floor: f64) -> Duration {
         let delay = {
-            let mut s = self.inner.lock().unwrap();
+            let mut s = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             let now = Instant::now();
             if let Some(p) = s.penalised_at {
                 if now.duration_since(p).as_secs_f64() > 300.0 {
@@ -169,14 +179,14 @@ impl LaunchPacer {
     }
 
     pub fn penalise(&self, reason: &str) {
-        let mut s = self.inner.lock().unwrap();
+        let mut s = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.interval = (s.interval.max(self.base) * 4.0).min(self.max);
         s.penalised_at = Some(Instant::now());
         tracing::warn!("yt-dlp launch spacing raised to {:.1}s after {reason}", s.interval);
     }
 
     pub fn interval(&self) -> f64 {
-        self.inner.lock().unwrap().interval
+        self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).interval
     }
 }
 
@@ -219,6 +229,8 @@ pub struct Ytdlp {
     /// Per cookie jar ("global", "pool:<name>", "user:<id>"): last success,
     /// bot-wall history and a bench after YouTube's "not a bot" wall.
     pub jar_health: dashmap::DashMap<String, JarHealth>,
+    /// New-account grace uses per user: (UTC day number, uses that day).
+    grace_used: dashmap::DashMap<String, (i32, u32)>,
     pool_copies: dashmap::DashMap<String, (std::time::SystemTime, u64)>,
 }
 
@@ -238,6 +250,9 @@ pub struct CookieChoice {
     /// "global", "pool:<name>", "user:<id>" or "none".
     pub owner: String,
     pub args: Vec<String>,
+    /// A shared jar lent to a new account (user id) as a bot-wall fallback;
+    /// using it spends one of that account's daily grace uses.
+    pub grace_for: Option<String>,
 }
 
 /// How long a jar sits out after a bot wall before it is tried first again.
@@ -280,6 +295,7 @@ impl Ytdlp {
             global_copy: Mutex::new(None),
             rate_hold: dashmap::DashMap::new(),
             jar_health: dashmap::DashMap::new(),
+            grace_used: dashmap::DashMap::new(),
             pool_copies: dashmap::DashMap::new(),
             cfg: cfg.clone(),
             db,
@@ -314,7 +330,7 @@ impl Ytdlp {
         let stamp = cache_dir.join("global-cookies.source");
         let sig = (meta.modified().ok()?, meta.len());
         {
-            let g = self.global_copy.lock().unwrap();
+            let g = self.global_copy.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if *g == Some(sig) && copy.exists() {
                 return Some(copy.to_string_lossy().into_owned());
             }
@@ -334,7 +350,7 @@ impl Ytdlp {
                 }
             }
         }
-        *self.global_copy.lock().unwrap() = Some(sig);
+        *self.global_copy.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(sig);
         Some(copy.to_string_lossy().into_owned())
     }
 
@@ -498,17 +514,60 @@ impl Ytdlp {
         }
         let (mut ready, rested): (Vec<_>, Vec<_>) = jars.into_iter().partition(|(o, _)| !self.benched(o));
         ready.extend(rested);
-        if ready.is_empty() {
-            return vec![CookieChoice { owner: "none".into(), args: base }];
+        let with_cookies = |owner: String, path: String, grace_for: Option<String>| {
+            let mut args = base.clone();
+            args.extend(["--cookies".to_string(), path]);
+            CookieChoice { owner, args, grace_for }
+        };
+        let mut out: Vec<CookieChoice> = ready.into_iter().map(|(o, p)| with_cookies(o, p, None)).collect();
+        if out.is_empty() {
+            out.push(CookieChoice { owner: "none".into(), args: base.clone(), grace_for: None });
         }
-        ready
-            .into_iter()
-            .map(|(owner, path)| {
-                let mut args = base.clone();
-                args.extend(["--cookies".to_string(), path]);
-                CookieChoice { owner, args }
-            })
-            .collect()
+        // New account (under the age gate, not "own cookies only"): the shared
+        // jars go AFTER its own try, so they are only used once YouTube walls
+        // that one, and only while today's grace lasts.
+        if let Some(uid) = user_id.filter(|_| !eligible && pref != "own_only") {
+            let young = matches!(self.account_age_days(uid).await, Some(d) if d < MIN_ACCOUNT_AGE_DAYS_FOR_GLOBAL_COOKIES);
+            if young && self.grace_left(uid) > 0 {
+                let mut lent = Vec::new();
+                shared(&mut lent);
+                let (mut ok, tired): (Vec<_>, Vec<_>) = lent.into_iter().partition(|(o, _)| !self.benched(o));
+                ok.extend(tired);
+                out.extend(ok.into_iter().map(|(o, p)| with_cookies(o, p, Some(uid.to_string()))));
+            }
+        }
+        out
+    }
+
+    fn grace_limit() -> u32 {
+        std::env::var("LUMI_NEW_ACCOUNT_GRACE_PER_DAY").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(NEW_ACCOUNT_GRACE_PER_DAY)
+    }
+
+    fn today() -> i32 {
+        use chrono::Datelike;
+        chrono::Utc::now().date_naive().num_days_from_ce()
+    }
+
+    /// Grace uses `uid` has left today.
+    fn grace_left(&self, uid: &str) -> u32 {
+        let used = self.grace_used.get(uid).filter(|e| e.0 == Self::today()).map(|e| e.1).unwrap_or(0);
+        Self::grace_limit().saturating_sub(used)
+    }
+
+    /// Call when a request moves on to `choice`: spends a grace use if it is
+    /// a lent shared jar.
+    pub fn grace_spent(&self, choice: &CookieChoice) {
+        let Some(uid) = choice.grace_for.as_deref() else { return };
+        let today = Self::today();
+        if self.grace_used.len() > 50_000 {
+            self.grace_used.retain(|_, v| v.0 == today);
+        }
+        let mut e = self.grace_used.entry(uid.to_string()).or_insert((today, 0));
+        if e.0 != today {
+            *e = (today, 0);
+        }
+        e.1 = e.1.saturating_add(1);
+        tracing::info!("new account {uid}: shared cookie jar {} after a bot wall ({}/{} today)", choice.owner, e.1, Self::grace_limit());
     }
 
     /// Cookie arguments for a request on behalf of `user_id`: the best jar
@@ -519,9 +578,6 @@ impl Ytdlp {
 
     /// A yt-dlp run with this jar got through.
     pub fn note_jar_ok(&self, owner: &str) {
-        if owner == "none" {
-            return;
-        }
         let mut h = self.jar_health.entry(owner.to_string()).or_default();
         h.last_ok = Some(chrono::Utc::now());
         h.botwalls = 0;
@@ -532,7 +588,15 @@ impl Ytdlp {
     /// start with another jar, and flag the shared jar stale so the host's
     /// refresher (`lumisound-refresh-cookies`) installs a fresh export.
     pub fn note_jar_botwall(&self, owner: &str) {
+        // No cookies at all (new accounts): recorded so the admin page and the
+        // watch loop see it, but never benched (there is nothing to swap to)
+        // and never flags the shared jar stale. Before 2026-12-14 it was
+        // ignored, so 109 walled streams raised no alert.
         if owner == "none" {
+            let mut h = self.jar_health.entry(owner.to_string()).or_default();
+            h.last_botwall = Some(chrono::Utc::now());
+            h.botwalls = h.botwalls.saturating_add(1);
+            tracing::warn!("cookieless request (new account) hit YouTube's bot wall ({} since the last success)", h.botwalls);
             return;
         }
         {
@@ -826,6 +890,7 @@ impl Ytdlp {
                 self.penalise_if_rate_limited(&last_stderr);
                 if jar + 1 < jars.len() {
                     jar += 1;
+                    self.grace_spent(&jars[jar]);
                     continue;
                 }
                 let fb = self.cfg.ytdlp_fallback_client.clone();
@@ -1147,6 +1212,8 @@ mod tests {
         assert!(!super::is_permanent_failure(age));
         let premium = b"ERROR: [youtube] 83PR0rOtEB0: This video is only available to Music Premium members";
         assert!(super::is_permanent_failure(premium));
+        let members = b"ERROR: [youtube] x: Join this channel to get access to members-only content like this video, and other exclusive perks.";
+        assert!(super::is_permanent_failure(members));
         assert!(!super::needs_age_fallback(premium));
         assert!(!super::needs_age_fallback(b"ERROR: unable to download video data: HTTP Error 403: Forbidden"));
     }

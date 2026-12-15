@@ -66,10 +66,11 @@ impl TagCache {
     pub async fn tags(&self, abs: &Path, readable: &Path) -> Value {
         let key = Self::key(abs);
         if let Some(k) = &key {
-            if let Some(v) = self.data.lock().unwrap().get(k) {
-                if v.get("lumisound_id").is_some() && v.get("sample_rate").is_some() {
-                    return v.clone();
-                }
+            if let Some(v) = self.data.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(k)
+                && v.get("lumisound_id").is_some()
+                && v.get("sample_rate").is_some()
+            {
+                return v.clone();
             }
         }
         let _p = self.sem.acquire().await;
@@ -100,7 +101,7 @@ impl TagCache {
             "sample_rate": sr,
         });
         if let Some(k) = key {
-            self.data.lock().unwrap().insert(k, r.clone());
+            self.data.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(k, r.clone());
             self.dirty.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         r
@@ -110,7 +111,7 @@ impl TagCache {
         if !self.dirty.swap(false, std::sync::atomic::Ordering::Relaxed) {
             return;
         }
-        let bytes = serde_json::to_vec(&*self.data.lock().unwrap()).unwrap_or_default();
+        let bytes = serde_json::to_vec(&*self.data.lock().unwrap_or_else(std::sync::PoisonError::into_inner)).unwrap_or_default();
         let tmp = format!("{}.tmp", self.path);
         if let Err(e) = tokio::fs::write(&tmp, &bytes).await.and(tokio::fs::rename(&tmp, &self.path).await) {
             tracing::warn!("ffprobe cache flush failed: {e}");

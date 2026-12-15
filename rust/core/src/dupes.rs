@@ -662,7 +662,7 @@ pub fn dupe_scan(songs: Vec<DupeCandidate>, options: DupeScanOptions, progress: 
     let mut prints: HashMap<usize, LumiPrint> = HashMap::new();
     let (mut fingerprinted, mut pending) = (0u32, 0u32);
     if options.acoustic {
-        let _g = PRINT_LOCK.lock().unwrap();
+        let _g = PRINT_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut cache = load_prints(&options.cache_dir);
         let mut dirty = false;
         let mut need: Vec<usize> = pairs.iter().flat_map(|&(a, b)| [a, b]).filter(|&i| exists[i]).collect();

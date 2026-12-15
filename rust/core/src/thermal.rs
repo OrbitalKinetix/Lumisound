@@ -202,7 +202,7 @@ impl ThermalGovernor {
     }
 
     fn note_deferral(&self, job: &str, skipped: bool) {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let e = st.deferrals.entry(job.to_string()).or_insert((0, 0));
         if skipped { e.1 += 1 } else { e.0 += 1 }
     }
@@ -213,7 +213,7 @@ impl ThermalGovernor {
     /// New system signals (ProcessInfo thermal state raw value, Low Power
     /// Mode, app in foreground). Returns the change when the policy moved.
     pub fn update(&self, thermal_raw: i64, low_power: bool, foreground: bool) -> Option<ThermalChange> {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = Instant::now();
         let idx = level_index(st.thermal_raw);
         st.seconds_by_level[idx] += now.duration_since(st.level_since).as_secs_f64();
@@ -233,13 +233,13 @@ impl ThermalGovernor {
     }
 
     pub fn policy(&self) -> ThermalPolicy {
-        self.st.lock().unwrap().policy.clone()
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).policy.clone()
     }
 
     /// Which features currently want spectrum analysis (visualizer names
     /// like "liveSpectrumUI", or level readers like "autoEQ").
     pub fn set_analysis_reasons(&self, reasons: Vec<String>) {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         st.reasons = reasons;
         self.apply_rate(&mut st);
     }
@@ -290,7 +290,7 @@ impl ThermalGovernor {
 
     /// For telemetry: current state, time at each heat level, deferrals per job.
     pub fn stats(&self) -> ThermalStats {
-        let st = self.st.lock().unwrap();
+        let st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut secs = st.seconds_by_level;
         secs[level_index(st.thermal_raw)] += st.level_since.elapsed().as_secs_f64();
         let mut deferrals: Vec<JobDeferrals> = st.deferrals.iter().map(|(j, (d, s))| JobDeferrals { job: j.clone(), deferred: *d, skipped: *s }).collect();

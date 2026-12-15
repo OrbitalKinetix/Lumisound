@@ -758,8 +758,22 @@ async fn ingest_logs(State(st): State<AppState>, ConnectInfo(peer): ConnectInfo<
     let t = crate::db::truncate;
     for e in entries.iter().take(100) {
         let Some(o) = e.as_object() else { continue };
-        let Some(line) = py_int(o.get("line")) else { return Ok(StatusCode::NO_CONTENT) };
+        // A missing source line is 0. Before 2026-12-14 one entry without
+        // `line` dropped the WHOLE batch with a 204, and Android never sends
+        // it: every LumiMusic log since the Rust bridge took over was lost
+        // while the app counted it as delivered.
+        let line = py_int(o.get("line")).unwrap_or(0);
         let opt = |k: &str, n: usize| truthy(o.get(k)).map(|v| t(&py_str(v), n));
+        let os = opt("osVersion", 20);
+        // The logs table has no platform column: put it in `extra` when the
+        // client didn't, so Android lines can be told apart from iOS ones.
+        let mut extra = o.get("extra").cloned().unwrap_or_else(|| json!({}));
+        if let (Some(m), Some(os)) = (extra.as_object_mut(), os.as_deref())
+            && !m.contains_key("platform")
+            && os.starts_with("Android")
+        {
+            m.insert("platform".into(), json!("android"));
+        }
         rows.push((
             norm_level(o.get("level")),
             t(&o.get("category").map(py_str).unwrap_or_else(|| "general".into()), 30),
@@ -767,9 +781,9 @@ async fn ingest_logs(State(st): State<AppState>, ConnectInfo(peer): ConnectInfo<
             t(&o.get("file").map(py_str).unwrap_or_default(), 100),
             line,
             o.get("timestamp").and_then(Value::as_str).and_then(|s| parse_iso(&s.replace('Z', "+00:00"))),
-            py_dumps(o.get("extra").unwrap_or(&json!({})), false),
+            py_dumps(&extra, false),
             opt("deviceModel", 50),
-            opt("osVersion", 20),
+            os,
             opt("appVersion", 20),
             opt("userId", 36),
         ));
@@ -783,7 +797,10 @@ async fn ingest_logs(State(st): State<AppState>, ConnectInfo(peer): ConnectInfo<
         b.push_bind(r.6).push_unseparated("::json").push_bind(r.7).push_bind(r.8).push_bind(r.9).push_bind(r.10);
     });
     if let Err(e) = qb.build().execute(&st.db).await {
-        tracing::debug!("ingest_logs insert failed: {e}");
+        // 503, not 204: the apps keep and resend a batch that wasn't stored
+        // (it used to be acknowledged and lost).
+        tracing::warn!("ingest_logs insert failed: {e}");
+        return Ok(StatusCode::SERVICE_UNAVAILABLE);
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -808,8 +825,27 @@ async fn log_event(State(st): State<AppState>, ConnectInfo(peer): ConnectInfo<So
         return Ok(StatusCode::NO_CONTENT);
     }
     let user = token_sub(&st, &h);
-    crate::db::log_event_from(&st.db, "ios_client", &b.category, &b.event, user.as_deref(), &b.level, &b.message, b.detail.map(Value::Object)).await;
+    let detail = b.detail.map(|d| Value::Object(stamp_client(d, &h)));
+    crate::db::log_event_from(&st.db, "ios_client", &b.category, &b.event, user.as_deref(), &b.level, &b.message, detail).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Android (LumiMusic) events arrive without `platform`/`appVersion` at the top
+/// of `detail` (the version sits in `detail.device`), so per-platform queries
+/// never saw them (telemetry review 2026-12-06). Fill them in when missing:
+/// the platform from OkHttp's User-Agent, the version from `detail.device`.
+fn stamp_client(mut d: serde_json::Map<String, Value>, h: &HeaderMap) -> serde_json::Map<String, Value> {
+    let ua = h.get(axum::http::header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+    if !d.contains_key("platform") && ua.starts_with("okhttp") {
+        d.insert("platform".into(), json!("android"));
+    }
+    if !d.contains_key("appVersion") {
+        let v = d.get("device").and_then(|x| x.get("appVersion").or_else(|| x.get("app_version"))).cloned();
+        if let Some(v) = v {
+            d.insert("appVersion".into(), v);
+        }
+    }
+    d
 }
 
 /// Account realness (crate::realness): stored verdicts, or a fresh scan with ?fresh=1.

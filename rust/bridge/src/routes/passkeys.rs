@@ -67,14 +67,14 @@ impl<T> Store<T> {
         Store(Mutex::new(HashMap::new()))
     }
     fn put(&self, k: String, v: T, ttl: Duration) {
-        let mut m = self.0.lock().unwrap();
+        let mut m = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         m.retain(|_, e| e.at > Instant::now());
         if m.len() < 5000 {
             m.insert(k, Expiring { at: Instant::now() + ttl, v });
         }
     }
     fn take(&self, k: &str) -> Option<T> {
-        self.0.lock().unwrap().remove(k).filter(|e| e.at > Instant::now()).map(|e| e.v)
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(k).filter(|e| e.at > Instant::now()).map(|e| e.v)
     }
 }
 
@@ -88,13 +88,13 @@ pub(crate) fn origin() -> String {
 }
 
 fn webauthn() -> ApiResult<std::sync::Arc<Webauthn>> {
-    if let Some(w) = WEBAUTHN.lock().unwrap().as_ref() {
+    if let Some(w) = WEBAUTHN.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref() {
         return Ok(w.clone());
     }
     let url = Url::parse(&origin()).map_err(|_| AppError::new(503, "Passkeys aren't set up on this server."))?;
     let rp = url.host_str().ok_or_else(|| AppError::new(503, "Passkeys aren't set up on this server."))?.to_string();
     let w = std::sync::Arc::new(WebauthnBuilder::new(&rp, &url).and_then(|b| b.rp_name("Lumisound").build()).map_err(|e| AppError::new(503, format!("Passkeys unavailable: {e}")))?);
-    *WEBAUTHN.lock().unwrap() = Some(w.clone());
+    *WEBAUTHN.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(w.clone());
     Ok(w)
 }
 

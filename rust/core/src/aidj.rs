@@ -59,7 +59,7 @@ impl DjSession {
     /// (previous track's title/artist), or nil when nothing should be said:
     /// mode off, not playing, or this song was already announced.
     pub fn track_changed(&self, song_id: String, title: String, artist: Option<String>, enabled: bool, playing: bool) -> Option<DjCue> {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let prev = s.previous.replace((title, artist));
         if !enabled || !playing || s.last_announced.as_deref() == Some(song_id.as_str()) {
             return None;
@@ -72,7 +72,7 @@ impl DjSession {
     /// Start an announcement at `current_volume`. Returns the ducked volume
     /// to fade to, or nil if one is already in flight (dropped, not queued).
     pub fn begin_speaking(&self, text: String, current_volume: f32) -> Option<f32> {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if s.speaking {
             return None;
         }
@@ -84,24 +84,24 @@ impl DjSession {
 
     /// Volume to restore to once speech ends (the pre-duck baseline).
     pub fn restore_volume(&self) -> f32 {
-        self.st.lock().unwrap().baseline
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).baseline
     }
 
     /// Restore fade finished; a new announcement may start.
     pub fn finished_speaking(&self) {
-        self.st.lock().unwrap().speaking = false;
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).speaking = false;
     }
 
     pub fn is_speaking(&self) -> bool {
-        self.st.lock().unwrap().speaking
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).speaking
     }
 
     pub fn log(&self) -> Vec<DjLogEntry> {
-        self.st.lock().unwrap().log.iter().cloned().collect()
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).log.iter().cloned().collect()
     }
 
     pub fn clear_log(&self) {
-        self.st.lock().unwrap().log.clear();
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).log.clear();
     }
 }
 

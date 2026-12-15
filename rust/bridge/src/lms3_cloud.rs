@@ -48,7 +48,7 @@ static PROGRESS: LazyLock<Mutex<Progress>> = LazyLock::new(|| Mutex::new(Progres
 
 fn note_error(msg: String) {
     tracing::warn!("lms3 cloud: {msg}");
-    let mut p = PROGRESS.lock().unwrap();
+    let mut p = PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     p.last_errors.push(msg);
     let n = p.last_errors.len();
     if n > 30 {
@@ -57,7 +57,7 @@ fn note_error(msg: String) {
 }
 
 pub fn status() -> Value {
-    let p = PROGRESS.lock().unwrap();
+    let p = PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     json!({
         "phase": p.phase, "started_at": p.started_at, "finished_at": p.finished_at, "current": p.current,
         "scanned": p.scanned, "converted": p.converted, "already_lms3": p.already, "skipped": p.skipped, "failed": p.failed,
@@ -246,7 +246,7 @@ async fn update_row(st: &AppState, user: &str, user_dir: &Path, path: &Path, byt
 
 pub async fn migrate_all(st: &AppState) {
     {
-        let mut p = PROGRESS.lock().unwrap();
+        let mut p = PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         *p = Progress { phase: "migrating".into(), started_at: Some(chrono::Utc::now().to_rfc3339()), ..Default::default() };
     }
     for user in user_ids(st).await {
@@ -254,16 +254,16 @@ pub async fn migrate_all(st: &AppState) {
         let d = dir.clone();
         let files: Vec<PathBuf> = tokio::task::spawn_blocking(move || storage::walk_files(&d).into_iter().filter(|p| is_cloud_track(p)).collect()).await.unwrap_or_default();
         for path in files {
-            PROGRESS.lock().unwrap().scanned += 1;
+            PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).scanned += 1;
             // Deleted (moved to the trash) since the folder was listed.
             if !path.exists() {
                 continue;
             }
             if lms3::is_lms3(&path) {
-                PROGRESS.lock().unwrap().already += 1;
+                PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).already += 1;
                 continue;
             }
-            PROGRESS.lock().unwrap().current = Some(path.to_string_lossy().into_owned());
+            PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).current = Some(path.to_string_lossy().into_owned());
             let r = {
                 let _slot = st.ytdlp.transcode.slot().await;
                 let (d, p) = (dir.clone(), path.clone());
@@ -272,20 +272,20 @@ pub async fn migrate_all(st: &AppState) {
             match r {
                 Ok(Outcome::Converted { before, after, kbps }) => {
                     {
-                        let mut p = PROGRESS.lock().unwrap();
+                        let mut p = PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                         p.converted += 1;
                         p.bytes_before += before;
                         p.bytes_after += after;
                     }
                     update_row(st, &user, &dir, &path, after, kbps).await;
                 }
-                Ok(Outcome::Already) => PROGRESS.lock().unwrap().already += 1,
+                Ok(Outcome::Already) => PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).already += 1,
                 Ok(Outcome::Skipped(why)) => {
-                    PROGRESS.lock().unwrap().skipped += 1;
+                    PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).skipped += 1;
                     tracing::info!("lms3 cloud: kept {} as it is ({why})", path.display());
                 }
                 Err(e) => {
-                    PROGRESS.lock().unwrap().failed += 1;
+                    PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).failed += 1;
                     note_error(format!("{}: {e}", path.display()));
                 }
             }
@@ -293,7 +293,7 @@ pub async fn migrate_all(st: &AppState) {
             tokio::time::sleep(Duration::from_millis(150)).await;
         }
     }
-    let mut p = PROGRESS.lock().unwrap();
+    let mut p = PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     p.phase = "migrated".into();
     p.current = None;
     p.finished_at = Some(chrono::Utc::now().to_rfc3339());
@@ -306,7 +306,7 @@ pub async fn upgrade_all(st: &AppState) {
     if users.is_empty() {
         return;
     }
-    PROGRESS.lock().unwrap().phase = "upgrading".into();
+    PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).phase = "upgrading".into();
     for user in users {
         // Re-confirm (cookies may have lapsed) before spending downloads.
         let s = crate::premium::status(st, &user, false).await;
@@ -333,21 +333,21 @@ pub async fn upgrade_all(st: &AppState) {
         .unwrap_or_default();
         // A bounded batch per pass; the rest follows next pass.
         for (path, vid) in candidates.into_iter().take(150) {
-            PROGRESS.lock().unwrap().current = Some(format!("upgrade {}", path.display()));
+            PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).current = Some(format!("upgrade {}", path.display()));
             match upgrade_one(st, &user, &dir, &path, &vid, s.client.as_deref()).await {
                 Ok(detail) => {
-                    PROGRESS.lock().unwrap().upgraded += 1;
+                    PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).upgraded += 1;
                     tracing::info!("lms3 cloud: upgraded {} ({detail})", path.display());
                 }
                 Err(e) => {
-                    PROGRESS.lock().unwrap().upgrade_failed += 1;
+                    PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).upgrade_failed += 1;
                     note_error(format!("upgrade {}: {e}", path.display()));
                 }
             }
             tokio::time::sleep(Duration::from_secs(20)).await;
         }
     }
-    let mut p = PROGRESS.lock().unwrap();
+    let mut p = PROGRESS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     p.phase = "idle".into();
     p.current = None;
 }

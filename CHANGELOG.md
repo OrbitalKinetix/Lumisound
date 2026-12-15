@@ -65,6 +65,8 @@ back to the commit titles, so write them here.
 - [RPC] Works with Serein and other third-party Discord apps, including Flatpak installs.
 
 ### Changed
+- Songs with no cover art stop being looked up again every few minutes; the app checks less and less often, which saves data and battery.
+- One person downloading a huge batch no longer holds up everyone else's downloads.
 - [iOS] Lumisound Audio conversion waits when the iPhone has less than 1.5 GB free, instead of filling it up.
 - Songs uploaded to the cloud are converted to Lumisound Audio on the server too.
 - [iOS] LumiSpace rooms and crossfeed now turn themselves off on speakers, car kits and TVs, and come back on headphones.
@@ -77,6 +79,8 @@ back to the commit titles, so write them here.
 - [RPC] "Update available" notices now link to the download on the Xenus apps site, and keep working when the GitHub repository is private.
 
 ### Fixed
+- New accounts can play songs that YouTube's bot check used to block in their first two weeks.
+- After a rare internal error the app keeps working instead of failing again on every tap until it is restarted.
 - [iOS] Songs from Explore and YouTube search play again instead of every one being skipped (a YouTube downloader update on the server broke them).
 - [iOS] Explore: artist pictures and chart covers stay inside their own tile instead of overlapping the next one.
 - [iOS] Auto EQ no longer gives every soundtrack Concert Hall: songs with OST, BGM or Theme in the title are tuned by how they sound, and Concert Hall is kept for orchestral and piano pieces. Title words now count only as whole words, so "Ghost" or "Rocket" no longer read as soundtrack or rock.
@@ -91,3 +95,7 @@ back to the commit titles, so write them here.
 - [iOS] "Stop tracking" on a tracked playlist now sticks. Syncing no longer brings the playlist back, it is removed on your other devices too, and a download pass already running stops on it.
 - [RPC] Your Discord status no longer flips between "Lumisound" and the song's name.
 - [RPC] Long song titles in Japanese, Korean and other non-Latin scripts no longer hide your Discord card.
+- [iOS] The Lock Screen Live Activity no longer stays a song behind when iOS drops a track change in the background: it keeps retrying for a few minutes, and recovers by itself if an update gets stuck.
+- [iOS] Smart Crossfade no longer misses a blend (and pauses briefly between songs) when you change sound settings just before a track ends.
+- A bad audio setting or a glitch in the sound effects can no longer leave playback silent until the app is restarted.
+- [iOS] Auto EQ no longer adds bass to a song it measured while paused.

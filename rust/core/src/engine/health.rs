@@ -104,6 +104,9 @@ pub struct EngineHealth {
     /// Times the engine followed the device to a new sample rate (route
     /// change to Bluetooth / hi-res session).
     pub rate_switches: u64,
+    /// Effect processors rebuilt after their state blew up (NaN/Inf out of
+    /// the chain); playback carries on instead of staying silent.
+    pub dsp_rebuilds: u64,
 }
 
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
@@ -160,6 +163,7 @@ pub struct Health {
     pub last_callback_ns: AtomicU64,
     pub output_restarts: AtomicU64,
     pub rate_switches: AtomicU64,
+    pub dsp_rebuilds: AtomicU64,
     log: Mutex<VecDeque<EngineIncident>>,
     last: Mutex<Option<(EngineHealth, f64)>>,
 }
@@ -209,7 +213,7 @@ impl Health {
         if i.at == 0.0 {
             i.at = now();
         }
-        let mut log = self.log.lock().unwrap();
+        let mut log = self.log.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if log.len() >= LOG_CAP {
             log.pop_front();
             self.incidents_dropped.fetch_add(1, Relaxed);
@@ -245,20 +249,21 @@ impl Health {
             incidents_dropped: self.incidents_dropped.load(Relaxed),
             output_restarts: self.output_restarts.load(Relaxed),
             rate_switches: self.rate_switches.load(Relaxed),
+            dsp_rebuilds: self.dsp_rebuilds.load(Relaxed),
         }
     }
 
     pub fn incidents(&self) -> Vec<EngineIncident> {
-        self.log.lock().unwrap().iter().cloned().collect()
+        self.log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect()
     }
 
     /// Counter deltas + grouped incidents since the previous call; drains the log.
     pub fn report(&self) -> EngineReport {
         let totals = self.snapshot();
         let t = now();
-        let (prev, since) = self.last.lock().unwrap().replace((totals.clone(), t)).unwrap_or((EngineHealth { sample_rate: totals.sample_rate, buffer_frames: totals.buffer_frames, ..Default::default() }, t));
+        let (prev, since) = self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner).replace((totals.clone(), t)).unwrap_or((EngineHealth { sample_rate: totals.sample_rate, buffer_frames: totals.buffer_frames, ..Default::default() }, t));
         let delta = diff(&totals, &prev);
-        let incidents: Vec<EngineIncident> = self.log.lock().unwrap().drain(..).collect();
+        let incidents: Vec<EngineIncident> = self.log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).drain(..).collect();
         let groups = group(&incidents);
         let severe = incidents.iter().any(|i| {
             matches!(i.kind, IncidentKind::DeckFailed | IncidentKind::OutputError | IncidentKind::OutputStartFailed | IncidentKind::DecodeStoppedEarly) || (i.kind == IncidentKind::Underrun && i.value >= 250.0)
@@ -268,6 +273,7 @@ impl Health {
             || delta.callback_overruns > 0
             || delta.lock_misses > 0
             || delta.nonfinite_samples > 0
+            || delta.dsp_rebuilds > 0
             || delta.decode_errors > 0
             || delta.slow_decodes > 0
             || delta.late_callbacks > 2
@@ -280,11 +286,12 @@ impl Health {
             &self.callbacks, &self.playing_frames, &self.load_sum_micro, &self.load_max_micro, &self.callback_overruns, &self.late_callbacks, &self.lock_misses, &self.underrun_events, &self.underrun_frames,
             &self.nonfinite_samples, &self.clipped_samples, &self.decode_errors, &self.deck_failures, &self.decode_stopped_early, &self.slow_starts, &self.slow_decodes, &self.output_errors,
             &self.start_latency_max_us, &self.decode_speed_min_milli, &self.incidents_dropped, &self.output_restarts, &self.rate_switches,
+            &self.dsp_rebuilds,
         ] {
             a.store(0, Relaxed);
         }
-        self.log.lock().unwrap().clear();
-        *self.last.lock().unwrap() = None;
+        self.log.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+        *self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 }
 
@@ -314,6 +321,7 @@ fn diff(a: &EngineHealth, b: &EngineHealth) -> EngineHealth {
         incidents_dropped: a.incidents_dropped.saturating_sub(b.incidents_dropped),
         output_restarts: a.output_restarts.saturating_sub(b.output_restarts),
         rate_switches: a.rate_switches.saturating_sub(b.rate_switches),
+        dsp_rebuilds: a.dsp_rebuilds.saturating_sub(b.dsp_rebuilds),
     }
 }
 
@@ -394,7 +402,7 @@ pub fn engine_report_json(report: EngineReport) -> String {
         "decodeErrors": d.decode_errors, "deckFailures": d.deck_failures, "decodeStoppedEarly": d.decode_stopped_early,
         "slowStarts": d.slow_starts, "startLatencyMaxMs": round(report.totals.start_latency_max_ms),
         "slowDecodes": d.slow_decodes, "decodeSpeedMin": round(report.totals.decode_speed_min),
-        "outputErrors": d.output_errors, "outputRestarts": d.output_restarts, "rateSwitches": d.rate_switches, "incidentsDropped": d.incidents_dropped,
+        "outputErrors": d.output_errors, "outputRestarts": d.output_restarts, "rateSwitches": d.rate_switches, "dspRebuilds": d.dsp_rebuilds, "incidentsDropped": d.incidents_dropped,
         "severe": report.severe, "groups": g,
     })
     .to_string()

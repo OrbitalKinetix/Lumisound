@@ -40,7 +40,7 @@ fn rec(id: &str, h: &Hist) -> PlayHistoryRecord {
 /// UserDefaults-era `[songID: {playCount, lastPlayedAt}]` (Apple-epoch dates).
 #[uniffi::export]
 pub fn play_history_import_legacy(json: Vec<u8>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if store::exists(HISTORY) {
         return;
     }
@@ -67,7 +67,7 @@ pub fn play_history_record(song_id: String) -> Option<PlayHistoryRecord> {
     if song_id.is_empty() {
         return None;
     }
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, Hist> = store::load(HISTORY);
     let e = m.entry(song_id.clone()).or_default();
     e.count += 1;
@@ -80,7 +80,7 @@ pub fn play_history_record(song_id: String) -> Option<PlayHistoryRecord> {
 /// Keep the higher count and the later date per song; true when anything changed.
 #[uniffi::export]
 pub fn play_history_merge(remote: Vec<PlayHistoryRecord>) -> bool {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, Hist> = store::load(HISTORY);
     let mut changed = false;
     for r in remote {
@@ -104,7 +104,7 @@ pub fn play_history_merge(remote: Vec<PlayHistoryRecord>) -> bool {
 
 #[uniffi::export]
 pub fn play_history_rekey(old_id: String, new_id: String) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if old_id == new_id {
         return;
     }
@@ -123,7 +123,7 @@ pub fn play_history_rekey(old_id: String, new_id: String) {
 #[uniffi::export]
 pub fn play_history_prune(valid_ids: Vec<String>) {
     let keep: HashSet<String> = valid_ids.into_iter().collect();
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     for ns in [HISTORY, SKIPS] {
         let mut m: HashMap<String, Hist> = store::load(ns);
         let before = m.len();
@@ -171,7 +171,7 @@ pub fn skip_record(song_id: String, position: f64, duration: f64) -> bool {
     if song_id.is_empty() || !skip_is_early(position, duration) {
         return false;
     }
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, Hist> = store::load(SKIPS);
     let e = m.entry(song_id).or_default();
     let t = now();
@@ -192,7 +192,7 @@ pub fn skip_count(song_id: String) -> i64 {
 /// Forget a song's skips (the listener reset it). Syncs as a cleared entry.
 #[uniffi::export]
 pub fn skip_clear(song_id: String) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, Hist> = store::load(SKIPS);
     if let Some(e) = m.get_mut(&song_id).filter(|e| e.count > 0) {
         *e = Hist { count: 0, last: None, updated: Some(now()), dirty: true };
@@ -203,7 +203,7 @@ pub fn skip_clear(song_id: String) {
 /// Forget every song's skips.
 #[uniffi::export]
 pub fn skip_clear_all() {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, Hist> = store::load(SKIPS);
     let t = now();
     let mut changed = false;
@@ -295,7 +295,7 @@ pub struct SkipSyncBatch {
 
 #[uniffi::export]
 pub fn skip_sync_batch() -> SkipSyncBatch {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let st: SkipSyncState = store::load(SKIP_SYNC);
     let mut m: HashMap<String, Hist> = store::load(SKIPS);
     // Skips recorded before sync existed: upload once.
@@ -333,7 +333,7 @@ pub fn skip_sync_apply(response: Vec<u8>, token: f64) -> u32 {
         entries: Vec<SkipWire>,
     }
     let Ok(r) = serde_json::from_slice::<Reply>(&response) else { return 0 };
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, Hist> = store::load(SKIPS);
     // Sent entries are uploaded unless they changed again since (newer than the token).
     for e in m.values_mut().filter(|e| e.dirty && e.updated.is_some_and(|u| u <= token)) {
@@ -364,7 +364,7 @@ pub fn skip_sync_apply(response: Vec<u8>, token: f64) -> u32 {
 /// history again. Entries already uploaded stay with the old account.
 #[uniffi::export]
 pub fn skip_sync_reset() {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     store::save(SKIP_SYNC, &SkipSyncState::default());
 }
 
@@ -384,7 +384,7 @@ pub struct BookmarkRecord {
 
 #[uniffi::export]
 pub fn bookmarks_import_legacy(json: Vec<u8>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if store::exists(BOOKMARKS) {
         return;
     }
@@ -412,7 +412,7 @@ pub fn bookmarks_all() -> Vec<BookmarkRecord> {
 
 #[uniffi::export]
 pub fn bookmark_add(song_id: String, timestamp: f64, label: String) -> BookmarkRecord {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v: Vec<BookmarkRecord> = store::load(BOOKMARKS);
     let b = BookmarkRecord { song_id, id: uuid::Uuid::new_v4().to_string().to_uppercase(), timestamp, label, created_at: now() };
     v.push(b.clone());
@@ -422,7 +422,7 @@ pub fn bookmark_add(song_id: String, timestamp: f64, label: String) -> BookmarkR
 
 #[uniffi::export]
 pub fn bookmark_remove(song_id: String, bookmark_id: String) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v: Vec<BookmarkRecord> = store::load(BOOKMARKS);
     v.retain(|b| !(b.song_id == song_id && b.id == bookmark_id));
     store::save(BOOKMARKS, &v);
@@ -431,7 +431,7 @@ pub fn bookmark_remove(song_id: String, bookmark_id: String) {
 /// Adds remote bookmarks whose id isn't known locally; true when any were added.
 #[uniffi::export]
 pub fn bookmarks_merge(remote: Vec<BookmarkRecord>) -> bool {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v: Vec<BookmarkRecord> = store::load(BOOKMARKS);
     let known: HashSet<(String, String)> = v.iter().map(|b| (b.song_id.clone(), b.id.clone())).collect();
     let add: Vec<BookmarkRecord> = remote.into_iter().filter(|b| !known.contains(&(b.song_id.clone(), b.id.clone()))).collect();
@@ -457,7 +457,7 @@ struct Resume {
 
 #[uniffi::export]
 pub fn long_resume_import_legacy(json: Vec<u8>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if store::exists(RESUME) {
         return;
     }
@@ -487,7 +487,7 @@ pub fn long_resume_record(song_id: String, duration: f64, position: f64) {
     if duration < MIN_DURATION {
         return;
     }
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, Resume> = store::load(RESUME);
     m.insert(song_id, Resume { position, updated_at: now() });
     store::save(RESUME, &m);
@@ -495,7 +495,7 @@ pub fn long_resume_record(song_id: String, duration: f64, position: f64) {
 
 #[uniffi::export]
 pub fn long_resume_clear(song_id: String) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, Resume> = store::load(RESUME);
     if m.remove(&song_id).is_some() {
         store::save(RESUME, &m);
@@ -593,7 +593,7 @@ pub struct TimeCapsuleRecord {
 
 #[uniffi::export]
 pub fn capsules_import_legacy(json: Vec<u8>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if store::exists(CAPSULES) {
         return;
     }
@@ -632,7 +632,7 @@ pub fn capsule_seal(name: String, message: String, song_ids: Vec<String>, unlock
     if name.is_empty() || song_ids.is_empty() {
         return None;
     }
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v: Vec<TimeCapsuleRecord> = store::load(CAPSULES);
     let c = TimeCapsuleRecord { id: uuid::Uuid::new_v4().to_string().to_uppercase(), name, message, song_ids, created_at: now(), unlock_at, opened_at: None };
     v.insert(0, c.clone());
@@ -642,7 +642,7 @@ pub fn capsule_seal(name: String, message: String, song_ids: Vec<String>, unlock
 
 #[uniffi::export]
 pub fn capsule_mark_opened(id: String) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v: Vec<TimeCapsuleRecord> = store::load(CAPSULES);
     if let Some(c) = v.iter_mut().find(|c| c.id == id && c.opened_at.is_none()) {
         c.opened_at = Some(now());
@@ -652,7 +652,7 @@ pub fn capsule_mark_opened(id: String) {
 
 #[uniffi::export]
 pub fn capsule_delete(id: String) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v: Vec<TimeCapsuleRecord> = store::load(CAPSULES);
     v.retain(|c| c.id != id);
     store::save(CAPSULES, &v);
@@ -673,7 +673,7 @@ pub struct TrashEntry {
 
 #[uniffi::export]
 pub fn trash_import_legacy(json: Vec<u8>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if store::exists(TRASH) {
         return;
     }
@@ -699,13 +699,13 @@ fn trash_load_fresh() -> Vec<TrashEntry> {
 /// Entries newer than 30 days (expired ones are purged), newest first.
 #[uniffi::export]
 pub fn trash_entries() -> Vec<TrashEntry> {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     trash_load_fresh()
 }
 
 #[uniffi::export]
 pub fn trash_add(playlist_json: String) -> TrashEntry {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v = trash_load_fresh();
     let e = TrashEntry { id: uuid::Uuid::new_v4().to_string().to_uppercase(), playlist_json, deleted_at: now() };
     v.insert(0, e.clone());
@@ -716,7 +716,7 @@ pub fn trash_add(playlist_json: String) -> TrashEntry {
 /// Remove and return the playlist JSON (restore), or just drop it (purge).
 #[uniffi::export]
 pub fn trash_take(entry_id: String) -> Option<String> {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v = trash_load_fresh();
     let i = v.iter().position(|e| e.id == entry_id)?;
     let e = v.remove(i);
@@ -726,7 +726,7 @@ pub fn trash_take(entry_id: String) -> Option<String> {
 
 #[uniffi::export]
 pub fn trash_purge_all() {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     store::save(TRASH, &Vec::<TrashEntry>::new());
 }
 
@@ -750,7 +750,7 @@ pub fn iso_week_key(unix: f64) -> String {
 
 #[uniffi::export]
 pub fn goal_import_legacy(target_minutes: i64, congratulated_week: Option<String>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if store::exists(GOAL) {
         return;
     }
@@ -765,7 +765,7 @@ pub fn goal_target() -> Option<i64> {
 
 #[uniffi::export]
 pub fn goal_set_target(minutes: Option<i64>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut g: Goal = store::load(GOAL);
     g.target_minutes = minutes.filter(|m| *m > 0);
     store::save(GOAL, &g);
@@ -774,7 +774,7 @@ pub fn goal_set_target(minutes: Option<i64>) {
 /// True once per ISO week, the first time progress reaches the target.
 #[uniffi::export]
 pub fn goal_should_congratulate(progress_minutes: i64) -> bool {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut g: Goal = store::load(GOAL);
     let Some(t) = g.target_minutes.filter(|t| *t > 0) else { return false };
     if progress_minutes < t {
@@ -821,7 +821,7 @@ fn move_file(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()
 
 #[uniffi::export]
 pub fn deleted_songs_import_legacy(json: Vec<u8>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if store::exists(RD) {
         return;
     }
@@ -850,7 +850,7 @@ pub fn deleted_song_trash(song_id: String, song_json: String, src_path: String, 
     if move_file(src, &std::path::Path::new(&trash_dir).join(&name)).is_err() {
         return false;
     }
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v: Vec<DeletedSong> = store::load(RD);
     v.push(DeletedSong { id: song_id, song_json, trash_filename: name, deleted_at: now() });
     store::save(RD, &v);
@@ -861,7 +861,7 @@ pub fn deleted_song_trash(song_id: String, song_json: String, src_path: String, 
 /// and return the stored song + its new path.
 #[uniffi::export]
 pub fn deleted_song_restore(entry_id: String, trash_dir: String, restore_dir: String, original_name: Option<String>) -> Option<RestoredSong> {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v: Vec<DeletedSong> = store::load(RD);
     let i = v.iter().position(|e| e.id == entry_id)?;
     let src = std::path::Path::new(&trash_dir).join(&v[i].trash_filename);
@@ -881,7 +881,7 @@ pub fn deleted_song_restore(entry_id: String, trash_dir: String, restore_dir: St
 
 #[uniffi::export]
 pub fn deleted_song_purge(entry_id: String, trash_dir: String) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v: Vec<DeletedSong> = store::load(RD);
     if let Some(i) = v.iter().position(|e| e.id == entry_id) {
         let _ = std::fs::remove_file(std::path::Path::new(&trash_dir).join(&v[i].trash_filename));
@@ -892,7 +892,7 @@ pub fn deleted_song_purge(entry_id: String, trash_dir: String) {
 
 #[uniffi::export]
 pub fn deleted_songs_purge_all(trash_dir: String) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let v: Vec<DeletedSong> = store::load(RD);
     for e in &v {
         let _ = std::fs::remove_file(std::path::Path::new(&trash_dir).join(&e.trash_filename));
@@ -903,7 +903,7 @@ pub fn deleted_songs_purge_all(trash_dir: String) {
 /// Purge entries older than 30 days; returns how many were removed.
 #[uniffi::export]
 pub fn deleted_songs_purge_expired(trash_dir: String) -> u32 {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v: Vec<DeletedSong> = store::load(RD);
     let cutoff = now() - RD_RETENTION;
     let (old, keep): (Vec<DeletedSong>, Vec<DeletedSong>) = v.drain(..).partition(|e| e.deleted_at < cutoff);
@@ -929,7 +929,7 @@ pub struct CachedSuggestion {
 
 #[uniffi::export]
 pub fn suggestions_import_legacy(json: Vec<u8>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if store::exists(SUGGEST) {
         return;
     }
@@ -949,7 +949,7 @@ pub fn suggestion_lookup(filename: String) -> Option<CachedSuggestion> {
 
 #[uniffi::export]
 pub fn suggestion_store(filename: String, title: String, artist: String, memory_id: Option<i64>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, CachedSuggestion> = store::load(SUGGEST);
     m.insert(filename, CachedSuggestion { title, artist, memory_id });
     store::save(SUGGEST, &m);
@@ -974,7 +974,7 @@ pub struct TrackedPlaylistRecord {
 
 #[uniffi::export]
 pub fn tracked_import_legacy(json: Vec<u8>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if store::exists(TRACKED) {
         return;
     }
@@ -1037,7 +1037,7 @@ fn tracked_add_locked(v: &mut Vec<TrackedPlaylistRecord>, url: &str, name: &str,
 /// Add a playlist URL (case-insensitive de-dup); false when empty or already tracked.
 #[uniffi::export]
 pub fn tracked_add(url: String, name: String, thumbnail_url: String) -> bool {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v: Vec<TrackedPlaylistRecord> = store::load(TRACKED);
     let ok = tracked_add_locked(&mut v, &url, &name, &thumbnail_url);
     if ok {
@@ -1057,7 +1057,7 @@ pub fn tracked_add(url: String, name: String, thumbnail_url: String) -> bool {
 /// and removing the last one pushed `null`, which the bridge treats as "keep".
 #[uniffi::export]
 pub fn tracked_remove(id: String) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v: Vec<TrackedPlaylistRecord> = store::load(TRACKED);
     let mut gone: HashMap<String, f64> = store::load(TRACKED_REMOVED);
     let t = now();
@@ -1127,7 +1127,7 @@ fn tracked_merge_locked(v: &mut Vec<TrackedPlaylistRecord>, gone: &mut HashMap<S
 /// choice and folder), except ones this device removed after they were added.
 #[uniffi::export]
 pub fn tracked_merge(remote: Vec<TrackedPlaylistRecord>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v: Vec<TrackedPlaylistRecord> = store::load(TRACKED);
     let mut gone: HashMap<String, f64> = store::load(TRACKED_REMOVED);
     tracked_merge_locked(&mut v, &mut gone, remote, HashMap::new());
@@ -1168,7 +1168,7 @@ fn tracked_parse_legacy(v: Vec<serde_json::Value>) -> Vec<TrackedPlaylistRecord>
 /// Never `null` after a removal, so the account copy is replaced.
 #[uniffi::export]
 pub fn tracked_sync_blob() -> Option<String> {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let playlists: Vec<TrackedPlaylistRecord> = store::load(TRACKED);
     let removed: HashMap<String, f64> = store::load(TRACKED_REMOVED);
     if playlists.is_empty() && removed.is_empty() {
@@ -1194,7 +1194,7 @@ pub fn tracked_merge_sync_blob(json: String) -> u32 {
         },
         _ => return 0,
     };
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v: Vec<TrackedPlaylistRecord> = store::load(TRACKED);
     let mut gone: HashMap<String, f64> = store::load(TRACKED_REMOVED);
     let before: HashSet<String> = v.iter().map(|p| p.id.clone()).collect();
@@ -1213,7 +1213,7 @@ pub fn tracked_contains(id: String) -> bool {
 }
 
 fn tracked_edit(id: &str, f: impl FnOnce(&mut TrackedPlaylistRecord)) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut v: Vec<TrackedPlaylistRecord> = store::load(TRACKED);
     if let Some(p) = v.iter_mut().find(|p| p.id == id) {
         f(p);

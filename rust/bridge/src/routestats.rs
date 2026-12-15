@@ -80,7 +80,7 @@ fn stats() -> &'static Mutex<Stats> {
 }
 
 fn record(route: String, ms: f64, error: bool) {
-    let mut s = stats().lock().unwrap();
+    let mut s = stats().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let slot = s.started.elapsed().as_secs() / SLOT_SECS;
     let r = s.routes.entry(route).or_default();
     r.total.add(ms, error);
@@ -123,7 +123,7 @@ fn row(name: &str, h: &Hist) -> Value {
 
 /// Routes by total time spent (n × avg) over the last hour, plus since start.
 pub fn report(limit: usize) -> Value {
-    let s = stats().lock().unwrap();
+    let s = stats().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let slot = s.started.elapsed().as_secs() / SLOT_SECS;
     let mut hour: Vec<(String, Hist)> = Vec::new();
     let mut total: Vec<(String, Hist)> = Vec::new();

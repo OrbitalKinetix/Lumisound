@@ -175,7 +175,7 @@ pub fn sponsorblock_video_for_url(url: String) -> Option<String> {
 }
 
 fn install(video: &str, segments: Vec<Segment>) {
-    let mut p = PLAYING.lock().unwrap();
+    let mut p = PLAYING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     // Only for the track still playing (a quick skip may have moved on).
     if p.video == video {
         p.segments = segments;
@@ -189,7 +189,7 @@ fn install(video: &str, segments: Vec<Segment>) {
 #[uniffi::export]
 pub fn sponsorblock_track_started(url: String, enabled: bool) -> Option<String> {
     let video = if enabled { sponsorblock_video_for_url(url) } else { None };
-    *PLAYING.lock().unwrap() = Playing { video: video.clone().unwrap_or_default(), ..Default::default() };
+    *PLAYING.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Playing { video: video.clone().unwrap_or_default(), ..Default::default() };
     video
 }
 
@@ -249,7 +249,7 @@ fn plan(p: &mut Playing, position: f64, duration: f64) -> Option<SponsorSkip> {
 #[uniffi::export]
 pub fn sponsorblock_skip(url: String, position: f64, duration: f64) -> Option<SponsorSkip> {
     let video = sponsorblock_video_for_url(url)?;
-    let mut p = PLAYING.lock().unwrap();
+    let mut p = PLAYING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if p.video != video {
         return None;
     }

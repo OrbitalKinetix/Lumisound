@@ -381,21 +381,21 @@ pub fn versions_index_set(songs: Vec<VersionSong>) -> u32 {
         }
     }
     let n = groups.len() as u32;
-    *INDEX.write().unwrap() = Index { groups, by_song };
+    *INDEX.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Index { groups, by_song };
     n
 }
 
 /// The versions of this song (itself included), or empty when it has none.
 #[uniffi::export]
 pub fn versions_of(song_id: String) -> Vec<VersionMember> {
-    let ix = INDEX.read().unwrap();
+    let ix = INDEX.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     ix.by_song.get(&song_id).map(|g| ix.groups[*g].members.clone()).unwrap_or_default()
 }
 
 /// All groups (Library → Versions).
 #[uniffi::export]
 pub fn versions_groups() -> Vec<VersionGroup> {
-    INDEX.read().unwrap().groups.clone()
+    INDEX.read().unwrap_or_else(std::sync::PoisonError::into_inner).groups.clone()
 }
 
 /// Where to start `to` so it continues from `position` in `from`, without
@@ -423,7 +423,7 @@ pub fn version_align(from_path: String, to_path: String, position: f64, cache_di
 }
 
 fn kind_in_index(song_id: &str) -> Option<VersionKind> {
-    let ix = INDEX.read().unwrap();
+    let ix = INDEX.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     let g = ix.by_song.get(song_id)?;
     ix.groups[*g].members.iter().find(|m| m.song_id == song_id).map(|m| m.kind)
 }

@@ -96,11 +96,11 @@ impl LiveSocket {
         self.stop();
         let Some(url) = ws_url(&bridge_url, &token) else { return };
         let h = RT.spawn(run(url, listener));
-        *self.task.lock().unwrap() = Some(h);
+        *self.task.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(h);
     }
 
     pub fn stop(&self) {
-        if let Some(h) = self.task.lock().unwrap().take() {
+        if let Some(h) = self.task.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
             h.abort();
         }
     }

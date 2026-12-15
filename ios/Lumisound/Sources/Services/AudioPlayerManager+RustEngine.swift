@@ -226,10 +226,22 @@ extension AudioPlayerManager {
         let fadeCurve = audioSettings.fadeCurve
         let beatMatch = audioSettings.beatMatchActive
         let nextID = next.id
+        // Every settings change re-runs this (applyRustSettings). It used to
+        // cancel the profiling in flight each time, so a run of changes (an
+        // EQ slider drag) could keep the blend from ever being queued: the
+        // track then ended with a gap and the app advanced late (2026-12-14).
+        let key = "\(gen)|\(curURL.absoluteString)|\(nextID)|\(base)|\(fadeCurve)|\(beatMatch)"
+        if rustBlendKey == key, let running = rustBlendTask, !running.isCancelled { return }
+        rustBlendKey = key
         rustBlendTask?.cancel()
         rustBlendTask = Task.detached(priority: .utility) { [weak self] in
             let a = if let outKey { await blendProfileForStream(path: outPath, sourceKey: outKey) } else { blendProfile(path: outPath) }
             let b = if let inKey { await blendProfileForStream(path: inPath, sourceKey: inKey) } else { blendProfile(path: inPath) }
+            await MainActor.run { [weak self] in
+                guard let self, self.rustBlendKey == key else { return }
+                self.rustBlendKey = nil
+                self.rustBlendTask = nil
+            }
             guard let a, let b, !Task.isCancelled else { return }
             let plan = blendPlan(out: a, inc: b, settings: BlendSettings(baseSecs: base, beatMatch: beatMatch, bassSwap: true))
             await MainActor.run { [weak self] in
@@ -509,7 +521,17 @@ extension AudioPlayerManager {
     // MARK: Engine events
 
     func rustTrackStarted(id: UInt64) {
-        guard id == rustNextDeckID, let path = rustNextPath else { return }
+        guard id == rustNextDeckID, let path = rustNextPath else {
+            // The engine moved to a deck the app doesn't know: the app (and
+            // the Live Activity) would keep showing the previous track.
+            if id != rustDeckID {
+                appWarn("Rust engine: started deck \(id) the app didn't queue (next=\(rustNextDeckID.map(String.init) ?? "nil"))", category: "audio")
+                RemoteLogger.log(category: "audio", event: "engine_unknown_deck_started", level: "warning",
+                                 message: "Engine started an unqueued deck", detail: ["hasNext": rustNextDeckID != nil])
+            }
+            return
+        }
+        let blended = rustNextBlendSecs > 0
         advanceIndex()
         rustDeckID = id
         rustNextDeckID = nil
@@ -541,7 +563,7 @@ extension AudioPlayerManager {
         prewarmBPM(for: peekNextSong())
         prefetchUpcomingStreamIfNeeded()
         queueRustGaplessNext()
-        appLog("Rust engine: gapless → \(currentSong?.displayName ?? "?")", category: "audio")
+        appLog("Rust engine: \(blended ? "blend" : "gapless") → \(currentSong?.displayName ?? "?")", category: "audio")
     }
 
     func rustTrackEnded(id: UInt64) {

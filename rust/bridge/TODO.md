@@ -1,5 +1,21 @@
 # rust/bridge — to do
 
+## Written 2026-12-14 on the Gentoo PC — NOT built or tested yet (do it on the main OS)
+- [x] /internal/logs: a missing `line` no longer drops the whole batch (all Android logs were lost); Android lines
+      get extra.platform; a failed insert answers 503 so apps resend
+- [x] /api/log-event: platform=android from OkHttp's User-Agent, appVersion lifted from detail.device
+- [x] New accounts (< 15 days): shared cookie jars lent after a bot wall, LUMI_NEW_ACCOUNT_GRACE_PER_DAY (20);
+      cookieless bot walls recorded ("none" in the jar report) + `cookieless_botwall` alert (6 h throttle)
+- [x] Members-only videos are permanent failures (no more 10 retries)
+- [x] Downloads: at most LUMI_DOWNLOADS_PER_USER per account at once (default 2/3 of YTDLP_MAX_CONCURRENT, min 2);
+      jobs that expired while waiting are skipped
+- [x] background::supervise: background + recovery loops restart 60 s after a panic
+- [x] Poison-tolerant std locks
+- [ ] Build/test/clippy (no fail-fast), deploy, then check: Android rows in ios_app_logs, grace log lines,
+      jar report shows "none"
+- [ ] Not done (needs testing first): a request time ceiling — some routes legitimately run for minutes
+
+
 Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 
 

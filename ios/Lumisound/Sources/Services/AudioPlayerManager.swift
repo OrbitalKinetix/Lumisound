@@ -556,6 +556,9 @@ final class AudioPlayerManager: ObservableObject {
     var rustNextBlendSecs: TimeInterval = 0
     /// Background profiling for the next blend (cancelled when the queue changes).
     var rustBlendTask: Task<Void, Never>?
+    /// What `rustBlendTask` is profiling (tracks + blend settings): the same
+    /// request again keeps it running instead of starting over.
+    var rustBlendKey: String?
     var rustOutputStarted = false
     /// Forces the AVAudioEngine path for one schedule (decode-failure fallback).
     var rustBypassOnce = false

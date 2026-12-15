@@ -21,10 +21,9 @@ const IDLE_PROBE_AFTER: chrono::Duration = chrono::Duration::minutes(45);
 const PROBE_URL: &str = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
 
 pub fn spawn(st: &AppState) {
-    let s = st.clone();
-    tokio::spawn(async move { cookie_watch_loop(s).await });
-    let s = st.clone();
-    tokio::spawn(async move { retry_loop(s).await });
+    // Supervised: a panic restarts the loop (crate::background::supervise).
+    crate::background::supervise("cookie_watch", st, |s| async move { cookie_watch_loop(s).await });
+    crate::background::supervise("download_retry", st, |s| async move { retry_loop(s).await });
 }
 
 /// "bot_wall" / "rate_limit" for a download failure worth retrying later.
@@ -73,6 +72,7 @@ pub async fn forget(st: &AppState, user: &str, source: &str, id: &str) {
 
 async fn cookie_watch_loop(st: AppState) {
     let mut last_alert: Option<std::time::Instant> = None;
+    let mut last_none_alert: Option<std::time::Instant> = None;
     let mut tick = tokio::time::interval(Duration::from_secs(10 * 60));
     tick.tick().await;
     loop {
@@ -91,6 +91,19 @@ async fn cookie_watch_loop(st: AppState) {
         if health.botwalls >= 2 && last_alert.is_none_or(|t| t.elapsed() > Duration::from_secs(6 * 3600)) {
             last_alert = Some(std::time::Instant::now());
             alert_operator(&st, health.botwalls).await;
+        }
+        // New accounts stream without cookies until the grace fallback kicks
+        // in; many walls there mean the fallback is exhausted or off.
+        let none = st.ytdlp.jar_health.get("none").map(|h| h.clone()).unwrap_or_default();
+        if none.botwalls >= 5 && last_none_alert.is_none_or(|t| t.elapsed() > Duration::from_secs(6 * 3600)) {
+            last_none_alert = Some(std::time::Instant::now());
+            let msg = format!(
+                "Lumisound: new accounts' cookieless streams hit YouTube's bot check {} times since the last success. \
+                 They fall back to the shared cookies up to LUMI_NEW_ACCOUNT_GRACE_PER_DAY times a day; check that the shared jar is healthy.",
+                none.botwalls
+            );
+            tracing::warn!("{msg}");
+            crate::db::log_event(&st.db, "streaming", "cookieless_botwall", None, "warn", &msg, Some(json!({"jars": st.ytdlp.jar_report()}))).await;
         }
     }
 }

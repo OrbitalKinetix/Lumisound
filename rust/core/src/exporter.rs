@@ -137,7 +137,7 @@ fn run(job: Arc<Job>, items: Vec<ExportItem>, format: ExportFormat, out_dir: Pat
         match std::fs::File::create(&zip_path) {
             Ok(f) => Some(zip::ZipWriter::new(f)),
             Err(e) => {
-                let mut p = job.p.lock().unwrap();
+                let mut p = job.p.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 p.failed.push(format!("Couldn't create the zip: {e}"));
                 p.finished = true;
                 return;
@@ -150,11 +150,11 @@ fn run(job: Arc<Job>, items: Vec<ExportItem>, format: ExportFormat, out_dir: Pat
         if job.cancel.load(Ordering::Relaxed) {
             break;
         }
-        job.p.lock().unwrap().current_title = item.title.clone();
+        job.p.lock().unwrap_or_else(std::sync::PoisonError::into_inner).current_title = item.title.clone();
         match render(item, format, &tmp, &mut used, &job.cancel) {
             Ok((file, name, temp)) => {
                 if format != ExportFormat::Original && !is_lossless_source(Path::new(&item.path)) {
-                    job.p.lock().unwrap().lossy_upsized += 1;
+                    job.p.lock().unwrap_or_else(std::sync::PoisonError::into_inner).lossy_upsized += 1;
                 }
                 if let Some(z) = zip.as_mut() {
                     let ok = (|| -> std::io::Result<()> {
@@ -164,7 +164,7 @@ fn run(job: Arc<Job>, items: Vec<ExportItem>, format: ExportFormat, out_dir: Pat
                         Ok(())
                     })();
                     if let Err(e) = ok {
-                        job.p.lock().unwrap().failed.push(format!("{}: {e}", item.title));
+                        job.p.lock().unwrap_or_else(std::sync::PoisonError::into_inner).failed.push(format!("{}: {e}", item.title));
                     }
                     if temp {
                         let _ = std::fs::remove_file(&file);
@@ -175,13 +175,13 @@ fn run(job: Arc<Job>, items: Vec<ExportItem>, format: ExportFormat, out_dir: Pat
                     let r = if temp { std::fs::rename(&file, &dest) } else { std::fs::copy(&file, &dest).map(|_| ()) };
                     match r {
                         Ok(()) => single_out = Some(dest),
-                        Err(e) => job.p.lock().unwrap().failed.push(format!("{}: {e}", item.title)),
+                        Err(e) => job.p.lock().unwrap_or_else(std::sync::PoisonError::into_inner).failed.push(format!("{}: {e}", item.title)),
                     }
                 }
             }
-            Err(e) => job.p.lock().unwrap().failed.push(format!("{}: {e}", item.title)),
+            Err(e) => job.p.lock().unwrap_or_else(std::sync::PoisonError::into_inner).failed.push(format!("{}: {e}", item.title)),
         }
-        job.p.lock().unwrap().done += 1;
+        job.p.lock().unwrap_or_else(std::sync::PoisonError::into_inner).done += 1;
     }
     let cancelled = job.cancel.load(Ordering::Relaxed);
     let out = if let Some(z) = zip {
@@ -194,7 +194,7 @@ fn run(job: Arc<Job>, items: Vec<ExportItem>, format: ExportFormat, out_dir: Pat
         let _ = std::fs::remove_file(&zip_path);
     }
     let _ = std::fs::remove_dir_all(&tmp);
-    let mut p = job.p.lock().unwrap();
+    let mut p = job.p.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     p.out_path = out.map(|o| o.to_string_lossy().to_string());
     p.cancelled = cancelled;
     p.finished = true;
@@ -206,7 +206,7 @@ fn run(job: Arc<Job>, items: Vec<ExportItem>, format: ExportFormat, out_dir: Pat
 pub fn export_start(items: Vec<ExportItem>, format: ExportFormat, out_dir: String, name: String) -> String {
     let id = uuid::Uuid::new_v4().to_string();
     let job = Arc::new(Job { p: Mutex::new(ExportProgress { total: items.len() as u32, ..Default::default() }), cancel: AtomicBool::new(false) });
-    JOBS.lock().unwrap().insert(id.clone(), job.clone());
+    JOBS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id.clone(), job.clone());
     let out = PathBuf::from(out_dir);
     let _ = std::fs::create_dir_all(&out);
     let name = if name.trim().is_empty() { "Lumisound Export".to_string() } else { name };
@@ -216,12 +216,12 @@ pub fn export_start(items: Vec<ExportItem>, format: ExportFormat, out_dir: Strin
 
 #[uniffi::export]
 pub fn export_progress(id: String) -> Option<ExportProgress> {
-    JOBS.lock().unwrap().get(&id).map(|j| j.p.lock().unwrap().clone())
+    JOBS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&id).map(|j| j.p.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone())
 }
 
 #[uniffi::export]
 pub fn export_cancel(id: String) {
-    if let Some(j) = JOBS.lock().unwrap().get(&id) {
+    if let Some(j) = JOBS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&id) {
         j.cancel.store(true, Ordering::Relaxed);
     }
 }
@@ -229,7 +229,7 @@ pub fn export_cancel(id: String) {
 /// Forget a finished job (after the share sheet closed).
 #[uniffi::export]
 pub fn export_forget(id: String) {
-    JOBS.lock().unwrap().remove(&id);
+    JOBS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&id);
 }
 
 /// How many of these songs are lossy (FLAC / WAV would only make them bigger).

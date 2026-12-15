@@ -530,17 +530,17 @@ pub async fn sync_inventory_upload(client: std::sync::Arc<crate::client::ApiClie
         return Ok(InventoryOutcome::NotLoaded);
     }
     let h = set_hash(&ids);
-    if *LAST_INVENTORY.lock().unwrap() == Some(h) {
+    if *LAST_INVENTORY.lock().unwrap_or_else(std::sync::PoisonError::into_inner) == Some(h) {
         return Ok(InventoryOutcome::Unchanged);
     }
     let body = serde_json::to_vec(&json!({ "source_ids": ids })).unwrap_or_default();
     client.request_with_retry("/user/library/inventory".into(), "POST".into(), Some(body), Some(90.0), 3, 1.0).await?;
-    *LAST_INVENTORY.lock().unwrap() = Some(h);
+    *LAST_INVENTORY.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(h);
     Ok(InventoryOutcome::Uploaded { count: ids.len() as u32 })
 }
 
 /// Forget the last upload (sign-out / account switch).
 #[uniffi::export]
 pub fn sync_inventory_reset() {
-    *LAST_INVENTORY.lock().unwrap() = None;
+    *LAST_INVENTORY.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
 }

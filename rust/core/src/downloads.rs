@@ -26,7 +26,7 @@ struct Failure {
 /// map of unix seconds, failures map with Apple-epoch `lastFailed`).
 #[uniffi::export]
 pub fn downloads_import_legacy(ledger_json: Option<Vec<u8>>, failures_json: Option<Vec<u8>>) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !store::exists(LEDGER) {
         let m: HashMap<String, String> = ledger_json.and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         store::save(LEDGER, &m);
@@ -49,7 +49,7 @@ pub fn ledger_record(source_track_id: String, filename: String) {
     if source_track_id.is_empty() || filename.is_empty() {
         return;
     }
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     clear_failure(&source_track_id);
     clear_blocked(&source_track_id);
     let mut m: HashMap<String, String> = store::load(LEDGER);
@@ -86,7 +86,7 @@ pub fn ledger_begin(source_track_id: String) -> bool {
     if source_track_id.is_empty() {
         return true;
     }
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, f64> = store::load(IN_FLIGHT);
     let now = store::now();
     if m.get(&source_track_id).is_some_and(|t| now - t < IN_FLIGHT_TTL) {
@@ -103,7 +103,7 @@ pub fn ledger_end(source_track_id: String) {
     if source_track_id.is_empty() {
         return;
     }
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, f64> = store::load(IN_FLIGHT);
     if m.remove(&source_track_id).is_some() {
         store::save(IN_FLIGHT, &m);
@@ -146,7 +146,7 @@ pub fn failure_record(source_track_id: String) {
     if source_track_id.is_empty() {
         return;
     }
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, Failure> = store::load(FAILURES);
     let now = store::now();
     let e = m.entry(source_track_id).or_default();
@@ -159,13 +159,13 @@ pub fn failure_record(source_track_id: String) {
 
 #[uniffi::export]
 pub fn failure_clear(source_track_id: String) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     clear_failure(&source_track_id);
 }
 
 #[uniffi::export]
 pub fn failure_clear_all() {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     store::save(FAILURES, &HashMap::<String, Failure>::new());
 }
 
@@ -239,7 +239,7 @@ pub fn blocked_record(source_track_id: String) {
     if source_track_id.is_empty() {
         return;
     }
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, Failure> = store::load(BLOCKED);
     let now = store::now();
     let e = m.entry(source_track_id).or_default();
@@ -254,7 +254,7 @@ pub fn blocked_record(source_track_id: String) {
 /// limit has passed).
 #[uniffi::export]
 pub fn blocked_clear(source_track_id: String) {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut m: HashMap<String, Failure> = store::load(BLOCKED);
     if m.remove(&source_track_id).is_some() {
         store::save(BLOCKED, &m);
@@ -264,7 +264,7 @@ pub fn blocked_clear(source_track_id: String) {
 /// New cookies change what YouTube lets through: give every blocked track a fresh try.
 #[uniffi::export]
 pub fn blocked_clear_all() {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     store::save(BLOCKED, &HashMap::<String, Failure>::new());
 }
 

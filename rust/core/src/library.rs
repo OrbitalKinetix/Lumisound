@@ -259,7 +259,7 @@ fn scan_key(path: &str, docs: &str) -> String {
 /// Load the cache file once (same JSON layout the Swift cache used).
 #[uniffi::export]
 pub fn scan_cache_open(cache_path: String) {
-    let mut c = SCAN.lock().unwrap();
+    let mut c = SCAN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if c.path.as_deref() == Some(&cache_path) {
         return;
     }
@@ -281,7 +281,7 @@ pub struct ScanPartition {
 #[uniffi::export]
 pub fn scan_cache_partition(paths: Vec<String>, documents_dir: String) -> ScanPartition {
     let docs = documents_dir.trim_end_matches('/').to_string();
-    let c = SCAN.lock().unwrap();
+    let c = SCAN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut cached = Vec::new();
     let mut uncached = Vec::new();
     for p in paths {
@@ -303,7 +303,7 @@ pub fn scan_cache_partition(paths: Vec<String>, documents_dir: String) -> ScanPa
 pub fn scan_cache_store(path: String, documents_dir: String, song_json: Vec<u8>) {
     let Some((t, sz)) = stamp(&path) else { return };
     let Ok(song) = serde_json::from_slice::<Value>(&song_json) else { return };
-    let mut c = SCAN.lock().unwrap();
+    let mut c = SCAN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let k = scan_key(&path, documents_dir.trim_end_matches('/'));
     c.entries.insert(k, ScanEntry { mtime: t, file_size: sz, song, v: SCAN_VERSION });
     c.dirty = true;
@@ -313,7 +313,7 @@ pub fn scan_cache_store(path: String, documents_dir: String, song_json: Vec<u8>)
 #[uniffi::export]
 pub fn scan_cache_evict_missing(documents_dir: String) {
     let docs = documents_dir.trim_end_matches('/').to_string();
-    let mut c = SCAN.lock().unwrap();
+    let mut c = SCAN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let before = c.entries.len();
     c.entries.retain(|k, _| {
         let p = if k.starts_with('/') { k.clone() } else { format!("{docs}/{k}") };
@@ -327,7 +327,7 @@ pub fn scan_cache_evict_missing(documents_dir: String) {
 /// Write the cache atomically if anything changed.
 #[uniffi::export]
 pub fn scan_cache_persist() {
-    let mut c = SCAN.lock().unwrap();
+    let mut c = SCAN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !c.dirty {
         return;
     }

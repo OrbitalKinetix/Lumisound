@@ -1190,7 +1190,7 @@ impl HapticScheduler {
     pub fn next(&self, position: f64, output_latency: f64, speed: f64, lookahead: f64, strength: f32) -> HapticBatch {
         let speed = if speed.is_finite() && speed > 0.05 { speed } else { 1.0 };
         let heard = position - output_latency.max(0.0) * speed;
-        let mut c = self.cursor.lock().unwrap();
+        let mut c = self.cursor.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut reset = false;
         if let Some(last) = c.last_heard {
             // Backwards, or forward much faster than playback: a jump.
@@ -1226,7 +1226,7 @@ impl HapticScheduler {
 
     /// Forget the schedule (pause / stop): the next call starts fresh.
     pub fn reset(&self) {
-        *self.cursor.lock().unwrap() = Cursor::default();
+        *self.cursor.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Cursor::default();
     }
 }
 

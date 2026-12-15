@@ -91,7 +91,7 @@ pub fn enrich_cache_import_legacy(json: Vec<u8>) {
         return;
     }
     let m: HashMap<String, HashMap<String, String>> = serde_json::from_slice(&json).unwrap_or_default();
-    let mut c = ENRICH_CACHE.lock().unwrap();
+    let mut c = ENRICH_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     c.0 = m;
     store::save(ENRICH, &c.0);
 }
@@ -99,20 +99,20 @@ pub fn enrich_cache_import_legacy(json: Vec<u8>) {
 /// Saved artist/album/genre/year for a filename (empty map = looked up, nothing found).
 #[uniffi::export]
 pub fn enrich_cache_lookup(filename: String) -> Option<HashMap<String, String>> {
-    ENRICH_CACHE.lock().unwrap().0.get(&filename).cloned()
+    ENRICH_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0.get(&filename).cloned()
 }
 
 /// Kept in memory until `enrich_cache_persist` (once per batch, not per song).
 #[uniffi::export]
 pub fn enrich_cache_store(filename: String, entry: HashMap<String, String>) {
-    let mut c = ENRICH_CACHE.lock().unwrap();
+    let mut c = ENRICH_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     c.0.insert(filename, entry);
     c.1 = true;
 }
 
 #[uniffi::export]
 pub fn enrich_cache_persist() {
-    let mut c = ENRICH_CACHE.lock().unwrap();
+    let mut c = ENRICH_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if c.1 {
         store::save(ENRICH, &c.0);
         c.1 = false;

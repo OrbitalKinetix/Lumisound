@@ -91,7 +91,7 @@ pub fn chapters_for(song_id: String, source_key: Option<String>) -> Vec<Chapter>
 pub fn chapters_track_started(song_id: String, source_key: Option<String>) -> u32 {
     let c = chapters_for(song_id.clone(), source_key);
     let n = c.len() as u32;
-    *CURRENT.write().unwrap() = (song_id, c);
+    *CURRENT.write().unwrap_or_else(std::sync::PoisonError::into_inner) = (song_id, c);
     n
 }
 
@@ -129,7 +129,7 @@ pub async fn chapters_load(song_id: String, source_key: String, duration: f64) -
 
 fn install(song_id: &str, c: Vec<Chapter>) -> u32 {
     let n = c.len() as u32;
-    let mut cur = CURRENT.write().unwrap();
+    let mut cur = CURRENT.write().unwrap_or_else(std::sync::PoisonError::into_inner);
     if cur.0 == song_id && n > 0 {
         cur.1 = c;
     }
@@ -139,7 +139,7 @@ fn install(song_id: &str, c: Vec<Chapter>) -> u32 {
 /// Where the playing song is in its chapters (None without chapters).
 #[uniffi::export]
 pub fn chapter_state(song_id: String, position: f64, duration: f64) -> Option<ChapterState> {
-    let cur = CURRENT.read().unwrap();
+    let cur = CURRENT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     if cur.0 != song_id {
         return None;
     }
@@ -167,7 +167,7 @@ pub fn state_of(c: &[Chapter], position: f64, duration: f64) -> Option<ChapterSt
 /// The playing song's chapters (for the chapter list sheet).
 #[uniffi::export]
 pub fn chapters_current(song_id: String) -> Vec<Chapter> {
-    let cur = CURRENT.read().unwrap();
+    let cur = CURRENT.read().unwrap_or_else(std::sync::PoisonError::into_inner);
     if cur.0 == song_id { cur.1.clone() } else { Vec::new() }
 }
 

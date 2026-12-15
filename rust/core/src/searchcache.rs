@@ -32,7 +32,7 @@ fn key(source: &str, query: &str) -> String {
 #[uniffi::export]
 pub fn search_cache_get(source: String, query: String) -> Option<String> {
     let k = key(&source, &query);
-    let mut c = CACHE.lock().unwrap();
+    let mut c = CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     match c.get(&k) {
         Some(e) if now() - e.at <= TTL_SECS => Some(e.json.clone()),
         Some(_) => {
@@ -49,7 +49,7 @@ pub fn search_cache_put(source: String, query: String, json: String) {
     if query.trim().is_empty() || json.len() > 512 * 1024 {
         return;
     }
-    let mut c = CACHE.lock().unwrap();
+    let mut c = CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if c.len() >= CAPACITY {
         let t = now();
         c.retain(|_, e| t - e.at <= TTL_SECS);
@@ -64,7 +64,7 @@ pub fn search_cache_put(source: String, query: String, json: String) {
 /// Forget everything (sign-out, cookies changed).
 #[uniffi::export]
 pub fn search_cache_clear() {
-    CACHE.lock().unwrap().clear();
+    CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
 }
 
 #[cfg(test)]
@@ -82,7 +82,7 @@ mod tests {
         for i in 0..(CAPACITY + 5) {
             search_cache_put("x".into(), format!("q{i}"), "[]".into());
         }
-        assert!(CACHE.lock().unwrap().len() <= CAPACITY);
+        assert!(CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len() <= CAPACITY);
         search_cache_clear();
     }
 }

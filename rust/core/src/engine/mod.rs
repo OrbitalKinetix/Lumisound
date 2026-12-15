@@ -109,7 +109,7 @@ impl AudioEngine {
     /// Open the audio device (call after activating AVAudioSession, and
     /// again after route changes / interruptions).
     pub fn start_output(&self) -> Result<(), EngineError> {
-        let mut o = self.output.lock().unwrap();
+        let mut o = self.output.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         *o = None;
         self.adopt_device_rate(output::preferred_rate());
         let out = output::Output::start(self.mixer.clone(), self.tele.clone()).map_err(|m| {
@@ -132,7 +132,7 @@ impl AudioEngine {
     }
 
     pub fn stop_output(&self) {
-        *self.output.lock().unwrap() = None;
+        *self.output.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     pub fn output_rate(&self) -> u32 {
@@ -144,7 +144,7 @@ impl AudioEngine {
     pub fn load(&self, path: String, start_secs: f64, gain_db: f32) -> Result<u64, EngineError> {
         let d = self.open(&path, start_secs, gain_db)?;
         let id = d.id;
-        *self.current.lock().unwrap() = Some((path, gain_db));
+        *self.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((path, gain_db));
         // A new track: whatever was queued after the old one (gapless deck,
         // planned blend and its cue) belongs to the old one.
         self.send(Cmd::ClearNext);
@@ -182,7 +182,7 @@ impl AudioEngine {
         });
         let d = self.open_with(&path, start_secs, gain_db, nudge)?;
         let id = d.id;
-        *self.current.lock().unwrap() = Some((path, gain_db));
+        *self.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((path, gain_db));
         self.send(Cmd::Crossfade { deck: Box::new(d), frames, curve });
         Ok(id)
     }
@@ -193,7 +193,7 @@ impl AudioEngine {
     /// `plan.out_start`, so a bar-locked fade lands exactly on the downbeat.
     /// `on_track_started` fires when the fade begins.
     pub fn queue_blend(&self, path: String, plan: crate::blend::BlendPlan, gain_db: f32, curve: fade::FadeCurve) -> Result<u64, EngineError> {
-        let speed = self.tempo.lock().unwrap().0.clamp(0.25, 4.0);
+        let speed = self.tempo.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0.clamp(0.25, 4.0);
         let frames = ((plan.fade_secs.max(0.05) / speed) * self.output_rate() as f64) as u64;
         let nudge = ((plan.tempo_match - 1.0).abs() > 1e-4 && frames > 0).then(|| {
             let hold = frames * 3 / 5;
@@ -216,20 +216,20 @@ impl AudioEngine {
     /// Note which deck is current after a gapless hand-over (Swift tells us
     /// the new path so seeks reopen the right file).
     pub fn adopt_current(&self, path: String, gain_db: f32) {
-        *self.current.lock().unwrap() = Some((path, gain_db));
+        *self.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((path, gain_db));
     }
 
     /// Pitch-preserving speed (0.25–4×) and pitch shift (±24 semitones).
     /// Applies to the playing track at its current position.
     pub fn set_speed_pitch(&self, speed: f64, pitch_semitones: f64) -> Result<Option<u64>, EngineError> {
         {
-            let mut t = self.tempo.lock().unwrap();
+            let mut t = self.tempo.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if (t.0 - speed).abs() < 1e-6 && (t.1 - pitch_semitones).abs() < 1e-6 {
                 return Ok(None);
             }
             *t = (speed, pitch_semitones);
         }
-        let Some((path, gain)) = self.current.lock().unwrap().clone() else {
+        let Some((path, gain)) = self.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() else {
             return Ok(None);
         };
         self.clear_next();
@@ -248,14 +248,14 @@ impl AudioEngine {
         if dur > 0.0 && start >= dur - 0.5 {
             return Ok(None);
         }
-        let (sp, pi) = *self.tempo.lock().unwrap();
+        let (sp, pi) = *self.tempo.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let d = deck::open(id, &path, start, self.output_rate(), db_to_lin(gain), sp, pi, None, self.tele.clone()).map_err(|m| EngineError::Open { message: m })?;
         self.send(Cmd::Retune(Box::new(d)));
         Ok(Some(id))
     }
 
     pub fn seek(&self, secs: f64) -> Result<u64, EngineError> {
-        let Some((path, gain)) = self.current.lock().unwrap().clone() else {
+        let Some((path, gain)) = self.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone() else {
             return Err(EngineError::Open { message: "nothing loaded".into() });
         };
         let d = self.open(&path, secs.max(0.0), gain)?;
@@ -274,7 +274,7 @@ impl AudioEngine {
     }
 
     pub fn stop(&self) {
-        *self.current.lock().unwrap() = None;
+        *self.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.send(Cmd::Stop);
     }
 
@@ -287,7 +287,7 @@ impl AudioEngine {
         // Remembered with the path: a seek reopens the track at this gain. It
         // used to reopen at the load-time gain (0 dB), so seeking dropped
         // ReplayGain and the track jumped back to full level until the next one.
-        if let Some(c) = self.current.lock().unwrap().as_mut() {
+        if let Some(c) = self.current.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
             c.1 = gain_db;
         }
         self.send(Cmd::TrackGain(db_to_lin(gain_db)));
@@ -477,7 +477,7 @@ impl AudioEngine {
 
     fn open_with(&self, path: &str, start: f64, gain_db: f32, nudge: Option<deck::Nudge>) -> Result<deck::Deck, EngineError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let (speed, pitch) = *self.tempo.lock().unwrap();
+        let (speed, pitch) = *self.tempo.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         deck::open(id, path, start, self.output_rate(), db_to_lin(gain_db), speed, pitch, nudge, self.tele.clone()).map_err(|m| EngineError::Open { message: m })
     }
 
@@ -496,11 +496,11 @@ impl AudioEngine {
         }
         self.rate.store(dev_rate as u64, Ordering::Relaxed);
         let (cur, next) = {
-            let mut m = self.mixer.lock().unwrap();
+            let mut m = self.mixer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             m.set_rate(dev_rate);
             m.reopen_targets()
         };
-        let (speed, pitch) = *self.tempo.lock().unwrap();
+        let (speed, pitch) = *self.tempo.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((id, path, gain, pos)) = cur {
             if let Ok(d) = deck::open(id, &path, pos.max(0.0), dev_rate, gain, speed, pitch, None, self.tele.clone()) {
                 self.send(Cmd::Replace(Box::new(d)));
@@ -520,7 +520,7 @@ impl AudioEngine {
     /// are applied to the mixer directly. (This used to wait forever, which
     /// froze play/pause/seek after an interruption.)
     fn send(&self, c: Cmd) {
-        let mut q = self.cmds.lock().unwrap();
+        let mut q = self.cmds.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut c = c;
         for attempt in 0..5 {
             match q.push(c) {
@@ -544,7 +544,7 @@ impl AudioEngine {
     /// Offline render (tests / export): pull `frames` stereo frames.
     pub fn render_offline(&self, frames: usize) -> Vec<f32> {
         let mut buf = vec![0f32; frames * 2];
-        self.mixer.lock().unwrap().render(&mut buf);
+        self.mixer.lock().unwrap_or_else(std::sync::PoisonError::into_inner).render(&mut buf);
         buf
     }
 }
@@ -562,7 +562,7 @@ impl AudioEngine {
     /// interruption, a Bluetooth reconnect, or a stalled callback). The
     /// mixer, decks and position are untouched; queued commands are applied.
     pub fn restart_output(&self) -> Result<(), EngineError> {
-        *self.output.lock().unwrap() = None;
+        *self.output.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         if let Ok(mut m) = self.mixer.lock() {
             m.drain_commands();
         }
@@ -807,13 +807,13 @@ mod tests {
     struct L(Mutex<Vec<String>>);
     impl EngineListener for L {
         fn on_track_ended(&self, id: u64) {
-            self.0.lock().unwrap().push(format!("end{id}"));
+            self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!("end{id}"));
         }
         fn on_track_started(&self, id: u64) {
-            self.0.lock().unwrap().push(format!("start{id}"));
+            self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!("start{id}"));
         }
         fn on_track_failed(&self, id: u64) {
-            self.0.lock().unwrap().push(format!("fail{id}"));
+            self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!("fail{id}"));
         }
     }
 
@@ -850,7 +850,7 @@ mod tests {
             // decks have this chunk buffered, so slow debug builds and a busy
             // machine can't starve them and skew timing-based asserts.
             let t = std::time::Instant::now();
-            while !e.mixer.lock().unwrap().decks_ready(chunk) && t.elapsed() < Duration::from_secs(2) {
+            while !e.mixer.lock().unwrap_or_else(std::sync::PoisonError::into_inner).decks_ready(chunk) && t.elapsed() < Duration::from_secs(2) {
                 std::thread::sleep(Duration::from_millis(1));
             }
             all.extend(e.render_offline(chunk));
@@ -873,7 +873,7 @@ mod tests {
         e.play();
         let out = pump(&e, 1.3);
         std::thread::sleep(Duration::from_millis(100));
-        let ev = l.0.lock().unwrap().clone();
+        let ev = l.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
         assert_eq!(ev, vec![format!("start{ib}"), format!("end{ib}")], "events {ev:?} (a={ia})");
         let loud = out.iter().filter(|s| s.abs() > 0.1).count() / 2;
         // 1.0 s of 0.5-amplitude tone across both tracks: |sin| > 0.2 for
@@ -975,7 +975,7 @@ mod tests {
         e.play();
         pump(&e, 0.6);
         std::thread::sleep(Duration::from_millis(60));
-        assert!(l.0.lock().unwrap().contains(&format!("start{ib}")), "handed over");
+        assert!(l.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&format!("start{ib}")), "handed over");
         // Let what was already decoded at the stretched tempo (one ring) play out.
         pump(&e, 2.0);
         let p1 = e.position();
@@ -1004,7 +1004,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(150));
         out.extend(pump(&e, 0.6));
         std::thread::sleep(Duration::from_millis(60));
-        assert!(l.0.lock().unwrap().contains(&format!("start{ib}")));
+        assert!(l.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&format!("start{ib}")));
         // No silent stretch longer than a sine zero-crossing during the fade.
         let mut run = 0usize;
         let mut worst = 0usize;
@@ -1061,7 +1061,7 @@ mod tests {
         e.play();
         let out = pump(&e, 0.9);
         std::thread::sleep(Duration::from_millis(60));
-        assert!(l.0.lock().unwrap().contains(&format!("end{id}")), "{:?}", l.0.lock().unwrap());
+        assert!(l.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&format!("end{id}")), "{:?}", l.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         let loud = out.iter().filter(|s| s.abs() > 0.1).count() / 2;
         // 1 s of audio at 2x ≈ 0.5 s ≈ 24k frames, ~87% above the threshold.
         assert!((18_000..=23_500).contains(&loud), "loud {loud}");

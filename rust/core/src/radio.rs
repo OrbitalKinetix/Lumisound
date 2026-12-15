@@ -99,7 +99,7 @@ impl RadioSession {
 
     /// Body for POST /user/radio/start.
     pub fn start_body(&self, seed: RadioSeed, count: u32) -> Vec<u8> {
-        let mut g = self.inner.lock().unwrap();
+        let mut g = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         g.in_flight = true;
         let mut v = serde_json::to_value(&seed).unwrap_or_default();
         v["mode"] = serde_json::json!(g.mode);
@@ -110,7 +110,7 @@ impl RadioSession {
     /// Body for POST /user/radio/next (sends and clears the feedback), or
     /// None when there is no session yet or a request is already out.
     pub fn next_body(&self, count: u32) -> Option<Vec<u8>> {
-        let mut g = self.inner.lock().unwrap();
+        let mut g = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let sid = g.session.clone()?;
         if g.in_flight {
             return None;
@@ -124,7 +124,7 @@ impl RadioSession {
     /// Apply a /start or /next response: returns the new tracks (unplayable
     /// rows dropped, nothing served twice).
     pub fn apply_response(&self, body: Vec<u8>) -> RadioBatch {
-        let mut g = self.inner.lock().unwrap();
+        let mut g = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         g.in_flight = false;
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
         if let Some(s) = v["session_id"].as_str() {
@@ -147,19 +147,19 @@ impl RadioSession {
 
     /// A request failed: allow the next one.
     pub fn request_failed(&self) {
-        self.inner.lock().unwrap().in_flight = false;
+        self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).in_flight = false;
     }
 
     /// Whether `track_id` (YouTube id or local song id) came from this station.
     pub fn is_radio_track(&self, track_id: String) -> bool {
         let id = track_id.strip_prefix("youtube:").unwrap_or(&track_id).to_string();
-        self.inner.lock().unwrap().served.contains(&id)
+        self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).served.contains(&id)
     }
 
     /// Record what the listener did with a station track.
     pub fn record(&self, track_id: String, event: RadioEvent, listened_secs: f64) {
         let id = track_id.strip_prefix("youtube:").unwrap_or(&track_id).to_string();
-        let mut g = self.inner.lock().unwrap();
+        let mut g = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !g.served.contains(&id) {
             return;
         }
@@ -179,16 +179,16 @@ impl RadioSession {
 
     /// Refill when this many station songs (or fewer) are still ahead.
     pub fn needs_refill(&self, radio_tracks_ahead: u32) -> bool {
-        let g = self.inner.lock().unwrap();
+        let g = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         g.session.is_some() && !g.in_flight && radio_tracks_ahead <= 2
     }
 
     pub fn session_id(&self) -> Option<String> {
-        self.inner.lock().unwrap().session.clone()
+        self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).session.clone()
     }
 
     pub fn pending_feedback(&self) -> u32 {
-        self.inner.lock().unwrap().pending.len() as u32
+        self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).pending.len() as u32
     }
 }
 

@@ -178,7 +178,7 @@ impl HearingTest {
 
     /// The tone to play now; None when the test is finished.
     pub fn current(&self) -> Option<HearingStep> {
-        let st = self.steps.lock().unwrap();
+        let st = self.steps.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let (i, tracks) = (&st.0, &st.1);
         let t = tracks.get(*i)?;
         Some(HearingStep { freq: HEARING_FREQS[i % HEARING_FREQS.len()], ear: (i / HEARING_FREQS.len()) as u8, level_db: t.level, index: *i as u32 + 1, total: tracks.len() as u32 })
@@ -186,7 +186,7 @@ impl HearingTest {
 
     /// The listener heard (true) or didn't hear (false) the current tone.
     pub fn answer(&self, heard: bool) {
-        let mut st = self.steps.lock().unwrap();
+        let mut st = self.steps.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let i = st.0;
         let Some(t) = st.1.get_mut(i) else { return };
         if t.last_heard.is_some_and(|h| h != heard) {
@@ -211,7 +211,7 @@ impl HearingTest {
 
     /// The finished profile (also saved); None until every tone is done.
     pub fn result(&self) -> Option<HearingProfile> {
-        let st = self.steps.lock().unwrap();
+        let st = self.steps.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if st.1.iter().any(|t| t.done.is_none()) {
             return None;
         }

@@ -254,7 +254,8 @@ impl SoundChain {
     pub fn set_volume(&self, volume: f32) {
         self.with(|s| {
             let frames = (s.rate / 50) as u64;
-            s.volume.to(volume.clamp(0.0, 1.0), frames);
+            let v = if volume.is_finite() { volume } else { 1.0 };
+            s.volume.to(v.clamp(0.0, 1.0), frames);
         });
     }
 
@@ -294,9 +295,10 @@ impl SoundChain {
     /// 8D rotation speed (Hz, 0 = off) and tremolo rate / depth.
     pub fn set_modulation(&self, pan_hz: f32, tremolo_hz: f32, tremolo_depth: f32) {
         self.with(|s| {
-            s.pan_hz = pan_hz.clamp(0.0, 4.0);
-            s.trem_hz = tremolo_hz.clamp(0.0, 20.0);
-            s.trem_depth = tremolo_depth.clamp(0.0, 1.0);
+            let f = |x: f32| if x.is_finite() { x } else { 0.0 };
+            s.pan_hz = f(pan_hz).clamp(0.0, 4.0);
+            s.trem_hz = f(tremolo_hz).clamp(0.0, 20.0);
+            s.trem_depth = f(tremolo_depth).clamp(0.0, 1.0);
         });
     }
 

@@ -102,7 +102,7 @@ impl PitchTracker {
     /// Add microphone samples (mono, `rate` Hz); returns the pitch (Hz) of
     /// the newest full frame, or None when nothing is being sung.
     pub fn push(&self, samples: Vec<f32>, rate: u32) -> Option<f32> {
-        let mut st = self.st.lock().unwrap();
+        let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let step = rate.max(1) as f64 / YIN_RATE as f64;
         // Decimate by picking (with a 2-tap average) - enough for voice.
         let mut pos = st.1;

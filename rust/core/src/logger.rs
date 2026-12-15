@@ -136,11 +136,12 @@ impl State {
 /// trail, imported once), logs "App launched" and starts the flush loop.
 #[uniffi::export]
 pub fn logger_configure(ctx: LogContext, legacy_breadcrumbs: Vec<String>) {
-    let mut s = ST.lock().unwrap();
+    let mut s = ST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if s.ctx.is_some() {
         return;
     }
     s.ctx = Some(ctx);
+    install_panic_hook();
     let mut prior: Vec<String> = store::load(BREADCRUMBS);
     if prior.is_empty() {
         prior = legacy_breadcrumbs;
@@ -157,7 +158,7 @@ pub fn logger_configure(ctx: LogContext, legacy_breadcrumbs: Vec<String>) {
     for p in pending {
         logger_event(p.category, p.event, p.level, p.message, p.detail_json, p.auth_token);
     }
-    let mut s = ST.lock().unwrap();
+    let mut s = ST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if !s.flush_loop {
         s.flush_loop = true;
         crate::RT.spawn(async {
@@ -170,12 +171,51 @@ pub fn logger_configure(ctx: LogContext, legacy_breadcrumbs: Vec<String>) {
     }
 }
 
+/// Core panics (2026-12-14): before, a panic's message only went to stderr,
+/// which nobody sees on a phone, so a crash inside the core left no trace.
+/// Now it becomes an error log line (uploaded with the next flush). Only
+/// `try_lock`: if the panic happened inside the logger itself, nothing is
+/// recorded rather than deadlocking. The breadcrumb is kept in memory (saved
+/// with the next one). The previous hook still runs.
+fn install_panic_hook() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let msg = info
+                .payload()
+                .downcast_ref::<&str>()
+                .map(|m| (*m).to_string())
+                .or_else(|| info.payload().downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "(non-text panic)".into());
+            let (file, line) = info.location().map(|l| (l.file().to_string(), i64::from(l.line()))).unwrap_or_default();
+            let thread = std::thread::current().name().unwrap_or("?").to_string();
+            if let Ok(mut s) = ST.try_lock() {
+                let mut extra = HashMap::new();
+                extra.insert("thread".to_string(), thread);
+                let text: String = format!("Rust core panic: {msg}").chars().take(900).collect();
+                let e = s.entry("error", "panic", text.clone(), &file, line, extra, None);
+                s.append(e, false);
+                s.breadcrumbs.push(format!("{} — {}", log_timestamp_now(), text.chars().take(200).collect::<String>()));
+                let n = s.breadcrumbs.len();
+                if n > MAX_BREADCRUMBS {
+                    s.breadcrumbs.drain(..n - MAX_BREADCRUMBS);
+                }
+                // No store::save here: if the panic came from inside the store
+                // its lock is still held by this thread and saving would
+                // deadlock. The trail is saved with the next breadcrumb.
+            }
+            prev(info);
+        }));
+    });
+}
+
 /// Record one log line. Errors trigger an immediate upload. `local_only`
 /// lines stay on the device (recent-activity buffer only).
 #[uniffi::export]
 pub fn logger_log(level: String, category: String, message: String, file: String, line: i64, extra: HashMap<String, String>, local_only: bool, user_id: Option<String>) {
     {
-        let mut s = ST.lock().unwrap();
+        let mut s = ST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let e = s.entry(&level, &category, message, &file, line, extra, user_id);
         s.append(e, local_only);
     }
@@ -188,7 +228,7 @@ pub fn logger_log(level: String, category: String, message: String, file: String
 /// on disk for the next launch to report.
 #[uniffi::export]
 pub fn logger_breadcrumb(event: String) {
-    let mut s = ST.lock().unwrap();
+    let mut s = ST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     s.breadcrumbs.push(format!("{} — {event}", log_timestamp_now()));
     let n = s.breadcrumbs.len();
     if n > MAX_BREADCRUMBS {
@@ -200,7 +240,7 @@ pub fn logger_breadcrumb(event: String) {
 /// Breadcrumbs plus the last 150 log lines (with times), for bug reports.
 #[uniffi::export]
 pub fn logger_recent_activity() -> String {
-    let s = ST.lock().unwrap();
+    let s = ST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut lines = Vec::new();
     if !s.breadcrumbs.is_empty() {
         lines.push("Recent activity:".to_string());
@@ -229,7 +269,7 @@ pub async fn logger_flush() {
 
 async fn flush() {
     let (entries, url) = {
-        let mut s = ST.lock().unwrap();
+        let mut s = ST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(base) = base_url(&s) else { return };
         if s.buffer.is_empty() {
             return;
@@ -242,7 +282,7 @@ async fn flush() {
         Err(_) => false,
     };
     if !ok {
-        let mut s = ST.lock().unwrap();
+        let mut s = ST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let room = MAX_BUFFER.saturating_sub(s.buffer.len());
         let keep: Vec<Entry> = entries.into_iter().rev().take(room).collect();
         for e in keep {
@@ -256,7 +296,7 @@ async fn flush() {
 #[uniffi::export]
 pub fn logger_event(category: String, event: String, level: String, message: String, detail_json: Option<String>, auth_token: Option<String>) {
     let (url, ctx) = {
-        let mut s = ST.lock().unwrap();
+        let mut s = ST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(base) = base_url(&s) else {
             if s.ctx.is_none() && s.pending_events.len() < 50 {
                 s.pending_events.push(PendingEvent { category, event, level, message, detail_json, auth_token });

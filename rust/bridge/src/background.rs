@@ -13,6 +13,28 @@ use std::time::{Duration, Instant};
 
 pub const PORTED: &[&str] = &["media_backfill", "duplicate_scan", "storage_quota", "weekly_mix", "artist_image", "rooms", "subscriptions", "log_retention", "realness"];
 
+/// Runs a background loop and starts it again (after 60 s) if it panics.
+/// Before 2026-12-14 a panic ended the loop silently until the next restart
+/// (backfill, quotas, weekly mixes, log retention...). A loop that returns
+/// normally (switched off, nothing to do) is not restarted.
+pub fn supervise<F, Fut>(name: &'static str, st: &AppState, f: F)
+where
+    F: Fn(AppState) -> Fut + Send + Sync + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let st = st.clone();
+    tokio::spawn(async move {
+        loop {
+            match tokio::spawn(f(st.clone())).await {
+                Ok(()) => return,
+                Err(e) if e.is_panic() => tracing::error!("background loop {name} panicked; restarting it in 60 s"),
+                Err(_) => return,
+            }
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
+    });
+}
+
 pub fn spawn_all(st: &AppState) {
     let enabled: Vec<String> = match std::env::var("RUST_LOOPS") {
         Ok(v) => v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
@@ -20,40 +42,31 @@ pub fn spawn_all(st: &AppState) {
     };
     let on = |n: &str| enabled.iter().any(|e| e == n || e == "all");
     if on("media_backfill") {
-        let st = st.clone();
-        tokio::spawn(async move { media_backfill_loop(st).await });
+        supervise("media_backfill", st, |st| async move { media_backfill_loop(st).await });
     }
     if on("duplicate_scan") {
-        let st = st.clone();
-        tokio::spawn(async move { duplicate_scan_loop(st).await });
+        supervise("duplicate_scan", st, |st| async move { duplicate_scan_loop(st).await });
     }
     if on("storage_quota") {
-        let st = st.clone();
-        tokio::spawn(async move { storage_quota_loop(st).await });
+        supervise("storage_quota", st, |st| async move { storage_quota_loop(st).await });
     }
     if on("weekly_mix") {
-        let st = st.clone();
-        tokio::spawn(async move { weekly_mix_loop(st).await });
+        supervise("weekly_mix", st, |st| async move { weekly_mix_loop(st).await });
     }
     if on("artist_image") {
-        let st = st.clone();
-        tokio::spawn(async move { artist_image_loop(st).await });
+        supervise("artist_image", st, |st| async move { artist_image_loop(st).await });
     }
     if on("rooms") {
-        let st = st.clone();
-        tokio::spawn(async move { crate::routes::social::rooms_janitor(st).await });
+        supervise("rooms", st, |st| async move { crate::routes::social::rooms_janitor(st).await });
     }
     if on("subscriptions") {
-        let st = st.clone();
-        tokio::spawn(async move { crate::routes::integrations::subscription_loop(st).await });
+        supervise("subscriptions", st, |st| async move { crate::routes::integrations::subscription_loop(st).await });
     }
     if on("realness") {
-        let st = st.clone();
-        tokio::spawn(async move { crate::realness::realness_loop(st).await });
+        supervise("realness", st, |st| async move { crate::realness::realness_loop(st).await });
     }
     if on("log_retention") {
-        let st = st.clone();
-        tokio::spawn(async move { log_retention_loop(st).await });
+        supervise("log_retention", st, |st| async move { log_retention_loop(st).await });
     }
     tracing::info!("background loops enabled: {enabled:?}");
 }
@@ -63,11 +76,11 @@ pub fn spawn_all(st: &AppState) {
 static FAILED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 fn failed_has(id: &str) -> bool {
-    FAILED.lock().unwrap().as_ref().is_some_and(|s| s.contains(id))
+    FAILED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().is_some_and(|s| s.contains(id))
 }
 
 fn failed_add(id: &str) {
-    FAILED.lock().unwrap().get_or_insert_with(HashSet::new).insert(id.to_string());
+    FAILED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(HashSet::new).insert(id.to_string());
 }
 
 async fn media_backfill_loop(st: AppState) {
@@ -272,7 +285,7 @@ async fn chromaprint(p: &std::path::Path) -> (f64, Vec<u32>) {
         m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()).unwrap_or(0.0),
         m.len()
     );
-    if let Some(v) = FP_CACHE.lock().unwrap().as_ref().and_then(|c| c.get(&key).cloned()) {
+    if let Some(v) = FP_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_ref().and_then(|c| c.get(&key).cloned()) {
         return v;
     }
     let fut = tokio::process::Command::new("fpcalc").args(["-raw", "-json", "-length", "120"]).arg(p).kill_on_drop(true).output();
@@ -291,7 +304,7 @@ async fn chromaprint(p: &std::path::Path) -> (f64, Vec<u32>) {
             (0.0, vec![])
         }
     };
-    FP_CACHE.lock().unwrap().get_or_insert_with(Default::default).insert(key, r.clone());
+    FP_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(Default::default).insert(key, r.clone());
     r
 }
 

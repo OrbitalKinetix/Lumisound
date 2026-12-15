@@ -1,5 +1,22 @@
 # ios — to do
 
+## Written 2026-12-14 on the Gentoo PC — checked 2026-12-15 on Linux, CI build next
+- [x] LiveActivityManager.swift: hung-executor watchdog (an ActivityKit call stuck > 15 s no longer blocks
+      every later update; generation counter stops the old drain; counter `executor_stuck`)
+- [x] AudioPlayerManager+RustEngine.swift: blend profiling not restarted by every settings change
+      (`rustBlendKey`, stored in AudioPlayerManager.swift); "blend"/"gapless" log label; warning +
+      `engine_unknown_deck_started` event when the engine starts a deck the app didn't queue
+- [x] ArtworkService.swift: `artworkNoArtForget` calls (core export added the same day)
+- [x] Rust core + bridge: release build clean; 417 tests pass (new: resends_are_spaced_and_bounded_in_the_background,
+      stale_date_never_in_the_past, analyzer_correction_*, nan_gains_count_as_flat); clippy clean on changed lines.
+      The one failure, lms3_systems on WebM, is in untouched code (see rust/core/TODO.md "Open (found 2026-12-15)").
+- [x] Bindings regenerated (unstripped .so; `strip = true` hides UniFFI metadata on Linux) and type-checked with
+      swift 6.3.3. LiveActivityManager.swift: 0 errors (real Shared/ files + ActivityKit/UIKit stubs). The changed
+      AudioPlayerManager functions, verbatim with their real property types: 0 errors, and no new warnings under
+      -strict-concurrency=complete. ArtworkService: `artworkNoArtForget(key: String)` matches the binding.
+- [ ] Build via GitHub (signed IPA), then watch `live_activity_summary` (resend_bg / resend_gave_up /
+      executor_stuck) and `dspRebuilds` in telemetry after release
+
 ## Done (2026-12-07/08) — Toolbox feature set (thin Swift over the core)
 - `Services/FeatureTools.swift`: SongToolsCenter, DeviceConditions, HookPreviewPlayer (preview + Play from
   the Chorus), DownloadCenterRunner (core `dl_next` → normal download path, share inbox drain, playlist

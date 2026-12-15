@@ -632,7 +632,7 @@ fn sample_now() {
     let systicks = sys::system_ticks();
     let read_us = t0.elapsed().as_secs_f64() * 1e6;
 
-    let mut st = STATE.lock().unwrap();
+    let mut st = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let now = Instant::now();
     let dt = st.last_at.map(|t| now.duration_since(t).as_secs_f64()).unwrap_or(0.0);
     st.last_at = Some(now);
@@ -751,7 +751,7 @@ pub fn perf_start() {
     let _ = std::thread::Builder::new().name("lumisound-perf".into()).spawn(|| {
         sample_now();
         loop {
-            let fg = STATE.lock().unwrap().foreground;
+            let fg = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).foreground;
             std::thread::sleep(Duration::from_secs(if fg { 1 } else { 5 }));
             sample_now();
         }
@@ -773,13 +773,13 @@ fn main_sampler() {
     let mut buf = [0u64; crate::stack::MAX_FRAMES];
     let mut pick = 0usize;
     loop {
-        let fg = STATE.lock().unwrap().foreground;
+        let fg = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).foreground;
         std::thread::sleep(Duration::from_millis(if fg { 50 } else { 1000 }));
         if fg && crate::stack::main_running() {
             let n = crate::stack::walk_main(&mut buf);
             if n > 0 {
                 let key: Vec<u64> = buf[..n.min(HOT_DEPTH)].iter().map(|a| crate::stack::strip(*a)).collect();
-                let mut st = STATE.lock().unwrap();
+                let mut st = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                 let w = &mut st.window;
                 w.main_busy += 1;
                 if let Some(c) = w.main_hot.get_mut(&key) {
@@ -792,7 +792,7 @@ fn main_sampler() {
         pick = pick.wrapping_add(1);
         if let Some((n, label)) = crate::stack::walk_running_other(&mut buf, pick) {
             let key: Vec<u64> = buf[..n.min(HOT_DEPTH)].iter().map(|a| crate::stack::strip(*a)).collect();
-            record_busy(&mut STATE.lock().unwrap().window, thread_group(&label), key);
+            record_busy(&mut STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).window, thread_group(&label), key);
         }
     }
 }
@@ -843,7 +843,7 @@ fn hot_stacks(hot: &HashMap<Vec<u64>, u32>, busy: u32) -> Vec<HotStack> {
 /// Foreground/background and the screen being shown.
 #[uniffi::export]
 pub fn perf_set_state(foreground: bool, screen: String) {
-    let mut st = STATE.lock().unwrap();
+    let mut st = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     st.foreground = foreground;
     if !screen.is_empty() {
         st.screen = screen;
@@ -857,7 +857,7 @@ const SUSPENDED_GAP_MS: f64 = 4000.0;
 /// budget (ms). Attributed to the current screen.
 #[uniffi::export]
 pub fn perf_record_frames(intervals_ms: Vec<f32>, expected_ms: f32) {
-    let mut st = STATE.lock().unwrap();
+    let mut st = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let screen = st.screen.clone();
     let e = expected_ms as f64;
     let mut acc = ScreenAcc::default();
@@ -891,7 +891,7 @@ pub fn perf_record_frames(intervals_ms: Vec<f32>, expected_ms: f32) {
 /// ProcessInfo.ThermalState raw value (0 nominal … 3 critical).
 #[uniffi::export]
 pub fn perf_record_thermal(raw: i64) {
-    let mut st = STATE.lock().unwrap();
+    let mut st = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if raw != st.thermal {
         st.window.thermal_changes += 1;
     }
@@ -903,7 +903,7 @@ pub fn perf_record_thermal(raw: i64) {
 /// Battery level 0–1 (negative = unknown), charging, Low Power Mode.
 #[uniffi::export]
 pub fn perf_record_power(battery_level: f32, charging: bool, low_power: bool) {
-    let mut st = STATE.lock().unwrap();
+    let mut st = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let pct = if battery_level >= 0.0 { battery_level as f64 * 100.0 } else { -1.0 };
     if charging != st.charging || st.window.battery_start.is_none() {
         st.window.battery_start = (pct >= 0.0).then(|| (pct, Instant::now()));
@@ -916,13 +916,13 @@ pub fn perf_record_power(battery_level: f32, charging: bool, low_power: bool) {
 /// The latest sample (live view).
 #[uniffi::export]
 pub fn perf_live() -> PerfLive {
-    STATE.lock().unwrap().live.clone()
+    STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).live.clone()
 }
 
 /// Close the current window and start a new one.
 #[uniffi::export]
 pub fn perf_take_window() -> PerfWindow {
-    let mut st = STATE.lock().unwrap();
+    let mut st = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let w = std::mem::replace(&mut st.window, Window::new());
     st.window.thermal_max = st.thermal;
     st.window.battery_start = (st.battery >= 0.0 && !st.charging).then(|| (st.battery, Instant::now()));

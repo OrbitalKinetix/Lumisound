@@ -117,7 +117,7 @@ fn tier_for(kbps: u32, lossless: bool, premium: bool) -> QualityTier {
 }
 
 fn facts(path: &str) -> FileFacts {
-    if let Some(f) = FACTS.lock().unwrap().get(path) {
+    if let Some(f) = FACTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(path) {
         return f.clone();
     }
     let b = lms_badge(path.to_string());
@@ -129,7 +129,7 @@ fn facts(path: &str) -> FileFacts {
         let kbps = if lossless { 0 } else { lumisound_media::tags::read_info(Path::new(path)).map(|i| i.bitrate_kbps).unwrap_or(0) };
         FileFacts { tier: tier_for(kbps, lossless, false), format, locked: b.version > 0 }
     };
-    let mut m = FACTS.lock().unwrap();
+    let mut m = FACTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if m.len() > 30_000 {
         m.clear();
     }
@@ -140,7 +140,7 @@ fn facts(path: &str) -> FileFacts {
 /// Forget cached facts for files that changed (conversion, upgrade).
 #[uniffi::export]
 pub fn libfilter_forget(paths: Vec<String>) {
-    let mut m = FACTS.lock().unwrap();
+    let mut m = FACTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     for p in paths {
         m.remove(&p);
     }

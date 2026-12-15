@@ -122,7 +122,7 @@ fn evict(dir: &Path, sp: &mut Space) {
 /// Where the store lives (call once at launch; Application Support).
 #[uniffi::export]
 pub fn blob_cache_configure(root_dir: String) {
-    let mut s = STORE.lock().unwrap();
+    let mut s = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let root = PathBuf::from(root_dir);
     let _ = std::fs::create_dir_all(&root);
     s.root = Some(root);
@@ -132,7 +132,7 @@ pub fn blob_cache_configure(root_dir: String) {
 /// Size cap for a namespace (bytes); evicts at once if over.
 #[uniffi::export]
 pub fn blob_cache_set_cap(namespace: String, max_bytes: u64) {
-    let mut s = STORE.lock().unwrap();
+    let mut s = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((dir, sp)) = s.space(&namespace) {
         sp.cap = max_bytes.max(1024 * 1024);
         evict(&dir, sp);
@@ -145,7 +145,7 @@ pub fn blob_cache_set_cap(namespace: String, max_bytes: u64) {
 /// Store `data` under `key` (replaces). False when unconfigured or the write failed.
 #[uniffi::export]
 pub fn blob_cache_put(namespace: String, key: String, data: Vec<u8>) -> bool {
-    let mut s = STORE.lock().unwrap();
+    let mut s = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some((dir, sp)) = s.space(&namespace) else { return false };
     let path = dir.join(file_name(&key));
     let tmp = dir.join(format!(".{}.tmp", uuid::Uuid::new_v4().simple()));
@@ -170,7 +170,7 @@ pub fn blob_cache_put(namespace: String, key: String, data: Vec<u8>) -> bool {
 /// downsampling), marking it used. None on a miss.
 #[uniffi::export]
 pub fn blob_cache_path(namespace: String, key: String) -> Option<String> {
-    let mut s = STORE.lock().unwrap();
+    let mut s = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let (dir, sp) = s.space(&namespace)?;
     let e = sp.entries.get_mut(&key)?;
     let path = dir.join(file_name(&key));
@@ -197,7 +197,7 @@ pub fn blob_cache_get(namespace: String, key: String) -> Option<Vec<u8>> {
 
 #[uniffi::export]
 pub fn blob_cache_remove(namespace: String, key: String) {
-    let mut s = STORE.lock().unwrap();
+    let mut s = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((dir, sp)) = s.space(&namespace) {
         if let Some(e) = sp.entries.remove(&key) {
             let _ = std::fs::remove_file(dir.join(file_name(&key)));
@@ -210,7 +210,7 @@ pub fn blob_cache_remove(namespace: String, key: String) {
 /// Empty a namespace.
 #[uniffi::export]
 pub fn blob_cache_clear(namespace: String) {
-    let mut s = STORE.lock().unwrap();
+    let mut s = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((dir, sp)) = s.space(&namespace) {
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::create_dir_all(&dir);
@@ -229,7 +229,7 @@ pub struct BlobCacheStats {
 
 #[uniffi::export]
 pub fn blob_cache_stats(namespace: String) -> BlobCacheStats {
-    let mut s = STORE.lock().unwrap();
+    let mut s = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     match s.space(&namespace) {
         Some((_, sp)) => BlobCacheStats { entries: sp.entries.len() as u64, bytes: sp.bytes, cap: sp.cap },
         None => BlobCacheStats { entries: 0, bytes: 0, cap: 0 },
@@ -239,7 +239,7 @@ pub fn blob_cache_stats(namespace: String) -> BlobCacheStats {
 /// Persist pending index updates (e.g. when the app backgrounds).
 #[uniffi::export]
 pub fn blob_cache_flush() {
-    let mut s = STORE.lock().unwrap();
+    let mut s = STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(root) = s.root.clone() else { return };
     for (ns, sp) in s.spaces.iter_mut() {
         if sp.dirty {

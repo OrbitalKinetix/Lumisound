@@ -217,20 +217,20 @@ impl GalleryEngine {
     }
 
     pub fn entries(&self) -> Vec<GalleryEntry> {
-        let s = self.st.lock().unwrap();
+        let s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.store.entries.iter().map(|e| s.fill_paths(e.clone())).collect()
     }
 
     pub fn count(&self) -> u32 {
-        self.st.lock().unwrap().store.entries.len() as u32
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).store.entries.len() as u32
     }
 
     pub fn settings(&self) -> GallerySettings {
-        self.st.lock().unwrap().store.settings.clone()
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).store.settings.clone()
     }
 
     pub fn set_settings(&self, settings: GallerySettings) {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut v = settings;
         v.interval_secs = v.interval_secs.clamp(2.0, 3600.0);
         v.opacity = v.opacity.clamp(0.0, 1.0);
@@ -243,14 +243,14 @@ impl GalleryEngine {
     }
 
     pub fn contains_asset(&self, asset_id: String) -> bool {
-        self.st.lock().unwrap().store.entries.iter().any(|e| e.asset_id.as_deref() == Some(&asset_id))
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).store.entries.iter().any(|e| e.asset_id.as_deref() == Some(&asset_id))
     }
 
     /// Adds an image (JPEG/PNG/WebP/GIF bytes; the app converts HEIC to JPEG).
     pub fn add(&self, data: Vec<u8>, asset_id: Option<String>) -> GalleryAddResult {
         let hash = hex::encode(Sha256::digest(&data));
         {
-            let s = self.st.lock().unwrap();
+            let s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(e) = s.store.entries.iter().find(|e| e.sha256 == hash || (asset_id.is_some() && e.asset_id == asset_id)) {
                 return GalleryAddResult::Duplicate { id: e.id.clone() };
             }
@@ -275,7 +275,7 @@ impl GalleryEngine {
             }
         };
         let thumb = lumisound_media::gallery::thumbnail(&bytes, THUMB_MAX);
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let file = format!("{id}.{ext}");
         let thumb_file = format!("{id}.thumb.jpg");
         if !write_atomic(&s.dir.join(&file), &bytes) {
@@ -304,7 +304,7 @@ impl GalleryEngine {
     }
 
     pub fn remove(&self, id: String) {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(i) = s.store.entries.iter().position(|e| e.id == id) {
             let e = s.store.entries.remove(i);
             let _ = std::fs::remove_file(s.dir.join(&e.file));
@@ -319,7 +319,7 @@ impl GalleryEngine {
     }
 
     pub fn clear(&self) {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for e in std::mem::take(&mut s.store.entries) {
             let _ = std::fs::remove_file(s.dir.join(&e.file));
             let _ = std::fs::remove_file(s.dir.join(&e.thumb));
@@ -331,7 +331,7 @@ impl GalleryEngine {
 
     /// Moves the entry at `from` to `to` (gallery order = sequential order).
     pub fn move_entry(&self, from: u32, to: u32) {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let n = s.store.entries.len();
         let (from, to) = (from as usize, (to as usize).min(n.saturating_sub(1)));
         if from < n && from != to {
@@ -343,14 +343,14 @@ impl GalleryEngine {
 
     /// The image on screen (no advance).
     pub fn current(&self) -> Option<GalleryFrame> {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.ensure_current();
         s.frame(false)
     }
 
     /// Call every second or so: moves on once the interval has passed.
     pub fn tick(&self, now_secs: f64) -> Option<GalleryFrame> {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !s.store.settings.enabled || s.store.entries.is_empty() {
             return None;
         }
@@ -367,7 +367,7 @@ impl GalleryEngine {
 
     /// Skip to the next image now (restarts the interval).
     pub fn advance(&self, now_secs: f64) -> Option<GalleryFrame> {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if s.store.entries.is_empty() {
             return None;
         }
@@ -380,13 +380,13 @@ impl GalleryEngine {
 
     /// Restart the interval (e.g. after the settings changed).
     pub fn restart_timer(&self, now_secs: f64) {
-        self.st.lock().unwrap().last_advance = now_secs;
+        self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).last_advance = now_secs;
     }
 
     /// The image that will come next in sequential order (to pre-decode);
     /// None in shuffle mode until it's dealt.
     pub fn peek_next(&self) -> Option<GalleryEntry> {
-        let s = self.st.lock().unwrap();
+        let s = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let n = s.store.entries.len();
         if n < 2 {
             return None;

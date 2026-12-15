@@ -72,7 +72,7 @@ pub fn song_key(song_id: &str) -> String {
 }
 
 fn with<R>(f: impl FnOnce(&mut Extras) -> R) -> R {
-    let _g = LOCK.lock().unwrap();
+    let _g = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut x: Extras = store::load(NS);
     let r = f(&mut x);
     store::save(NS, &x);
