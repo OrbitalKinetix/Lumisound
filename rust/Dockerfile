@@ -8,6 +8,8 @@ FROM rust:1-bookworm AS build
 # whisper.cpp (Aria Lyrics, linked through whisper-rs) needs CMake + Clang.
 RUN apt-get update && apt-get install -y --no-install-recommends cmake clang libclang-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
+# Parallel compile jobs (Rust + whisper.cpp); compose can pass a bigger number.
+ARG BUILD_JOBS=2
 COPY Cargo.toml Cargo.lock ./
 COPY bridge bridge
 COPY core core
@@ -19,7 +21,7 @@ COPY partyweb partyweb
 COPY webplayer webplayer
 COPY vendor vendor
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/src/target \
-    CARGO_BUILD_JOBS=2 CMAKE_BUILD_PARALLEL_LEVEL=2 cargo build --release -p lumisound-bridge && cp target/release/lumisound-bridge /lumisound-bridge
+    CARGO_BUILD_JOBS=$BUILD_JOBS CMAKE_BUILD_PARALLEL_LEVEL=$BUILD_JOBS cargo build --release -p lumisound-bridge && cp target/release/lumisound-bridge /lumisound-bridge
 
 FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl unzip ca-certificates atomicparsley aria2 \
