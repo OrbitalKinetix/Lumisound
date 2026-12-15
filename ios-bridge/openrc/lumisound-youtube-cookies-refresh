@@ -1,0 +1,34 @@
+#!/sbin/openrc-run
+# OpenRC user service: the stand-in for the systemd .timer + .path units next to
+# this folder. Install (as your user, OpenRC 0.60+ with pam_openrc):
+#   install -Dm755 openrc/lumisound-youtube-cookies-refresh ~/.config/rc/init.d/lumisound-youtube-cookies-refresh
+#   rc-update --user add lumisound-youtube-cookies-refresh default
+#   rc-service --user lumisound-youtube-cookies-refresh start
+# One sleeping process (`lumisound-refresh-cookies --watch`, ~1 MB, nice 10):
+# refreshes 10 min after sign-in, every 6 h after that (kept across reboots),
+# and within a minute of the bridge writing .cookies_stale (backing off while
+# a fix isn't possible). Settings: ~/.config/lumisound-youtube-cookies.env.
+
+description="Refresh Lumisound's host-side YouTube cookies (timer + stale-jar watch)"
+supervisor=supervise-daemon
+command="${HOME}/.local/bin/lumisound-refresh-cookies"
+command_args="--watch"
+output_log="${XDG_STATE_HOME:-${HOME}/.local/state}/lumisound-youtube-cookies.log"
+error_log="${output_log}"
+respawn_delay=30
+respawn_max=5
+respawn_period=900
+supervise_daemon_args="--nicelevel 10"
+
+start_pre() {
+	export PATH="${HOME}/.local/bin:/usr/local/bin:${PATH}"
+	if [ -f "${HOME}/.config/lumisound-youtube-cookies.env" ]; then
+		set -a
+		. "${HOME}/.config/lumisound-youtube-cookies.env"
+		set +a
+	fi
+	mkdir -p "$(dirname "${output_log}")"
+	if [ -f "${output_log}" ] && [ "$(wc -c < "${output_log}")" -gt 2097152 ]; then
+		mv -f "${output_log}" "${output_log}.1"
+	fi
+}

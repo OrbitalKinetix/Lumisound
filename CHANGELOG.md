@@ -80,6 +80,7 @@ back to the commit titles, so write them here.
 - [RPC] "Update available" notices now link to the download on the Xenus apps site, and keep working when the GitHub repository is private.
 
 ### Fixed
+- YouTube songs fail less often: the server renews its YouTube sign-in by itself again.
 - [RPC] If it starts with your computer before you've signed in, it now waits and starts by itself once you sign in, instead of stopping.
 - New accounts can play songs that YouTube's bot check used to block in their first two weeks.
 - After a rare internal error the app keeps working instead of failing again on every tap until it is restarted.

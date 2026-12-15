@@ -308,7 +308,86 @@ fn run() -> Result<u8, String> {
     Ok(0)
 }
 
+// MARK: - Watch mode (the OpenRC / non-systemd stand-in for the .timer + .path units)
+
+/// When the watcher should run a refresh. Every input is a plain number so
+/// the rules are testable: seconds since start, since the last run, whether
+/// the bridge's stale sentinel exists, and the current failure backoff.
+fn watch_due(uptime: u64, since_last: Option<u64>, stale: bool, every: u64, boot_delay: u64, backoff: u64) -> bool {
+    if uptime < boot_delay && !stale {
+        return false;
+    }
+    match since_last {
+        // Never ran (or the stamp is gone): run once the boot delay passed,
+        // or right away when the bridge asks.
+        None => true,
+        // The bridge says the jar is walled: retry, but no faster than the
+        // backoff (systemd's StartLimitBurst=3 per 300 s did the same job).
+        Some(s) if stale => s >= backoff,
+        Some(s) => s >= every,
+    }
+}
+
+/// Backoff after a run that left the sentinel in place: 2 min, doubling, up
+/// to the regular interval.
+fn next_backoff(prev: u64, every: u64) -> u64 {
+    (prev.max(60) * 2).min(every)
+}
+
+fn secs_env(k: &str, default: u64) -> u64 {
+    env(k).and_then(|v| v.parse().ok()).unwrap_or(default)
+}
+
+/// `--watch`: one sleeping process instead of a timer + path unit. Checks the
+/// sentinel once a minute (a stat; no child processes), runs the refresh as
+/// a child of this same binary (so the watcher itself stays ~1 MB), at low
+/// priority. `LUMISOUND_COOKIES_EVERY` (default 21600 s), `LUMISOUND_COOKIES_BOOT_DELAY`
+/// (default 600 s). The last run's time is kept in `<cache>/.last_refresh`
+/// so a reboot doesn't reset the 6 h clock (systemd's Persistent=true).
+fn watch() -> ExitCode {
+    let cfg = match config() {
+        Ok(c) => c,
+        Err(e) => {
+            say(&e);
+            return ExitCode::from(2);
+        }
+    };
+    let every = secs_env("LUMISOUND_COOKIES_EVERY", 6 * 3600).max(300);
+    let boot_delay = secs_env("LUMISOUND_COOKIES_BOOT_DELAY", 600);
+    let sentinel = cfg.cache_dir.join(".cookies_stale");
+    let stamp = cfg.cache_dir.join(".last_refresh");
+    let me = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => {
+            say(&format!("Can't find this program's path: {e}"));
+            return ExitCode::from(2);
+        }
+    };
+    unsafe { libc::nice(10) };
+    say(&format!("Watching {} (refresh every {} h, or when the bridge marks the jar stale).", sentinel.display(), every / 3600));
+    let started = std::time::Instant::now();
+    let mut backoff = 0u64;
+    loop {
+        let since_last = fs::metadata(&stamp).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok()).map(|d| d.as_secs());
+        let stale = sentinel.exists();
+        if watch_due(started.elapsed().as_secs(), since_last, stale, every, boot_delay, backoff) {
+            let status = Command::new(&me).stdin(Stdio::null()).status();
+            let _ = fs::create_dir_all(&cfg.cache_dir);
+            let _ = File::create(&stamp);
+            match status {
+                Ok(s) => say(&format!("Refresh finished ({s}).")),
+                Err(e) => say(&format!("Refresh couldn't start: {e}")),
+            }
+            backoff = if sentinel.exists() { next_backoff(backoff, every) } else { 0 };
+        }
+        std::thread::sleep(std::time::Duration::from_secs(60));
+    }
+}
+
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("--watch") {
+        return watch();
+    }
     match run() {
         Ok(code) => ExitCode::from(code),
         Err(e) => {
@@ -323,6 +402,25 @@ mod tests {
     use super::*;
 
     const JAR: &str = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1821996693\tSAPISID\tvalue\n#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\t__Secure-3PSID\tv\n";
+
+    #[test]
+    fn watch_runs_on_schedule_and_backs_off() {
+        let h6 = 6 * 3600;
+        // Boot delay holds the first scheduled run, not a stale jar.
+        assert!(!watch_due(60, None, false, h6, 600, 0));
+        assert!(watch_due(60, None, true, h6, 600, 0));
+        assert!(watch_due(601, None, false, h6, 600, 0));
+        // Every 6 h, counted from the last run (kept across reboots).
+        assert!(!watch_due(5000, Some(h6 - 1), false, h6, 600, 0));
+        assert!(watch_due(5000, Some(h6), false, h6, 600, 0));
+        // Stale: right away the first time, then no faster than the backoff.
+        assert!(watch_due(5000, Some(10), true, h6, 600, 0));
+        assert!(!watch_due(5000, Some(100), true, h6, 600, 120));
+        assert!(watch_due(5000, Some(120), true, h6, 600, 120));
+        assert_eq!(next_backoff(0, h6), 120);
+        assert_eq!(next_backoff(120, h6), 240);
+        assert_eq!(next_backoff(h6, h6), h6);
+    }
 
     #[test]
     fn structural_checks() {
