@@ -163,8 +163,14 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
   -23.2 dB for the WebM source from a continuous decode, and `blend_profile` differs. It passed on
   2026-11-15 (older ffmpeg). The failing code (lumisound-media decode/lms3, core blend.rs) was not
   touched by the guardrails change, so this is the newer ffmpeg's WebM, not a regression from it.
-  Next: dump the 8.1.3 WebM cues/block layout, check `lms3::write_verified`'s packet copy and the
-  seek index for WebM sources, fix, and rerun `cargo test --release -p lumisound-core --test lms3_systems`.
+  FIXED (2026-12-15). Two causes: (1) WebM/Opus packet times are whole milliseconds, which can't hold the
+  6.5 ms pre-skip, so the reader's "drop pre-skip on the target packet" seek landed exactly 1 ms off
+  (+2.4 dB on the test tones). `lms3::write` now re-times Opus that isn't on a 48 kHz clock as running
+  sample counts (Ogg convention), time base 1/48000, n_frames rescaled: seek from 5 s is now -44.1 dB, the
+  same as Ogg. (2) ffmpeg 8's first block at -7 ms wrapped to ~2^64 in symphonia's u64 math:
+  `clamp_start_ts` on write and in `decode_index` (repairs old files). blend_profile's music_end may
+  differ by one 20 ms frame on WebM (the SOURCE's own ms-rounded seek); the test allows that one frame.
+  LMS3 files converted from WebM before this keep the ~1 ms seek offset until re-converted.
 
 ## Done (2026-11-15) — every system on LMS3
 - `tests/lms3_systems.rs`: probe, decode, BPM, key, waveform, transition/spectral profiles, loudness,

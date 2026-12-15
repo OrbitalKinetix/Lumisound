@@ -36,7 +36,10 @@ fn s(p: &Path) -> String {
 
 fn same(bad: &mut Vec<String>, what: &str, x: String, y: String) {
     if x != y {
-        let cut = |v: &str| v.chars().take(160).collect::<String>();
+        // Show from just before the first difference, so long values (a
+        // whole struct) point at the field that differs.
+        let at = x.chars().zip(y.chars()).take_while(|(p, q)| p == q).count().saturating_sub(40);
+        let cut = |v: &str| v.chars().skip(at).take(160).collect::<String>();
         bad.push(format!("{what}: source {} vs LMS3 {}", cut(&x), cut(&y)));
     }
 }
@@ -106,7 +109,25 @@ fn check(src: &Path, dir: &Path) -> Vec<String> {
         s
     });
     same(&mut bad, "haptic_score", format!("{:?}", hs(&a)), format!("{:?}", hs(&b)));
-    same(&mut bad, "blend_profile", format!("{:?}", blend::blend_profile(a.clone()).map(|p| p.summary())), format!("{:?}", blend::blend_profile(b.clone()).map(|p| p.summary())));
+    let (ba, bb) = (blend::blend_profile(a.clone()).map(|p| p.summary()), blend::blend_profile(b.clone()).map(|p| p.summary()));
+    // WebM: the tail is read from a mid-track seek, and the source's
+    // millisecond timestamps can shift it by ~1 ms (LMS3 seeks
+    // sample-exact). That can move the last 20 ms analysis frame and nudge
+    // the tail tempo (120.07 vs 119.95 on a 120 BPM fixture). Allow
+    // music_end one frame and bpm_tail 0.25 BPM; the rest must match.
+    let ba = match (ba, &bb) {
+        (Some(mut x), Some(y)) if ext == "webm" => {
+            if (x.music_end - y.music_end).abs() <= 221.0 / 11025.0 + 1e-6 {
+                x.music_end = y.music_end;
+            }
+            if (x.bpm_tail - y.bpm_tail).abs() <= 0.25 {
+                x.bpm_tail = y.bpm_tail;
+            }
+            Some(x)
+        }
+        (x, _) => x,
+    };
+    same(&mut bad, "blend_profile", format!("{ba:?}"), format!("{bb:?}"));
     let lyr = "first line here\nsecond line now\nthird line too\nand the last one";
     same(&mut bad, "lyrics_force_sync", format!("{:?}", lyrics::lyrics_force_sync(a.clone(), lyr.into()).map(|l| l.lrc)), format!("{:?}", lyrics::lyrics_force_sync(b.clone(), lyr.into()).map(|l| l.lrc)));
 

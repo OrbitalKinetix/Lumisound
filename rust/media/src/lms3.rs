@@ -587,6 +587,27 @@ pub struct Entry {
     pub trim_end: u32,
 }
 
+/// A packet time from before the start reads as 0. ffmpeg 8 writes WebM/Opus
+/// with the first block at a negative time (-7 ms: the Opus pre-skip, which
+/// the decoder trims anyway), and Matroska demuxers on unsigned timestamps
+/// (symphonia's `cluster_ts - rel`) wrap that to ~2^64. Copied into the index
+/// as is, it left the first entry out of order, so the binary search of a
+/// seek landed on the wrong packet. Older ffmpeg wrote that block at 0.
+pub fn clamp_start_ts(ts: u64) -> u64 {
+    if (ts as i64) < 0 { 0 } else { ts }
+}
+
+/// Opus whose packet times aren't 48 kHz samples (Matroska's millisecond
+/// clock); Ogg-Opus is already in samples.
+fn opus_retime(p: &symphonia::core::codecs::CodecParameters) -> bool {
+    p.codec == symphonia::core::codecs::CODEC_TYPE_OPUS && p.time_base.is_some_and(|t| (t.numer, t.denom) != (1, 48_000))
+}
+
+/// `n` ticks of `numer/denom` seconds as 48 kHz samples (rounded).
+fn rescale_to_48k(n: u64, numer: u32, denom: u32) -> u64 {
+    ((n as u128 * numer as u128 * 48_000 + denom as u128 / 2) / denom.max(1) as u128) as u64
+}
+
 struct IndexWriter {
     buf: Vec<u8>,
     next_ts: u64,
@@ -611,13 +632,16 @@ pub fn decode_index(b: &[u8], count: u32) -> Option<Vec<Entry>> {
     let (mut i, mut next_ts, mut off) = (0usize, 0u64, 0u64);
     for _ in 0..count {
         let size = get_var(b, &mut i)?;
-        let ts = next_ts.wrapping_add(unzig(get_var(b, &mut i)?) as u64);
+        // Deltas chain on the stored (possibly wrapped) value; only the time
+        // handed out is clamped, which also repairs files written before
+        // `clamp_start_ts` existed.
+        let raw = next_ts.wrapping_add(unzig(get_var(b, &mut i)?) as u64);
         let d = get_var(b, &mut i)?;
         let (dur, trimmed) = (d >> 1, d & 1 == 1);
         let (trim_start, trim_end) = if trimmed { (get_var(b, &mut i)? as u32, get_var(b, &mut i)? as u32) } else { (0, 0) };
-        out.push(Entry { ts, dur, off, size: u32::try_from(size).ok()?, trim_start, trim_end });
+        out.push(Entry { ts: clamp_start_ts(raw), dur, off, size: u32::try_from(size).ok()?, trim_start, trim_end });
         off += size;
-        next_ts = ts.wrapping_add(dur);
+        next_ts = raw.wrapping_add(dur);
     }
     Some(out)
 }
@@ -803,6 +827,13 @@ pub fn write(src: &Path, dst: &Path, opts: &WriteOpts) -> Result<Written, WriteE
         out.write_all(&extra)?;
         let payload_offset = (HEADER_LEN + extra.len()) as u64;
         let mut idx = IndexWriter { buf: Vec::new(), next_ts: 0 };
+        // Opus timed in milliseconds (WebM/Matroska) is re-timed to exact
+        // 48 kHz sample counts, the Ogg convention the reader's seek relies
+        // on (pre-skip included). Millisecond times can't hold the 6.5 ms
+        // pre-skip, so every seek landed up to ~1 ms off (audible as a
+        // phase jump in analysis that starts mid-track).
+        let retime = opus_retime(&p);
+        let mut samples = 0u64;
         let mut crc = crc32fast::Hasher::new();
         let (mut off, mut count) = (0u64, 0u32);
         loop {
@@ -817,10 +848,18 @@ pub fn write(src: &Path, dst: &Path, opts: &WriteOpts) -> Result<Written, WriteE
             }
             let size = u32::try_from(pkt.data.len()).map_err(|_| WriteError::Unsupported("packet over 4 GB".into()))?;
             crc.update(&pkt.data);
+            let (ts, dur) = if retime {
+                let n = crate::lms3_export::opus_samples(&pkt.data);
+                let at = samples;
+                samples += n;
+                (at, n)
+            } else {
+                (clamp_start_ts(pkt.ts), pkt.dur)
+            };
             let mut data = pkt.data.into_vec();
             crate::lock::apply_mask(&mut data, off);
             out.write_all(&data)?;
-            idx.push(pkt.ts, pkt.dur, size, pkt.trim_start, pkt.trim_end);
+            idx.push(ts, dur, size, pkt.trim_start, pkt.trim_end);
             off += size as u64;
             count += 1;
         }
@@ -839,8 +878,8 @@ pub fn write(src: &Path, dst: &Path, opts: &WriteOpts) -> Result<Written, WriteE
             channels: p.channels.map(|c| c.bits()).unwrap_or(0),
             bits_per_sample: p.bits_per_sample.unwrap_or(0) as u16,
             bits_per_coded_sample: p.bits_per_coded_sample.unwrap_or(0) as u16,
-            time_base: p.time_base.map(|t| (t.numer, t.denom)),
-            n_frames: p.n_frames,
+            time_base: if retime { Some((1, 48_000)) } else { p.time_base.map(|t| (t.numer, t.denom)) },
+            n_frames: if retime { p.n_frames.zip(p.time_base).map(|(n, tb)| rescale_to_48k(n, tb.numer, tb.denom)) } else { p.n_frames },
             start_ts: p.start_ts,
             delay: p.delay,
             padding: p.padding,
@@ -1263,4 +1302,44 @@ pub fn replace_audio(path: &Path, new_audio: &Path, quality: &str, before_commit
     }
     let new_kbps = w.header.bitrate_kbps();
     Ok(Replaced { old_kbps, new_kbps, detail: format!("{} {old_kbps} kbps → {} {new_kbps} kbps", old_meta.origin.unwrap_or_default(), w.codec) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn negative_first_packet_time_reads_as_zero_and_stays_sorted() {
+        // ffmpeg 8 WebM/Opus: first block at -7 ms, wrapped by the demuxer.
+        let wrapped = 0u64.wrapping_sub(7);
+        let packets = [(wrapped, 20), (14, 20), (34, 20), (54, 20)];
+        // A file written before the fix: the wrapped value went in as is.
+        let mut old = IndexWriter { buf: Vec::new(), next_ts: 0 };
+        for (ts, dur) in packets {
+            old.push(ts, dur, 100, 0, 0);
+        }
+        let read = decode_index(&old.buf, 4).unwrap();
+        assert_eq!(read.iter().map(|e| e.ts).collect::<Vec<_>>(), vec![0, 14, 34, 54]);
+        // Written now: clamped on the way in, same result.
+        let mut new = IndexWriter { buf: Vec::new(), next_ts: 0 };
+        for (ts, dur) in packets {
+            new.push(clamp_start_ts(ts), dur, 100, 0, 0);
+        }
+        let read = decode_index(&new.buf, 4).unwrap();
+        assert_eq!(read.iter().map(|e| e.ts).collect::<Vec<_>>(), vec![0, 14, 34, 54]);
+        assert!(read.windows(2).all(|w| w[0].ts <= w[1].ts));
+        assert_eq!(clamp_start_ts(5000), 5000);
+    }
+
+    #[test]
+    fn millisecond_opus_lengths_become_samples() {
+        // Matroska's default clock: 1 ms ticks.
+        assert_eq!(rescale_to_48k(40_008, 1_000_000, 1_000_000_000), 1_920_384);
+        assert_eq!(rescale_to_48k(1, 1, 1000), 48);
+        let mut p = symphonia::core::codecs::CodecParameters::new();
+        p.for_codec(symphonia::core::codecs::CODEC_TYPE_OPUS).with_time_base(symphonia::core::units::TimeBase::new(1_000_000, 1_000_000_000));
+        assert!(opus_retime(&p));
+        p.with_time_base(symphonia::core::units::TimeBase::new(1, 48_000));
+        assert!(!opus_retime(&p));
+    }
 }

@@ -282,3 +282,7 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
   First use: "please update" notice, below 2.0.0.48, 14 days (2026-11-15).
 - [ ] (next build slot) 2026-12-02: `/rpc/latest` now returns the gallery's hosthub-mirror URLs
       (`RPC_DOWNLOAD_BASE`) instead of GitHub asset URLs (dead once the repo is private). Build + deploy ios-bridge.
+
+## 2026-12-15
+- [x] yt-dlp runs with MALLOC_ARENA_MAX=2, no .pyc, nice 5 (not idle: a listener is waiting).
+

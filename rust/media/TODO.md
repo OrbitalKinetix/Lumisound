@@ -2,6 +2,14 @@
 
 Shared media primitives (lock format, artwork, decode). History: [`RUST-PORT.md`](../../RUST-PORT.md).
 
+## Done (2026-12-15) — WebM/Opus in LMS3
+- `lms3::write` re-times Opus that isn't on a 48 kHz clock (WebM's 1 ms clock) to running sample counts,
+  time base 1/48000, n_frames rescaled: seeks land sample-exact (were 1 ms off). See core/TODO.md.
+- `lms3::clamp_start_ts`: ffmpeg 8's -7 ms first WebM block no longer wraps to ~2^64 in the index;
+  `decode_index` clamps on read too. Tests: `lms3::tests::*` (first in-file test module).
+- Open: LMS3 files converted from WebM before this keep the 1 ms seek offset until re-converted
+  (inaudible in playback; only analysis started mid-track sees it).
+
 ## Done (2026-12-07/08) — export + chapters
 - `export.rs`: streaming FLAC (flacenc 0.4, own MD5, fixed block size) and WAV writers with progress/cancel.
 - `chapters.rs`: tracklist / description chapter parser shared by core and bridge.

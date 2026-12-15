@@ -694,7 +694,22 @@ impl Ytdlp {
         let delays = [0.5, 2.0, 5.0];
         let mut last = None;
         for (i, delay) in delays.iter().map(Some).chain(std::iter::once(None)).enumerate() {
-            match Command::new(program)
+            let mut cmd = Command::new(program);
+            if program == "yt-dlp" {
+                // Someone is waiting for the song, so no idle class; just keep
+                // Python to two malloc arenas instead of one per download
+                // thread (less memory per run), skip .pyc writes, and give
+                // way slightly (nice 5) to the site and the bots.
+                cmd.env("MALLOC_ARENA_MAX", "2").env("PYTHONDONTWRITEBYTECODE", "1");
+                // SAFETY: setpriority is async-signal-safe.
+                unsafe {
+                    cmd.pre_exec(|| {
+                        libc::setpriority(libc::PRIO_PROCESS, 0, 5);
+                        Ok(())
+                    });
+                }
+            }
+            match cmd
                 .args(args)
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())

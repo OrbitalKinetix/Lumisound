@@ -66,6 +66,7 @@ back to the commit titles, so write them here.
 - [RPC] Works with Serein and other third-party Discord apps, including Flatpak installs.
 
 ### Changed
+- Starting YouTube songs uses less memory on the server, leaving more room for everything else.
 - Songs with no cover art stop being looked up again every few minutes; the app checks less and less often, which saves data and battery.
 - One person downloading a huge batch no longer holds up everyone else's downloads.
 - [iOS] Lumisound Audio conversion waits when the iPhone has less than 1.5 GB free, instead of filling it up.
@@ -80,6 +81,7 @@ back to the commit titles, so write them here.
 - [RPC] "Update available" notices now link to the download on the Xenus apps site, and keep working when the GitHub repository is private.
 
 ### Fixed
+- Skipping ahead in songs saved from YouTube now lands on the exact spot (it could be a millisecond off, which threw off beat matching and mixes).
 - YouTube songs fail less often: the server renews its YouTube sign-in by itself again.
 - [RPC] If it starts with your computer before you've signed in, it now waits and starts by itself once you sign in, instead of stopping.
 - New accounts can play songs that YouTube's bot check used to block in their first two weeks.
