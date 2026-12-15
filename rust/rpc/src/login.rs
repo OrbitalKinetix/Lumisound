@@ -126,6 +126,7 @@ pub fn main(args: &[String]) -> Result<(), String> {
     }
     let base = bridge_url.clone().unwrap_or_else(|| crate::DEFAULT_BRIDGE_URL.into());
     let token = match (token, code) {
+        (Some(t), _) if t.is_empty() => return Err("--token is empty. Get a token from the Lumisound app (Settings > Discord), or leave --token out to sign in with a code or your password.".into()),
         (Some(t), _) => t,
         (None, Some(c)) => redeem(&base, &c)?,
         (None, None) => interactive(&base, identifier)?,

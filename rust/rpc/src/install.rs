@@ -2,7 +2,10 @@
 //! and registers the daemon to start with the user's session. Replaces the
 //! old install.sh / install-macos.sh / install-windows.ps1 scripts.
 //!
-//! - Linux: a systemd user unit (`~/.config/systemd/user/lumisound-discord-rpc.service`)
+//! - Linux with OpenRC (Gentoo, Alpine, Artix...): an OpenRC user service
+//!   (`~/.config/rc/init.d/lumisound-discord-rpc`, in the user's `default`
+//!   runlevel, kept alive by supervise-daemon; needs OpenRC 0.60+ user mode)
+//! - Linux with systemd: a systemd user unit (`~/.config/systemd/user/lumisound-discord-rpc.service`)
 //! - macOS: a LaunchAgent (`~/Library/LaunchAgents/com.lumisound.discord-rpc.plist`)
 //! - Windows: a Scheduled Task (`LumisoundDiscordRPC`, at log-on, restarts on failure)
 //!
@@ -14,6 +17,8 @@ use std::process::Command;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 const UNIT_NAME: &str = "lumisound-discord-rpc.service";
+#[cfg(all(unix, not(target_os = "macos")))]
+const RC_NAME: &str = "lumisound-discord-rpc";
 #[cfg(target_os = "macos")]
 const LAUNCH_LABEL: &str = "com.lumisound.discord-rpc";
 #[cfg(windows)]
@@ -157,7 +162,13 @@ fn unregister_quiet() -> Result<(), String> {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let _ = Command::new("systemctl").args(["--user", "stop", UNIT_NAME]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        let quiet = |c: &mut Command| {
+            let _ = c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+        };
+        match init_system() {
+            Init::OpenRc => quiet(Command::new("rc-service").args(["--user", RC_NAME, "stop"])),
+            Init::Systemd => quiet(Command::new("systemctl").args(["--user", "stop", UNIT_NAME])),
+        }
     }
     Ok(())
 }
@@ -169,11 +180,204 @@ pub fn uninstall(args: &[String]) -> Result<(), String> {
     unregister()
 }
 
+// MARK: - Linux: which init system
+
+#[cfg(all(unix, not(target_os = "macos")))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Init {
+    OpenRc,
+    Systemd,
+}
+
+/// The init system this session runs. `LUMISOUND_RPC_INIT=openrc|systemd`
+/// overrides; otherwise OpenRC when it's the running init (`/run/openrc`),
+/// else systemd.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn init_system() -> Init {
+    pick_init(std::env::var("LUMISOUND_RPC_INIT").ok().as_deref(), Path::new("/run/openrc").is_dir(), Path::new("/run/systemd/system").is_dir())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn pick_init(forced: Option<&str>, openrc_running: bool, systemd_running: bool) -> Init {
+    match forced.map(str::to_ascii_lowercase).as_deref() {
+        Some("openrc") => Init::OpenRc,
+        Some("systemd") => Init::Systemd,
+        _ if openrc_running && !systemd_running => Init::OpenRc,
+        _ => Init::Systemd,
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn preflight(o: &Opts) -> Result<(), String> {
+    if unsafe { libc_geteuid() } == 0 {
+        return Err("Don't run this as root: it installs a *user* service; as root it would configure root's account, not yours.".into());
+    }
+    if o.config_only {
+        return Ok(());
+    }
+    match init_system() {
+        Init::OpenRc => openrc_preflight(o),
+        Init::Systemd => systemd_preflight(o),
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn register(bin: &Path) -> Result<(), String> {
+    match init_system() {
+        Init::OpenRc => openrc_register(bin),
+        Init::Systemd => systemd_register(bin),
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn unregister() -> Result<(), String> {
+    match init_system() {
+        Init::OpenRc => openrc_unregister()?,
+        Init::Systemd => systemd_unregister()?,
+    }
+    println!("Uninstalled. Your sign-in (config.json) is kept; revoke it in Account → Active Sessions if you like.");
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn config_home() -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home().join(".config"))
+}
+
+// MARK: - Linux (OpenRC user services)
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn rc_init_dir() -> PathBuf {
+    config_home().join("rc").join("init.d")
+}
+
+/// Where supervise-daemon writes the program's output (`tail -f` it).
+#[cfg(all(unix, not(target_os = "macos")))]
+fn rc_log_path() -> PathBuf {
+    std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home().join(".local").join("state")).join("lumisound-discord-rpc.log")
+}
+
+/// A value for an `sh` script: single-quoted, with `'` closed and reopened.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// The service script. supervise-daemon restarts it if it ever exits
+/// (it waits for Discord and the bridge by itself, so an exit is a crash):
+/// 15 s apart, at most 10 times in 10 minutes, then it gives up instead of
+/// spinning. Low priority (nice 10), output to one log file.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn rc_script(bin: &Path, log: &Path) -> String {
+    format!(
+        "#!/sbin/openrc-run\n\
+         # Written by `lumisound-discord-rpc install`; `lumisound-discord-rpc uninstall` removes it.\n\
+         description=\"Lumisound Discord Rich Presence (shows what you're playing in Lumisound on Discord)\"\n\
+         supervisor=supervise-daemon\n\
+         command={}\n\
+         output_log={}\n\
+         error_log={}\n\
+         respawn_delay=15\n\
+         respawn_max=10\n\
+         respawn_period=600\n\
+         supervise_daemon_args=\"--nicelevel 10\"\n\
+         \n\
+         depend() {{\n\
+         \tafter dbus pipewire\n\
+         }}\n\
+         \n\
+         start_pre() {{\n\
+         \tmkdir -p {}\n\
+         \t# Keep the log from growing without end: start fresh past 5 MB.\n\
+         \tif [ -f {} ] && [ \"$(wc -c < {})\" -gt 5242880 ]; then mv -f {} {}.1; fi\n\
+         }}\n",
+        sh_quote(&bin.to_string_lossy()),
+        sh_quote(&log.to_string_lossy()),
+        sh_quote(&log.to_string_lossy()),
+        sh_quote(&log.parent().unwrap_or(Path::new("/tmp")).to_string_lossy()),
+        sh_quote(&log.to_string_lossy()),
+        sh_quote(&log.to_string_lossy()),
+        sh_quote(&log.to_string_lossy()),
+        sh_quote(&log.to_string_lossy()),
+    )
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn openrc_preflight(o: &Opts) -> Result<(), String> {
+    match Command::new("rc-status").args(["--user"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status() {
+        Err(_) => return Err("rc-status not found. This installs an OpenRC user service; use --config-only and start lumisound-discord-rpc however your system runs programs at sign-in.".into()),
+        Ok(s) if !s.success() => {
+            return Err("OpenRC user services aren't running for this session (`rc-status --user` failed). They need OpenRC 0.60 or newer and pam_openrc in your login stack \
+                        (Gentoo: `-session optional pam_openrc.so` in /etc/pam.d/system-login), then sign out and back in. Or re-run with --config-only."
+                .into())
+        }
+        Ok(_) => {}
+    }
+    let dest = rc_init_dir().join(RC_NAME);
+    let managed = Path::new("/etc/user/init.d").join(RC_NAME);
+    if managed.exists() && !dest.is_symlink() {
+        if o.force {
+            eprintln!("Warning: {} exists; --force given, shadowing it with {}.", managed.display(), dest.display());
+        } else {
+            return Err(format!(
+                "{RC_NAME} is already provided system-wide at {} (a package or your own setup).\n\
+                 You probably want: lumisound-discord-rpc install --config-only\n\
+                 To install your own copy over it anyway, re-run with --force.",
+                managed.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn openrc_register(bin: &Path) -> Result<(), String> {
+    let dir = rc_init_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn't create {}: {e}", dir.display()))?;
+    let log = rc_log_path();
+    if let Some(parent) = log.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let dest = dir.join(RC_NAME);
+    // Written next to it and renamed: a half-written script never runs.
+    let tmp = dir.join(format!(".{RC_NAME}.new"));
+    std::fs::write(&tmp, rc_script(bin, &log)).map_err(|e| format!("Couldn't write {}: {e}", tmp.display()))?;
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    }
+    std::fs::rename(&tmp, &dest).map_err(|e| format!("Couldn't install {}: {e}", dest.display()))?;
+    println!("Installed {}", dest.display());
+    // Already in the runlevel is fine (a reinstall).
+    let _ = Command::new("rc-update").args(["--user", "add", RC_NAME, "default"]).stdout(std::process::Stdio::null()).status();
+    // A reinstall over a running daemon must pick up the new token/binary:
+    // stop (ignored when not running), then start.
+    let _ = Command::new("rc-service").args(["--user", RC_NAME, "stop"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+    run(Command::new("rc-service").args(["--user", RC_NAME, "start"]))?;
+    println!(
+        "\nService started; it starts by itself each time you sign in. Check it with:\n  rc-service --user {RC_NAME} status\n  tail -f {}",
+        log.display()
+    );
+    Ok(())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn openrc_unregister() -> Result<(), String> {
+    let _ = Command::new("rc-service").args(["--user", RC_NAME, "stop"]).status();
+    let _ = Command::new("rc-update").args(["--user", "del", RC_NAME, "default"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+    let dest = rc_init_dir().join(RC_NAME);
+    if dest.exists() {
+        std::fs::remove_file(&dest).map_err(|e| e.to_string())?;
+        println!("Removed {}", dest.display());
+    }
+    Ok(())
+}
+
 // MARK: - Linux (systemd --user)
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn unit_dir() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".config")).join("systemd").join("user")
+    config_home().join("systemd").join("user")
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -197,13 +401,7 @@ fn systemd_quote(s: &str) -> String {
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn preflight(o: &Opts) -> Result<(), String> {
-    if unsafe { libc_geteuid() } == 0 {
-        return Err("Don't run this as root: it installs a *user* service; as root it would configure root's account, not yours.".into());
-    }
-    if o.config_only {
-        return Ok(());
-    }
+fn systemd_preflight(o: &Opts) -> Result<(), String> {
     let ok = Command::new("systemctl").args(["--user", "show-environment"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
     match ok {
         Err(_) => return Err("systemctl not found. This installs a systemd user service; use --config-only and start lumisound-discord-rpc however your system runs services.".into()),
@@ -241,7 +439,7 @@ unsafe extern "C" {
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn register(bin: &Path) -> Result<(), String> {
+fn systemd_register(bin: &Path) -> Result<(), String> {
     let dir = unit_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let dest = dir.join(UNIT_NAME);
@@ -256,7 +454,7 @@ fn register(bin: &Path) -> Result<(), String> {
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn unregister() -> Result<(), String> {
+fn systemd_unregister() -> Result<(), String> {
     let _ = Command::new("systemctl").args(["--user", "disable", "--now", UNIT_NAME]).status();
     let dest = unit_dir().join(UNIT_NAME);
     if dest.exists() {
@@ -264,7 +462,6 @@ fn unregister() -> Result<(), String> {
         println!("Removed {}", dest.display());
     }
     let _ = Command::new("systemctl").args(["--user", "daemon-reload"]).status();
-    println!("Uninstalled. Your sign-in (config.json) is kept; revoke it in Account → Active Sessions if you like.");
     Ok(())
 }
 
@@ -397,6 +594,28 @@ mod tests {
         assert_eq!(o.login_args, vec!["--bridge-url", "https://x", "--identifier", "me"]);
         assert!(parse(&["--token".to_string()]).is_err());
         assert!(parse(&["--nope".to_string()]).is_err());
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn picks_the_running_init() {
+        assert_eq!(pick_init(None, true, false), Init::OpenRc);
+        assert_eq!(pick_init(None, false, true), Init::Systemd);
+        assert_eq!(pick_init(None, false, false), Init::Systemd);
+        assert_eq!(pick_init(Some("OpenRC"), false, true), Init::OpenRc);
+        assert_eq!(pick_init(Some("systemd"), true, false), Init::Systemd);
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn openrc_script_quotes_and_supervises() {
+        let s = rc_script(Path::new("/home/it's me/.local/bin/lumisound-discord-rpc"), Path::new("/home/x/.local/state/lumisound-discord-rpc.log"));
+        assert!(s.starts_with("#!/sbin/openrc-run\n"));
+        assert!(s.contains("supervisor=supervise-daemon\n"));
+        assert!(s.contains("command='/home/it'\\''s me/.local/bin/lumisound-discord-rpc'\n"));
+        assert!(s.contains("output_log='/home/x/.local/state/lumisound-discord-rpc.log'\n"));
+        assert!(s.contains("respawn_delay=15\n") && s.contains("respawn_max=10\n"));
+        assert!(s.contains("mkdir -p '/home/x/.local/state'"));
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]

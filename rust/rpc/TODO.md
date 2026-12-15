@@ -78,3 +78,10 @@ Discord Rich Presence daemon (`lumisound-discord-rpc`). History: [`RUST-PORT.md`
       the GitHub API, which fails once the repo is private; the log names this OS's hosthub-mirror zip. Test:
       `update_check_reads_the_bridge_and_links_the_mirror`. Needs a version bump (2.4.2) for auto-release:
       coordinate with the session working on rust/rpc.
+
+## 2026-12-15 — OpenRC (2.4.4)
+- [x] `install`/`setup`/`uninstall` on Linux pick OpenRC (`/run/openrc`, no systemd) or systemd; `LUMISOUND_RPC_INIT` overrides.
+- [x] OpenRC: user service `~/.config/rc/init.d/lumisound-discord-rpc` (supervise-daemon, respawn 15 s, max 10 per 10 min, nice 10), `rc-update --user add … default`, log `~/.local/state/lumisound-discord-rpc.log` (rolled at 5 MB).
+- [x] Set up on the Gentoo PC; Hyprland's keep-alive loop for it removed.
+- [ ] The host-side YouTube cookie refresh is still systemd-only (`~/.config/systemd/user/lumisound-youtube-cookies-refresh.*`): give it an OpenRC/cron equivalent.
+

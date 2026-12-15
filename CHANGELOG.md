@@ -16,6 +16,7 @@ back to the commit titles, so write them here.
 ## Unreleased
 
 ### Added
+- [RPC] Linux: installs as an OpenRC user service on OpenRC systems (Gentoo, Alpine, Artix), so it starts when you sign in and is restarted if it ever stops. systemd systems keep the systemd service.
 - [iOS] Switching to another version of a song (remix, live, sped up…) while it plays carries on from the same point in the music.
 - [iOS] Mix chapters now show on the Lock Screen Live Activity and widgets, and on your Discord status: the chapter playing is the main line, with the mix under it.
 - [RPC] Long mixes with chapters show the chapter playing as the main line of the Discord card, with the mix and artist under it.
@@ -79,6 +80,7 @@ back to the commit titles, so write them here.
 - [RPC] "Update available" notices now link to the download on the Xenus apps site, and keep working when the GitHub repository is private.
 
 ### Fixed
+- [RPC] If it starts with your computer before you've signed in, it now waits and starts by itself once you sign in, instead of stopping.
 - New accounts can play songs that YouTube's bot check used to block in their first two weeks.
 - After a rare internal error the app keeps working instead of failing again on every tap until it is restarted.
 - [iOS] Songs from Explore and YouTube search play again instead of every one being skipped (a YouTube downloader update on the server broke them).

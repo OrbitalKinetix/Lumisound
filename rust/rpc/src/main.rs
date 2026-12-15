@@ -544,6 +544,15 @@ fn run() -> Result<(), String> {
     }
 }
 
+/// Checks every 30 s until config.json holds a token.
+fn wait_for_sign_in() {
+    log(&format!("Not signed in yet ({} has no access_token). Run `lumisound-discord-rpc login`; this starts by itself once you have.", default_config_path().display()));
+    while !signed_in() {
+        std::thread::sleep(Duration::from_secs(30));
+    }
+    log("Signed in; starting.");
+}
+
 /// config.json exists and holds a token.
 fn signed_in() -> bool {
     std::fs::read_to_string(default_config_path()).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).is_some_and(|v| v["access_token"].as_str().is_some_and(|t| !t.is_empty()))
@@ -569,6 +578,13 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let r = match args.first().map(String::as_str) {
         Some("setup") => install::setup(&args[1..]),
+        // Started by a service (no terminal) before signing in: nobody can
+        // answer setup's questions, and exiting would just be restarted.
+        // Wait for `lumisound-discord-rpc login`, then run.
+        None if !signed_in() && !std::io::IsTerminal::is_terminal(&std::io::stdin()) => {
+            wait_for_sign_in();
+            run()
+        }
         // Double-clicked (or run with no arguments) before signing in: guided setup.
         None if !signed_in() => install::setup(&[]),
         Some("login") => login::main(&args[1..]),

@@ -60,11 +60,14 @@ the daemon to start with your session:
 
 | Platform | Registered as | Check it |
 |---|---|---|
-| Linux | systemd user unit `~/.config/systemd/user/lumisound-discord-rpc.service` | `systemctl --user status lumisound-discord-rpc.service` · `journalctl --user -u lumisound-discord-rpc.service -f` |
+| Linux (OpenRC: Gentoo, Alpine, Artix…) | OpenRC user service `~/.config/rc/init.d/lumisound-discord-rpc` in your user `default` runlevel (needs OpenRC 0.60+ with pam_openrc) | `rc-service --user lumisound-discord-rpc status` · `tail -f ~/.local/state/lumisound-discord-rpc.log` |
+| Linux (systemd) | systemd user unit `~/.config/systemd/user/lumisound-discord-rpc.service` | `systemctl --user status lumisound-discord-rpc.service` · `journalctl --user -u lumisound-discord-rpc.service -f` |
 | macOS | LaunchAgent `~/Library/LaunchAgents/com.lumisound.discord-rpc.plist` | `launchctl list \| grep lumisound` · `tail -f ~/.config/lumisound-discord-rpc/daemon.log` |
 | Windows | Scheduled Task `LumisoundDiscordRPC` (at log-on, restarts on failure) | `schtasks /Query /TN LumisoundDiscordRPC` |
 
 Remove it with `lumisound-discord-rpc uninstall` (your sign-in is kept).
+
+On Linux the installer uses OpenRC when OpenRC is the running init (`/run/openrc`), otherwise systemd; set `LUMISOUND_RPC_INIT=openrc` or `=systemd` to choose.
 
 Your password is **never saved**. It is exchanged for a 365-day Rich Presence
 token, which is all that gets written to disk (mode `0600`). That token only
