@@ -37,12 +37,19 @@ jobs:
             legacy_src: lumisound-discord-rpc
             legacy: lumisound-discord-rpc-linux-x86_64
           - os: macos-latest
+            # Always the Apple Silicon build, so it can also be made on an
+            # Intel runner (cross-compiled) when no arm64 Mac is free.
+            target: aarch64-apple-darwin
             zip: Lumisound-RPC-macOS.zip
             readme: README-Linux.txt
             bins: lumisound-discord-rpc
             legacy_src: lumisound-discord-rpc
             legacy: lumisound-discord-rpc-macos-arm64
-    runs-on: ${{ matrix.os }}
+    # GitHub's arm64 macOS runners are often all taken: from the 2nd attempt
+    # the macOS build runs on Intel and cross-compiles for Apple Silicon.
+    runs-on: ${{ matrix.os == 'macos-latest' && fromJSON(github.run_attempt) >= 2 && 'macos-15-intel' || matrix.os }}
+    env:
+      BIN_DIR: ${{ matrix.target && format('rust/target/{0}/release', matrix.target) || 'rust/target/release' }}
     steps:
       - uses: actions/checkout@v4
       - name: Test
@@ -52,14 +59,26 @@ jobs:
         run: cargo test --no-fail-fast -p lumisound-rpc
       - name: Build
         working-directory: rust
-        run: cargo build --release -p lumisound-rpc
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.target }}" ]; then
+            rustup target add "${{ matrix.target }}"
+            cargo build --release -p lumisound-rpc --target "${{ matrix.target }}"
+          else
+            cargo build --release -p lumisound-rpc
+          fi
       - name: Smoke test (runs, prints its version and help)
         id: smoke
         continue-on-error: true
         shell: bash
         run: |
           set -e
-          b="rust/target/release/${{ matrix.legacy_src }}"
+          # An arm64 build made on an Intel Mac can't run here.
+          if [ "${{ matrix.target }}" = "aarch64-apple-darwin" ] && [ "$(uname -m)" != "arm64" ]; then
+            file "$BIN_DIR/${{ matrix.legacy_src }}" | grep -q arm64 && { echo "cross-built arm64; run check skipped"; exit 0; }
+            echo "not an arm64 binary"; exit 1
+          fi
+          b="$BIN_DIR/${{ matrix.legacy_src }}"
           "$b" --version
           "$b" --help >/dev/null
       - name: Windows -- background program has no console window
@@ -68,7 +87,7 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          $b = [System.IO.File]::ReadAllBytes("rust/target/release/lumisound-discord-rpc-bg.exe")
+          $b = [System.IO.File]::ReadAllBytes("$env:BIN_DIR/lumisound-discord-rpc-bg.exe")
           $pe = [BitConverter]::ToInt32($b, 0x3C)
           $sub = [BitConverter]::ToUInt16($b, $pe + 24 + 68)
           if ($sub -ne 2) { throw "lumisound-discord-rpc-bg.exe subsystem is $sub, expected 2 (GUI, no console)" }
@@ -77,9 +96,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p pack
-          for b in ${{ matrix.bins }}; do cp "rust/target/release/$b" pack/; done
+          for b in ${{ matrix.bins }}; do cp "$BIN_DIR/$b" pack/; done
           cp "rust/rpc/dist/${{ matrix.readme }}" pack/README.txt
-          cp "rust/target/release/${{ matrix.legacy_src }}" "${{ matrix.legacy }}"
+          cp "$BIN_DIR/${{ matrix.legacy_src }}" "${{ matrix.legacy }}"
           if [ "$RUNNER_OS" = "Windows" ]; then
             (cd pack && 7z a -tzip "../${{ matrix.zip }}" . >/dev/null)
           else
