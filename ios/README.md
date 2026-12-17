@@ -41,7 +41,7 @@ Either app can add the same source and will keep Lumisound updated automatically
 1. Install [SideStore](https://sidestore.io/) or [AltStore](https://altstore.io/) on your iPhone.
 2. In the app → **Sources**, add:
    ```
-   https://raw.githubusercontent.com/OrbitalKinetix/Lumisound/main/ios/altstore-source.json
+   https://gallery.xenusanimations.studio/altstore.json
    ```
 3. Find **Lumisound** in the Browse tab and tap **Install**.
 4. Updates appear automatically when a new version ships.

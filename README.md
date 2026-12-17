@@ -18,7 +18,7 @@ Lumisound is installed with **AltStore** or **SideStore** (or any tool that read
 1. In AltStore / SideStore, open **Sources** → **Add Source**.
 2. Paste:
    ```
-   https://raw.githubusercontent.com/OrbitalKinetix/Lumisound/main/ios/altstore-source.json
+   https://gallery.xenusanimations.studio/altstore.json
    ```
 3. Install **Lumisound**. Updates appear in the same place.
 
