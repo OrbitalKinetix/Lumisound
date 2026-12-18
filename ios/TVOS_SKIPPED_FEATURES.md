@@ -131,6 +131,27 @@ SwiftUI screens only. Status per feature:
   Download Center (no downloads on tvOS), Private Vault's Face ID (no
   biometrics on Apple TV), App Lock timer.
 
+## 2026-12-18 feature set (iPhone only for now)
+
+EQ Studio, LumiBoost 2.0, Sound Profiles, the Lumisound Engine page, My Profile,
+Social, Sync Center and Download Settings landed on iPhone. Their logic is in the
+Rust core (engine/studio.rs, eqstudio.rs, boostplus.rs, lumisys.rs, social2.rs,
+sync2.rs, dlplus.rs, devprofile.rs), and the tvOS app links the same core, so
+porting is SwiftUI screens only.
+
+- **Possible, worth porting:** EQ Studio (focus-driven band editing; the engine
+  stage is shared), Community EQ, Sound Profiles (they already sync to tvOS's
+  account), LumiBoost band shares and presets, My Profile stats and Rewind,
+  Social inbox / weekly challenge, Sync Center devices and restore points.
+- **Possible, deliberately skipped:** hearing dose (no headphones at the TV's
+  speakers — counted only on headphones anyway), speaker guard (no built-in
+  speaker), Download Settings and download checks (no downloads on tvOS),
+  account export/import (no Files app).
+- **Not possible:** mic sweep measurement (Apple TV has no microphone input for
+  apps), low-latency buffer control beyond what tvOS's audio session allows.
+- Per-device tuning (devprofile.rs) already recognises Apple TV hardware as
+  "unknown model" and falls back to the measured RAM and core counts.
+
 ---
 
 ## Where this fits in the bigger picture

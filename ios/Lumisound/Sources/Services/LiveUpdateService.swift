@@ -11,6 +11,8 @@ final class LiveUpdateService: NSObject {
     var onPresenceEvent: ((SocialPresence) -> Void)?
     var onNotificationEvent: (() -> Void)?
     var onSyncChangedEvent: (() -> Void)?
+    /// This device was signed out from another device (Sync Center).
+    var onDeviceRevoked: (() -> Void)?
     var onRoomEvent: (([String: Any]) -> Void)?
     var onDownloadsRetry: (([RetryTrack]) -> Void)?
 
@@ -49,8 +51,8 @@ final class LiveUpdateService: NSObject {
             Appearance.shared.apply(style: style, density: d, push: false)
         case .downloadsRetry(let tracks):
             onDownloadsRetry?(tracks)
-        case .other:
-            break
+        case .other(let kind, let json):
+            if kind == "device_revoked", sync2EventSignsMeOut(eventJson: json) { onDeviceRevoked?() }
         }
     }
 

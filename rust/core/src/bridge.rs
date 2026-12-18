@@ -47,6 +47,8 @@ fn headers(s: &Session, json: bool) -> Vec<HttpHeader> {
         h.push(HttpHeader { name: "Authorization".into(), value: format!("Bearer {}", s.api_key) });
     }
     h.push(HttpHeader { name: "X-Account-Token".into(), value: s.token.clone() });
+    // Account devices (sign out remotely, new-device alerts): sync2.rs.
+    h.push(HttpHeader { name: "X-Lumi-Device".into(), value: crate::sync2::sync_device_id() });
     if json {
         h.push(HttpHeader { name: "Content-Type".into(), value: "application/json".into() });
     }

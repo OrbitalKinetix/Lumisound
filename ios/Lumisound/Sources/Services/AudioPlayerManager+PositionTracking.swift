@@ -37,6 +37,7 @@ extension AudioPlayerManager {
         WidgetDataService.shared.resync(isPlaying: isPlaying, position: position, duration: duration,
                                         detail: bridgePushTickCounter == 0 ? engineSummary : nil)
 
+        if bridgePushTickCounter == 0, isUsingRustEngine { SoundPlus.tick(self) }
         bridgePushTickCounter += 1
         if bridgePushTickCounter >= 10 {
             bridgePushTickCounter = 0

@@ -131,6 +131,10 @@ pub fn conv_gate(conditions: ConvConditions) -> ConvGate {
     if conditions.hot {
         return wait("Waiting for the iPhone to cool down");
     }
+    // Per-iPhone budget: no conversion workers while the phone can't spare them.
+    if crate::devprofile::work_budget().conversion_workers == 0 {
+        return wait("Waiting — the iPhone needs its power for now");
+    }
     if s.only_while_charging && !conditions.charging {
         return wait("Waiting for charging");
     }

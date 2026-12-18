@@ -51,16 +51,27 @@ impl Pull {
 }
 
 fn open(src: &Path) -> std::io::Result<Pull> {
-    let s = PcmStream::open(src, 0.0).ok_or_else(|| std::io::Error::other("can't decode this file"))?;
+    open_at(src, 0.0)
+}
+
+fn open_at(src: &Path, start: f64) -> std::io::Result<Pull> {
+    let s = PcmStream::open(src, start.max(0.0)).ok_or_else(|| std::io::Error::other("can't decode this file"))?;
     Ok(Pull { s, pending: Vec::new(), at: 0 })
 }
 
 /// Decode `src` into a stereo FLAC at `out` (`bits`: 16 or 24). `progress`
 /// gets the seconds written so far and returns false to cancel.
-pub fn to_flac(src: &Path, out: &Path, bits: u32, mut progress: impl FnMut(f64) -> bool) -> std::io::Result<()> {
+pub fn to_flac(src: &Path, out: &Path, bits: u32, progress: impl FnMut(f64) -> bool) -> std::io::Result<()> {
+    to_flac_range(src, out, bits, 0.0, None, progress)
+}
+
+/// `to_flac` for the part from `start` to `end` seconds (None = the end):
+/// splitting a mix into songs.
+pub fn to_flac_range(src: &Path, out: &Path, bits: u32, start: f64, end: Option<f64>, mut progress: impl FnMut(f64) -> bool) -> std::io::Result<()> {
     let bits = if bits >= 24 { 24 } else { 16 };
-    let mut pull = open(src)?;
+    let mut pull = if start > 0.0 { open_at(src, start)? } else { open(src)? };
     let rate = pull.s.rate as usize;
+    let limit = end.map(|e| ((e - start).max(0.0) * rate as f64) as usize).unwrap_or(usize::MAX);
     let cfg = flacenc::config::Encoder::default().into_verified().map_err(|(_, e)| std::io::Error::other(format!("{e:?}")))?;
     let mut info = StreamInfo::new(rate, 2, bits as usize).map_err(|e| std::io::Error::other(format!("{e:?}")))?;
     let header = |info: &StreamInfo| -> std::io::Result<Vec<u8>> {
@@ -81,7 +92,8 @@ pub fn to_flac(src: &Path, out: &Path, bits: u32, mut progress: impl FnMut(f64) 
     let mut ints = Vec::with_capacity(BLOCK * 2);
     let mut written = 0usize;
     loop {
-        let n = pull.take(BLOCK, &mut f32buf);
+        let want = BLOCK.min(limit.saturating_sub(written));
+        let n = if want == 0 { 0 } else { pull.take(want, &mut f32buf) };
         if n == 0 {
             break;
         }
@@ -107,7 +119,7 @@ pub fn to_flac(src: &Path, out: &Path, bits: u32, mut progress: impl FnMut(f64) 
             let _ = std::fs::remove_file(out);
             return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelled"));
         }
-        if n < BLOCK {
+        if n < BLOCK || written >= limit {
             break;
         }
     }

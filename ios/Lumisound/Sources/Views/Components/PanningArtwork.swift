@@ -11,6 +11,14 @@ import UIKit
 /// the render server: a screen full of panning thumbnails costs the app no
 /// per-frame work (a SwiftUI animation would redraw every visible cell at
 /// 60-120 Hz and heat the phone). Off when Reduce Motion is on: centered.
+///
+/// Budget (2026-12-18, slides back everywhere incl. list rows): every slide
+/// holds a slot from the Rust core (`panAcquire`, devprofile.rs), sized per
+/// iPhone and shrunk live by heat, Low Power Mode, battery and memory. A
+/// cover without a slot sits still and centered until one frees up. Slides
+/// ask for 30–60 fps (`preferredFrameRateRange`): they move under a point a
+/// frame, so ProMotion never renders them at 120 Hz. The phase comes from
+/// the media clock, so a re-layout carries on where the slide was.
 struct PanningArtwork: UIViewRepresentable {
     let image: UIImage
     /// False: the art sits still, centered (small list-row covers).
@@ -44,6 +52,10 @@ final class PanningImageView: UIView {
     var pans = true {
         didSet { if pans != oldValue { restart() } }
     }
+    /// Holds one of the core's slide slots.
+    private var holdsSlot = false
+    /// Asked for a slot and was turned away: retries when one frees up.
+    private var waitingForSlot = false
 
     var image: UIImage? {
         didSet {
@@ -65,13 +77,46 @@ final class PanningImageView: UIView {
         nc.addObserver(self, selector: #selector(restart), name: UIApplication.didBecomeActiveNotification, object: nil)
         nc.addObserver(self, selector: #selector(restart), name: UIApplication.willEnterForegroundNotification, object: nil)
         nc.addObserver(self, selector: #selector(restart), name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
+        nc.addObserver(self, selector: #selector(budgetChanged), name: PanSlots.changed, object: nil)
+        PanSlots.start()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    deinit {
+        if holdsSlot, panRelease() { PanSlots.announceFreeSlot() }
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil { restart() }
+        if window != nil {
+            restart()
+        } else {
+            imageLayer.removeAnimation(forKey: Self.panKey)
+            releaseSlot()
+            waitingForSlot = false
+        }
+    }
+
+    private func releaseSlot() {
+        guard holdsSlot else { return }
+        holdsSlot = false
+        if panRelease() { PanSlots.announceFreeSlot() }
+    }
+
+    /// Heat / Low Power / battery / memory moved the budget, or a slot freed.
+    @objc private func budgetChanged() {
+        guard window != nil else { return }
+        if holdsSlot, panOverBudget() {
+            // Give the slot back and sit still, centered.
+            imageLayer.removeAnimation(forKey: Self.panKey)
+            imageLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            releaseSlot()
+            panExpected = false
+            waitingForSlot = true
+        } else if waitingForSlot {
+            restart()
+        }
     }
 
     override func layoutSublayers(of layer: CALayer) {
@@ -91,7 +136,7 @@ final class PanningImageView: UIView {
     /// frozen until it scrolled off screen. Called on every SwiftUI update
     /// of the cell: puts a missing pan back.
     func ensurePanning() {
-        guard window != nil, wantsPan, panExpected, laidOutFor != nil, imageLayer.animation(forKey: Self.panKey) == nil else { return }
+        guard window != nil, wantsPan, panExpected || waitingForSlot, laidOutFor != nil, imageLayer.animation(forKey: Self.panKey) == nil else { return }
         restart()
     }
 
@@ -122,28 +167,91 @@ final class PanningImageView: UIView {
         let overflowY = fill.height - b.height
         let horizontal = overflowX >= overflowY
         let travel = max(overflowX, overflowY)
-        // Under a couple of points there's nothing worth revealing.
-        guard travel > 2, wantsPan else { return }
+        let frameExtent = horizontal ? b.width : b.height
+        // Under 4 points there's nothing worth revealing (the core says no).
+        guard wantsPan, window != nil else { releaseSlot(); waitingForSlot = false; return }
+        // Same visual pace at every size: cross ~6% of the frame per second,
+        // never faster than a 5 s sweep (the core's `legSecs`).
+        let grant = panAcquireOrKeep(travel: travel, extent: frameExtent)
+        guard grant.granted else { return }
 
         let center = horizontal ? b.width / 2 : b.height / 2
         let anim = CABasicAnimation(keyPath: horizontal ? "position.x" : "position.y")
         anim.fromValue = center + travel / 2
         anim.toValue = center - travel / 2
-        // Same visual pace at every size: cross ~6% of the frame per second,
-        // never faster than a 5 s sweep.
-        let frameExtent = horizontal ? b.width : b.height
-        anim.duration = max(5, Double(travel / (frameExtent * 0.06)))
+        anim.duration = grant.legSecs
         anim.autoreverses = true
         anim.repeatCount = .infinity
         anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         anim.isRemovedOnCompletion = false
-        // Random phase, so a grid of covers doesn't slide in lockstep.
-        anim.timeOffset = Double.random(in: 0..<(anim.duration * 2))
+        anim.preferredFrameRateRange = CAFrameRateRange(minimum: Float(grant.fpsMin), maximum: Float(grant.fpsMax), preferred: Float(grant.fpsMax))
+        // Phase from the media clock plus a per-image seed: covers in a grid
+        // don't slide in lockstep, and a restart continues where it was.
+        let period = anim.duration * 2
+        let seed = Double(UInt(bitPattern: ObjectIdentifier(image).hashValue) % 10_000) / 10_000 * period
+        anim.timeOffset = (CACurrentMediaTime() + seed).truncatingRemainder(dividingBy: period)
         imageLayer.add(anim, forKey: Self.panKey)
         panExpected = true
     }
 
+    /// Keeps the slot this view already holds (a resize or new image), or
+    /// asks the core for one.
+    private func panAcquireOrKeep(travel: CGFloat, extent: CGFloat) -> PanGrant {
+        if holdsSlot {
+            if travel < 4 { releaseSlot(); return PanGrant(granted: false, fpsMin: 30, fpsMax: 60, legSecs: 5) }
+            var g = panAcquire(travelPt: 0, extentPt: Double(extent))
+            g.granted = true
+            g.legSecs = max(5, Double(travel / (extent * 0.06)))
+            return g
+        }
+        let g = panAcquire(travelPt: Double(travel), extentPt: Double(extent))
+        holdsSlot = g.granted
+        waitingForSlot = !g.granted && travel >= 4
+        return g
+    }
+
     private var wantsPan: Bool { pans && !UIAccessibility.isReduceMotionEnabled }
+}
+
+/// Shared by every `PanningImageView`: turns system signals into one
+/// "budget changed" notification (coalesced to the next run-loop turn).
+@MainActor
+enum PanSlots {
+    nonisolated static let changed = Notification.Name("lumisound.panBudgetChanged")
+    private static var started = false
+    private static var pending = false
+
+    static func start() {
+        guard !started else { return }
+        started = true
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
+            deviceNoteMemoryWarning()
+            MainActor.assumeIsolated { PanSlots.post() }
+        }
+        for name in [ProcessInfo.thermalStateDidChangeNotification, .NSProcessInfoPowerStateDidChange, UIDevice.batteryStateDidChangeNotification] {
+            nc.addObserver(forName: name, object: nil, queue: .main) { _ in
+                // The heat governor / perf service update the core first.
+                DispatchQueue.main.async { MainActor.assumeIsolated { PanSlots.post() } }
+            }
+        }
+    }
+
+    /// Called from `deinit` too (any thread).
+    nonisolated static func announceFreeSlot() {
+        DispatchQueue.main.async { MainActor.assumeIsolated { PanSlots.post() } }
+    }
+
+    private static func post() {
+        guard !pending else { return }
+        pending = true
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                pending = false
+                NotificationCenter.default.post(name: changed, object: nil)
+            }
+        }
+    }
 }
 
 /// `PanningArtwork` drawn by SwiftUI itself, for covers that sit inside a
@@ -166,7 +274,9 @@ struct SwiftUIPanningArtwork: View {
         let overflowX = fill.width - size, overflowY = fill.height - size
         let horizontal = overflowX >= overflowY
         let travel = max(overflowX, overflowY)
-        let pans = travel > 2 && !reduceMotion
+        // One on-screen cover: allowed whenever the device budget allows any
+        // motion at all (none when hot, on a low battery or in background).
+        let pans = travel >= 4 && !reduceMotion && panLimit() > 0
         let leg = max(5, Double(travel / (size * 0.06)))
 
         // Position from the clock, not a `repeatForever` started once in

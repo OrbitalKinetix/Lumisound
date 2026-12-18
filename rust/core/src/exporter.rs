@@ -200,6 +200,25 @@ fn run(job: Arc<Job>, items: Vec<ExportItem>, format: ExportFormat, out_dir: Pat
     p.finished = true;
 }
 
+/// One part of a file as FLAC with title/artist tags (split a mix, D13).
+pub(crate) fn write_flac_range(src: &str, dst: &str, start: f64, end: f64, title: &str, artist: &str) -> bool {
+    let (src, dst) = (Path::new(src), Path::new(dst));
+    if let Some(parent) = dst.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let bits = if is_lossless_source(src) { 24 } else { 16 };
+    if export::to_flac_range(src, dst, bits, start, Some(end), |_| true).is_err() {
+        let _ = std::fs::remove_file(dst);
+        return false;
+    }
+    let f = tags::Fields { title: Some(title.to_string()), artist: Some(artist.to_string()), ..Default::default() };
+    let _ = tags::write(dst, &f);
+    if let Some(art) = artwork::embedded(src) {
+        let _ = tags::write_artwork(dst, &art);
+    }
+    true
+}
+
 /// Start an export into `out_dir` (a temporary folder the app shares from).
 /// `name`: the zip's name ("Road Trip"). Returns the job id.
 #[uniffi::export]

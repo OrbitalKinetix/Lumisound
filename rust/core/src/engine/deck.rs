@@ -182,7 +182,11 @@ pub fn open(id: u64, path: &str, start: f64, out_rate: u32, gain: f32, speed: f6
     // The decoder's own rate wins: HE-AAC plays at twice its core rate.
     let src_rate = dec.codec_params().sample_rate.unwrap_or(src_rate);
     let (trim, actual_start) = lumisound_media::decode::start_at(&mut *fmt, track.id, src_rate, gapless, Some(start));
-    let (prod, cons) = rtrb::RingBuffer::<f32>::new(RING_SAMPLES * (out_rate as usize).div_ceil(48_000).max(1));
+    // Decode lead by device (L3): newer iPhones keep up to 4 s decoded ahead
+    // (rides out heavy UI work and throttling), older ones 1.5 s (memory).
+    let lead = (crate::devprofile::work_budget().decode_ahead_secs / 2.0).clamp(1.5, 4.0);
+    let ring = (RING_SAMPLES as f64 * lead / 1.5) as usize;
+    let (prod, cons) = rtrb::RingBuffer::<f32>::new(ring * (out_rate as usize).div_ceil(48_000).max(1));
     let shared = Arc::new(DeckShared { stop: AtomicBool::new(false), eof: AtomicBool::new(false), failed: AtomicBool::new(false), duration_bits: AtomicU64::new(duration.to_bits()), nudge_off: AtomicBool::new(false) });
     let (seg_prod, segs) = rtrb::RingBuffer::<(u64, f64)>::new(8192);
     let sh = shared.clone();
@@ -341,7 +345,14 @@ fn make_resampler(src_rate: u32, target: f64, out_rate: u32) -> Result<Option<Rs
         }
         return FftFixedIn::<f32>::new(src_rate as usize, out_rate as usize, CHUNK, 2, 2).map(|r| Some(Rs::Fft(r))).map_err(|e| e.to_string());
     }
-    let params = SincInterpolationParameters { sinc_len: 256, f_cutoff: 0.95, interpolation: SincInterpolationType::Cubic, oversampling_factor: 256, window: WindowFunction::BlackmanHarris2 };
+    // Resampler tier by device and battery (L9): full 256 taps unless the
+    // phone is saving power (Eco: Low Power Mode, hot, low battery, oldest
+    // iPhones), where 128 taps still keep aliasing below audibility.
+    let sinc_len = match crate::devprofile::work_budget().dsp_quality {
+        crate::devprofile::DspQuality::Eco => 128,
+        _ => 256,
+    };
+    let params = SincInterpolationParameters { sinc_len, f_cutoff: 0.95, interpolation: SincInterpolationType::Cubic, oversampling_factor: 256, window: WindowFunction::BlackmanHarris2 };
     SincFixedIn::<f32>::new(target / src_rate as f64, 1.0, params, CHUNK, 2).map(|r| Some(Rs::Sinc(r))).map_err(|e| e.to_string())
 }
 

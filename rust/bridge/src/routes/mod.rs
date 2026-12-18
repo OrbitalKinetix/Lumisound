@@ -26,6 +26,7 @@ pub mod eq;
 pub mod explore;
 pub mod extras;
 pub mod party;
+pub mod plus;
 pub mod webplayer;
 
 pub fn router(state: AppState) -> Router {
@@ -50,6 +51,7 @@ pub fn router(state: AppState) -> Router {
         .merge(explore::routes())
         .merge(extras::routes())
         .merge(party::routes())
+        .merge(plus::routes())
         .merge(webplayer::routes())
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)

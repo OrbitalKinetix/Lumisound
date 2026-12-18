@@ -22,14 +22,14 @@ struct ArtworkThumbnail: View {
     /// Required inside a `.drawingGroup()` (Now Playing's styles), which
     /// renders UIKit views blank.
     var drawsInSwiftUI: Bool = false
-    /// Slide non-square art across the frame (see `PanningArtwork`). By
-    /// default only covers of 100 pt and up pan: in a list row (32–64 pt) the
-    /// slide is a few points nobody sees, but each one is an endless layer
-    /// animation the render server re-composites every frame, a dozen or more
-    /// per screen of rows.
+    /// Slide non-square art across the frame (see `PanningArtwork`). nil =
+    /// the default below; false = always still.
     var pans: Bool? = nil
 
-    private var effectivePans: Bool { pans ?? (size >= 100) }
+    /// Every cover slides again (list rows included, 2026-12-18): the core's
+    /// per-iPhone slot budget bounds how many move at once, so a long list
+    /// costs no more than a grid. Tiny glyph-sized covers stay still.
+    private var effectivePans: Bool { pans ?? (size >= 28) }
 
     @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage? = nil

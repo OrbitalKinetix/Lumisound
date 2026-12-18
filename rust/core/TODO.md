@@ -1,5 +1,24 @@
 # rust/core — to do
 
+## 2026-12-18 features (see /TASKS-2026-12-18-features.md for the full list)
+- [x] devprofile.rs: per-iPhone class (iPhone10,1–18,4 table + future models) and a live budget (heat, Low Power,
+      battery, memory): image cache, artwork slide slots, decode lead, resampler tier, true-peak, workers, sync delay
+- [x] engine/studio.rs: EQ Studio stage (16 bands, L/R/mid/side, 4 dynamic bands, headroom guard, transient restore,
+      speaker guard, vocal focus, level-matched compare, meters); in mixer.rs and chain.rs after correction
+- [x] engine/boost.rs: listener band shares (`set_shares`) + per-band reduction meter (`boost_band_meter`)
+- [x] engine/deck.rs: ring length from `decode_ahead_secs`, sinc length 256/128/64 from `dsp_quality`
+- [x] eqstudio.rs, boostplus.rs, lumisys.rs, dlplus.rs, social2.rs, sync2.rs (+ tests)
+- [x] client.rs: resumable GET downloads (Range + If-Range, 3 resumes) and the bandwidth cap
+- [x] sync2: auto-flush after the budget's coalescing delay; eq/boost/sound_profile records applied on pull
+- [ ] blend_cloud::blend_starts_on_cue_with_bass_swap is timing-sensitive: failed once under full load (clippy +
+      Docker running), re-run alone — if it fails alone, check the bigger decode ring (deck.rs) first
+- [ ] L2 layered streaming (start low bitrate, swap to full mid-song) — not started: needs two decks on one
+      timeline and a bitrate-aware fetch on the bridge
+- [ ] E5 spectrum behind the EQ Studio curve: the engine tap exists (`tele.tap`); draw it in StudioCurve
+- [ ] B13 level-matched LumiBoost compare in the UI (`boost_compare_trim_db` exists; needs a volume trim command)
+- [ ] dose meter: per-headphone sensitivity (uses 100 dB SPL @ 0 dBFS for wired, 98 for wireless today)
+
+
 ## Written 2026-12-14 on the Gentoo PC — NOT built or tested yet (do it on the main OS)
 - [x] client.rs: 15 s connect timeout on the shared HTTP client
 - [x] artresolve.rs: artwork misses saved across launches with growing cool-offs (1 h / 1 day / 1 week), only

@@ -105,6 +105,7 @@ final class SoundLabService: ObservableObject {
         }
         AudioPlayerManager.rust.setHead(radiusCm: s.headRadiusCm, pinnaHz: s.pinnaHz)
         applyImmersive()
+        SoundPlus.apply()
         // A basic setting a running option needs may have just changed.
         if live.watchTaps != (watchTimer != nil) { restartWatchTimer() }
         reportSnapshot()

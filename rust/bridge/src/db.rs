@@ -44,6 +44,7 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     ("0013_core_extras", include_str!("../migrations/0013_core_extras.sql")),
     ("0014_radar_party", include_str!("../migrations/0014_radar_party.sql")),
     ("0015_playback_chapter", include_str!("../migrations/0015_playback_chapter.sql")),
+    ("0016_profiles_social_sync", include_str!("../migrations/0016_profiles_social_sync.sql")),
 ];
 
 /// Brings the database up to date in one transaction under an advisory lock:

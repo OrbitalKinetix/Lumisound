@@ -5,7 +5,7 @@
 //! it runs every decoded buffer through this: the same processors in the same
 //! order as the mixer's master section — LumiEQ, LumiFX character, reverb,
 //! night-mode compressor, mono fold-down, LumiSpace, 8D rotation, vibrato, tremolo,
-//! volume, LumiBoost, look-ahead limiter. A setting sounds the same on both.
+//! EQ Studio, volume, LumiBoost, look-ahead limiter. A setting sounds the same on both.
 //!
 //! `process_*` runs on the player's audio thread: one uncontended lock (the
 //! control side holds it only to change a setting), no allocation.
@@ -15,6 +15,7 @@ use super::dsp::{Compressor, Limiter, Ramp, Reverb, Vibrato};
 use super::eq::LumiEq;
 use super::fx::{Character, FxCharacter};
 use super::space::{LumiSpace, SpatialMode};
+use super::studio::{Studio, StudioSettings};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
@@ -35,6 +36,8 @@ struct Stage {
     trem_phase: f32,
     vibrato: Vibrato,
     volume: Ramp,
+    studio: Studio,
+    studio_settings: Option<StudioSettings>,
     boost: LumiBoost,
     limiter: Limiter,
 }
@@ -59,6 +62,8 @@ impl Stage {
             trem_phase: 0.0,
             vibrato: Vibrato::new(r),
             volume: Ramp::new(1.0),
+            studio: Studio::new(r),
+            studio_settings: None,
             boost: LumiBoost::new(r),
             limiter: Limiter::new(r),
         }
@@ -88,6 +93,11 @@ impl Stage {
         let (hz, st) = self.vibrato.settings();
         n.vibrato.set(hz, st);
         n.volume = Ramp::new(self.volume.target());
+        if let Some(st) = self.studio_settings.take() {
+            n.studio.install(&Studio::prepare(&st, rate as f32));
+            n.studio_settings = Some(st);
+        }
+        n.boost.set_shares(self.boost.shares());
         n.boost.set_route(self.boost.route());
         n.boost.set_amount(self.boost.amount_target());
         *self = n;
@@ -117,6 +127,9 @@ impl Stage {
             let lfo = 1.0 - self.trem_depth / 2.0 + self.trem_depth / 2.0 * self.trem_phase.sin();
             l *= lfo;
             r *= lfo;
+        }
+        if self.studio.active() {
+            (l, r) = self.studio.process(l, r);
         }
         let g = self.volume.next();
         l *= g;
@@ -265,6 +278,25 @@ impl SoundChain {
             s.boost.set_route(route);
             s.boost.set_amount(db);
         });
+    }
+
+    /// EQ Studio (same stage as the Apple engine's).
+    pub fn set_studio(&self, settings: StudioSettings) {
+        let rate = self.with(|s| s.rate);
+        let set = Studio::prepare(&settings, rate as f32);
+        self.with(|s| {
+            s.studio.install(&set);
+            s.studio_settings = Some(settings);
+        });
+    }
+
+    /// LumiBoost 2.0 band shares (0…1.5 each: sub, bass, mids, presence, air).
+    pub fn set_boost_shares(&self, shares: Vec<f32>) {
+        let mut a = [1.0f32; 5];
+        for (d, s) in a.iter_mut().zip(shares) {
+            *d = s;
+        }
+        self.with(|s| s.boost.set_shares(a));
     }
 
     /// Reverb wet 0…1 with a room preset name, mono fold-down, night mode.

@@ -980,6 +980,7 @@ private struct HubArtworkCollage: View {
                 Image(uiImage: image)
                     .resizable()
                     .transition(.opacity)
+                    .overlay { SlidingCollage(songs: songs, size: size) }
             } else {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(AppTheme.surface)

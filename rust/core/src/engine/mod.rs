@@ -18,6 +18,7 @@ pub mod dsp;
 pub mod mixer;
 pub mod session;
 pub mod stretch;
+pub mod studio;
 
 use mixer::{Cmd, Event, Mixer, Telemetry};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -374,6 +375,29 @@ impl AudioEngine {
     pub fn set_correction(&self, left: Vec<pro::PeqBand>, right: Vec<pro::PeqBand>, preamp_db: f32) {
         let set = pro::Correction::prepare(&left, &right, preamp_db, self.output_rate() as f32);
         self.send(Cmd::Correction(Box::new(mixer::CorrectionCmd { left, right, preamp_db, set })));
+    }
+
+    /// EQ Studio: parametric/dynamic/mid-side bands, headroom guard,
+    /// transient restore, speaker guard (filters designed here, off the
+    /// audio thread).
+    pub fn set_studio(&self, settings: studio::StudioSettings) {
+        let set = studio::Studio::prepare(&settings, self.output_rate() as f32);
+        self.send(Cmd::Studio(Box::new(mixer::StudioCmd { settings, set })));
+    }
+
+    /// EQ Studio meter: output level and how hard each dynamic band works.
+    pub fn studio_meter(&self) -> studio::StudioMeter {
+        studio::meter()
+    }
+
+    /// LumiBoost 2.0: how much of the boost each band gets (× the output's
+    /// profile; 0…1.5 each: sub, bass, mids, presence, air).
+    pub fn set_boost_shares(&self, shares: Vec<f32>) {
+        let mut a = [1.0f32; 5];
+        for (d, s) in a.iter_mut().zip(shares) {
+            *d = if s.is_finite() { s.clamp(0.0, 1.5) } else { 1.0 };
+        }
+        self.send(Cmd::BoostShares(a));
     }
 
     /// Spatial Surround (5-speaker upmix) and 8D Pro (`lap_secs` 0 = off).

@@ -16,6 +16,26 @@ back to the commit titles, so write them here.
 ## Unreleased
 
 ### Added
+- [iOS] EQ Studio (Toolbox → Sound): up to 16 bands of your own on top of LumiEQ — shelves, peaks, low/high pass — each on both ears, one ear, the centre (mid) or the sides. Bands can be dynamic (they only act while that part of the song is loud), with undo/redo, presets and a live curve.
+- [iOS] EQ Studio's headroom guard turns the curve's biggest boost down up front, so a boosted band never clips; Compare plays the original at the same loudness so louder never wins by accident.
+- [iOS] EQ Studio reads and writes EqualizerAPO / AutoEQ parametric files and Wavelet GraphicEQ, and can shape the sound toward a target curve (Harman over-ear / in-ear, warm, bright) with a blend slider.
+- [iOS] Measure your speaker or headphones with the mic: a sweep plays, Lumisound draws the response and can correct it toward a target.
+- [iOS] Community EQ: publish your EQ, browse and rate other people's, or send one to a friend (it arrives in their Social inbox).
+- [iOS] Vocal focus and transient restore in EQ Studio: bring voices forward from the centre, and give drum hits back the attack that loud masters and boosting flatten.
+- [iOS] LumiBoost 2.0 (Toolbox → Sound): choose how much of the boost goes to sub, bass, mids, presence and air, with a live meter per band, presets (Even, Clear voices, Bass lift, Car, Quiet night) and settings kept per output (headphones, speaker, Bluetooth, car) and synced to your other devices.
+- [iOS] Hearing dose: LumiBoost tracks this week's listening level on headphones against the WHO safe amount, warns when you're close, and holds the boost back once you're over it.
+- [iOS] The iPhone speaker gets a speaker guard while boosted: the lows are pulled back only when they'd rattle the speaker.
+- [iOS] Sound Profiles: save Sound Lab, EQ Studio and LumiBoost together under a name (Gym, Late night…) and switch in one tap, on every device you sign in to.
+- [iOS] Lumisound Engine page: live render load, dropouts, decoder speed, output rate and what the engine is doing to save power; a Low latency mode for playing along; and Self-repair, which re-checks downloaded Lumisound Audio files and downloads damaged ones again.
+- [iOS] Download Settings: a speed limit, pausing on a Personal Hotspot or in Low Data Mode, preferring the official audio over music videos, file-name templates for exports, and overnight downloads of new releases from Release Radar.
+- [iOS] Every download is played through once to check it, measured (loudness, tempo, key, hook) and, for Lumisound Audio files, keeps its lyrics, chapters and analysis inside the file. Damaged downloads are retried automatically.
+- [iOS] Downloads carry on where they stopped when the connection drops, instead of starting over.
+- [iOS] Download Settings lists the last 30 days of downloads.
+- [iOS] My Profile (Toolbox → Friends & account): a 24-hour status, listening stats for the week, month, year or all time, Rewind for any month or year, who sees each section (everyone, friends, close friends or only you), a QR code to share your profile, and a guestbook you approve before it shows.
+- [iOS] Close friends: choose them, show them more of your profile, and (if you turn it on) get alerted when they drop a song or open a room.
+- [iOS] Social: an inbox for drops and shared EQs (long-press to mute or report), a weekly song challenge with voting, sharing streaks, and people you might know (opt in).
+- [iOS] Sync Center (Toolbox → Friends & account): what's waiting to sync, choose what syncs, see and sign out your devices, settle playlist conflicts (merge both, or keep either side), daily restore points for 30 days, and export or import everything as a zip.
+- [iOS] Private data can be encrypted on your iPhone with a passphrase before it syncs; Lumisound can't read it.
 - [watchOS] Every iOS release now also has a Lumisound-Watch IPA with the Apple Watch app inside: sideload it instead of the normal IPA, then install Lumisound on your watch from the Watch app on your iPhone (experimental).
 - [RPC] Linux: installs as an OpenRC user service on OpenRC systems (Gentoo, Alpine, Artix), so it starts when you sign in and is restarted if it ever stops. systemd systems keep the systemd service.
 - [iOS] Switching to another version of a song (remix, live, sped up…) while it plays carries on from the same point in the music.
@@ -67,6 +87,9 @@ back to the commit titles, so write them here.
 - [RPC] Works with Serein and other third-party Discord apps, including Flatpak installs.
 
 ### Changed
+- [iOS] Album artwork slides again everywhere it's shown — song rows, collages, the library hub and folder covers — tuned per iPhone so scrolling stays smooth at 60 Hz (fewer slides at once on older models, in Low Power Mode, when hot or low on battery).
+- [iOS] Lumisound tunes itself to your iPhone model: image memory, how far ahead songs are decoded, resampler quality, parallel downloads and conversions, and how often it syncs now follow the chip, RAM, heat and battery.
+- [iOS] Your listening status for friends is now built by the app's core: songs in the Private Vault never leave the phone.
 - YouTube songs take much less of the server's CPU and memory to start: the bridge keeps YouTube's prepared player script and reuses it instead of rebuilding it for every song.
 - Starting YouTube songs uses less memory on the server, leaving more room for everything else.
 - Songs with no cover art stop being looked up again every few minutes; the app checks less and less often, which saves data and battery.

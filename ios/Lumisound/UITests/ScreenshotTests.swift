@@ -178,7 +178,8 @@ final class ScreenshotTests: XCTestCase {
     func testCaptureToolboxScreens() {
         seedDemoLibrary()
         let pages = ["toolbox", "explore", "downloads", "queues", "vault", "conversion", "tags",
-                     "filter", "flowsort", "history", "party", "tracklist", "offload", "radar"]
+                     "filter", "flowsort", "history", "party", "tracklist", "offload", "radar",
+                     "eqstudio", "boost2", "engine", "dlsettings", "profile2", "social2", "synccenter"]
         for (i, page) in pages.enumerated() {
             app.terminate()
             sleep(2)
@@ -188,7 +189,7 @@ final class ScreenshotTests: XCTestCase {
             // The sheet opens 1.5 s after the launch screen goes.
             sleep(5)
             snap("\(50 + i)-tool-\(page)")
-            if page == "toolbox" || page == "conversion" || page == "downloads" {
+            if ["toolbox", "conversion", "downloads", "eqstudio", "boost2", "engine", "dlsettings", "synccenter"].contains(page) {
                 app.swipeUp()
                 sleep(2)
                 snap("\(50 + i)-tool-\(page)-scrolled")

@@ -22,6 +22,22 @@ struct ToolboxView: View {
             }
             LKCard(title: "Downloads") {
                 LKLink(icon: "arrow.down.circle", tint: .blue, title: "Download Center", subtitle: downloadSubtitle) { DownloadCenterView() }
+                LKDivider()
+                LKLink(icon: "arrow.down.circle.dotted", tint: .blue, title: "Download Settings", subtitle: "Speed limit, networks, official audio, names") { DownloadsPlusView() }
+            }
+            LKCard(title: "Sound") {
+                LKLink(icon: "slider.vertical.3", tint: .indigo, title: "EQ Studio", subtitle: "16 bands, mid/side, dynamic bands, import and share") { EQStudioView() }
+                LKDivider()
+                LKLink(icon: "speaker.wave.3", tint: .orange, title: "LumiBoost 2.0", subtitle: "Band shares, hearing dose, presets per output") { LumiBoost2View() }
+                LKDivider()
+                LKLink(icon: "cpu", tint: .teal, title: "Lumisound Engine", subtitle: "Live engine status, Sound Profiles, self-repair") { LumiEngineView() }
+            }
+            LKCard(title: "Friends & account") {
+                LKLink(icon: "person.crop.circle", tint: .pink, title: "My Profile", subtitle: "Status, stats, Rewind, privacy, guestbook") { ProfilePlusView() }
+                LKDivider()
+                LKLink(icon: "person.2.wave.2", tint: .purple, title: "Social", subtitle: "Inbox, weekly challenge, streaks") { SocialPlusView() }
+                LKDivider()
+                LKLink(icon: "arrow.triangle.2.circlepath", tint: .blue, title: "Sync Center", subtitle: "Devices, conflicts, restore points, export") { SyncCenterView() }
             }
             LKCard(title: "Listening") {
                 LKLink(icon: "list.bullet.rectangle", tint: .green, title: "Saved Queues", value: queues > 0 ? "\(queues)" : nil) { SavedQueuesView() }

@@ -246,6 +246,9 @@ fn wait_reason(j: &DlJob, s: &DlSettings, c: &DlConditions) -> Option<String> {
     if c.wifi_only && !c.on_wifi {
         return Some("Waiting for Wi-Fi".into());
     }
+    if let Some(r) = crate::dlplus::network_wait_reason() {
+        return Some(r);
+    }
     if !c.on_wifi && s.cellular_cap_mb > 0 {
         // ~2 MB per minute at the qualities we fetch.
         let mb = j.duration / 60.0 * 2.0;
@@ -269,6 +272,8 @@ fn wait_reason(j: &DlJob, s: &DlSettings, c: &DlConditions) -> Option<String> {
 #[uniffi::export]
 pub fn dl_next(conditions: DlConditions) -> Option<DlJob> {
     let s = dl_settings();
+    // Per-iPhone budget (heat, Low Power, battery, memory) caps the user's choice.
+    let parallel = s.parallel.min(crate::devprofile::work_budget().download_concurrency).max(1);
     with(|q| {
         let running = q.jobs.iter().filter(|j| j.state == DlState::Running && j.kind != DlKind::Tracked && j.kind != DlKind::Upgrade).count() as u32;
         let mut pick = None;
@@ -277,7 +282,7 @@ pub fn dl_next(conditions: DlConditions) -> Option<DlJob> {
                 continue;
             }
             j.note = wait_reason(j, &s, &conditions);
-            if pick.is_none() && j.note.is_none() && running < s.parallel {
+            if pick.is_none() && j.note.is_none() && running < parallel {
                 pick = Some(i);
             }
         }

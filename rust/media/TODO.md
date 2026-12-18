@@ -1,5 +1,10 @@
 # rust/media — to do
 
+## 2026-12-18
+- [x] artwork.rs `palette2` (k-means accent pair for profile themes)
+- [x] export.rs `to_flac_range` (split a mix by chapters)
+
+
 Shared media primitives (lock format, artwork, decode). History: [`RUST-PORT.md`](../../RUST-PORT.md).
 
 ## Done (2026-12-15) — WebM/Opus in LMS3

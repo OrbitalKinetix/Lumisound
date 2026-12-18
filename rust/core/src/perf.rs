@@ -628,6 +628,9 @@ fn sample_now() {
     let t0 = Instant::now();
     let threads = sys::threads();
     let (mem, avail) = sys::memory();
+    if let Some(a) = avail {
+        crate::devprofile::note_available_memory(a);
+    }
     let power = sys::power();
     let systicks = sys::system_ticks();
     let read_us = t0.elapsed().as_secs_f64() * 1e6;
@@ -903,6 +906,7 @@ pub fn perf_record_thermal(raw: i64) {
 /// Battery level 0–1 (negative = unknown), charging, Low Power Mode.
 #[uniffi::export]
 pub fn perf_record_power(battery_level: f32, charging: bool, low_power: bool) {
+    crate::devprofile::device_note_battery(battery_level, charging);
     let mut st = STATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let pct = if battery_level >= 0.0 { battery_level as f64 * 100.0 } else { -1.0 };
     if charging != st.charging || st.window.battery_start.is_none() {

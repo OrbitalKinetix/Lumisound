@@ -48,6 +48,11 @@ pub fn thermal_policy(level: ThermalLevel, low_power: bool, foreground: bool) ->
         ThermalLevel::Serious => (10.0, 2.0, false, 0.0, true),
         ThermalLevel::Critical => (0.0, 1.0, false, 0.0, true),
     };
+    // Per-iPhone: older chips draw the spectrum at half rate (devprofile.rs).
+    if crate::devprofile::tier() == crate::devprofile::DeviceTier::Low {
+        viz = f64::min(viz, 15.0);
+        fps = f64::min(fps, 8.0);
+    }
     if low_power {
         viz = f64::min(viz, 15.0);
         analysis = f64::min(analysis, 2.0);
@@ -213,6 +218,7 @@ impl ThermalGovernor {
     /// New system signals (ProcessInfo thermal state raw value, Low Power
     /// Mode, app in foreground). Returns the change when the policy moved.
     pub fn update(&self, thermal_raw: i64, low_power: bool, foreground: bool) -> Option<ThermalChange> {
+        crate::devprofile::note_thermal(thermal_raw, low_power, foreground);
         let mut st = self.st.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let now = Instant::now();
         let idx = level_index(st.thermal_raw);

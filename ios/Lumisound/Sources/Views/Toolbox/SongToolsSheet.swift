@@ -43,6 +43,13 @@ private struct ToolboxPage: View {
         case "vault": PrivateVaultView()
         case "offload": OffloadView()
         case "conversion": ConversionReportView()
+        case "eqstudio": EQStudioView()
+        case "boost2": LumiBoost2View()
+        case "engine": LumiEngineView()
+        case "dlsettings": DownloadsPlusView()
+        case "profile2": ProfilePlusView()
+        case "social2": SocialPlusView()
+        case "synccenter": SyncCenterView()
         default: ToolboxView()
         }
     }

@@ -1,5 +1,13 @@
 # Views/Toolbox — to do
 
+## 2026-12-18
+- [x] SoundStudioViews.swift: EQStudioView, StudioCurve, StudioBandRow, SweepMeasureView, LumiBoost2View, LumiEngineView, SoundPlus glue
+- [x] SocialSyncViews.swift: EQGalleryView, ProfilePlusView, RewindView, ProfileQRView, CloseFriendsView, SocialPlusView, SyncCenterView, DownloadsPlusView
+- [x] Toolbox: Sound card, Friends & account card, Download Settings link
+- [ ] Spectrum behind the EQ curve (E5); band drag handles on the curve itself
+- [ ] Moments markers on the scrubber, Listen Along button on a friend's presence, Handoff prompt on launch
+
+
 Thin SwiftUI screens for the 2026-12-07 feature set; all logic is in the Rust core (see
 `../../../../../TASKS-2026-12-07-features.md` and `ios/TODO.md`).
 

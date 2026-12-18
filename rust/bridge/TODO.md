@@ -1,5 +1,17 @@
 # rust/bridge — to do
 
+## 2026-12-18 features
+- [x] migration 0016 (profiles, social, sync2, devices, handoff, restore points, EQ gallery tables)
+- [x] routes/plus.rs: profile2, guestbook approval, close friends, listen-along, moments, challenge, inbox, mutes,
+      reports, streaks, suggestions2, artist leaderboard, playlist credits/likes, room rules, devices, sync2,
+      conflicts, snapshots/restore, handoff, export/import, EQ gallery (+ GET one preset: public / mine / sent to me)
+- [x] guardrails: per-user rate limits, text cleaning (links, control chars, long runs, LUMI_TEXT_BLOCKLIST),
+      privacy levels per section, block checks on every social path
+- [x] `cargo check --tests` + `cargo test` in Docker (rust:1-bookworm + clang): 63 passed
+- [ ] deploy: rebuild ios_bridge, dry-run migration 0016 on a copy first
+- [ ] daily restore-point job: snapshots are made on demand and by the app; add a server-side daily sweep
+
+
 ## Written 2026-12-14 on the Gentoo PC — NOT built or tested yet (do it on the main OS)
 - [x] /internal/logs: a missing `line` no longer drops the whole batch (all Android logs were lost); Android lines
       get extra.platform; a failed insert answers 503 so apps resend

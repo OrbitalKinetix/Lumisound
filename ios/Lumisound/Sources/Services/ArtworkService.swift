@@ -158,6 +158,13 @@ final class ArtworkService {
         // cleared outright on a memory warning or while backgrounded (below).
         thumbnailCache.countLimit = 1000
         thumbnailCache.totalCostLimit = 256 * 1024 * 1024
+        // Per-iPhone (2026-12-18): the core's device budget sizes both caches
+        // for this phone's RAM and shrinks them on memory warnings / tight
+        // headroom / background; re-applied whenever the budget moves.
+        applyDeviceBudget()
+        NotificationCenter.default.addObserver(forName: PanSlots.changed, object: nil, queue: .main) { _ in
+            ArtworkService.shared.applyDeviceBudget()
+        }
 
         // Media-library lookups were previously unbounded; cap them like the
         // main cache so a huge Apple Music library can't accumulate freely.
@@ -439,6 +446,13 @@ final class ArtworkService {
     /// `memoryCache` (e.g. loaded for Now Playing) rather than reporting a
     /// miss — cheap relative to a disk read + decode, and avoids a
     /// placeholder flash for art the app already has decoded.
+    /// Cache sizes from the core's per-iPhone budget (devprofile.rs).
+    func applyDeviceBudget() {
+        let mb = Int(deviceBudget().imageCacheMb)
+        thumbnailCache.totalCostLimit = mb * 1024 * 1024
+        memoryCache.totalCostLimit = max(24, mb * 2 / 5) * 1024 * 1024
+    }
+
     func thumbnail(for song: Song, pixelSize: CGFloat) -> UIImage? {
         let key = cacheKey(for: song)
         guard let bucket = thumbnailBucket(forPixelSize: pixelSize) else {

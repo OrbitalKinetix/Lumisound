@@ -247,6 +247,16 @@ final class DownloadCenterRunner: ObservableObject {
         refresh()
         do {
             let url = try await streaming.downloadToLibrary(track: track, existingSongs: LibraryManager.shared?.allSongs ?? [])
+            // Check, measure and log it in the core (off the main thread).
+            let (jobId, path, cache) = (job.id, url.path, FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].path)
+            let check = await Task.detached(priority: .utility) { downloadCompleted(jobId: jobId, path: path, cacheDir: cache) }.value
+            guard check.ok else {
+                try? FileManager.default.removeItem(at: url)
+                _ = dlFail(id: job.id, message: check.reason ?? "The download was damaged")
+                refresh()
+                pump()
+                return
+            }
             dlFinish(id: job.id, file: url.lastPathComponent)
             if let pid = job.playlistId.flatMap(UUID.init(uuidString:)), let rel = ScanCacheService.documentsRelativePath(for: url) {
                 LibraryManager.shared?.appendToPlaylist(ids: ["local:\(rel)"], playlistID: pid, reason: "Downloaded")

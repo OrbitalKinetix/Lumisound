@@ -193,6 +193,63 @@ struct SettingsHelpView: View {
                 body: "With App Lock on, Lock after chooses whether Lumisound locks as soon as you leave it or after 1, 5, 15 or 60 minutes away. Hide in app switcher blurs Lumisound's preview in the app switcher. The Shortcuts app has a Lock Lumisound action for automations such as when you leave home."
             ),
         ]),
+        HelpCategory(icon: "slider.vertical.3", title: "Sound, Social & Sync (December 2026)", topics: [
+            HelpTopic(
+                icon: "slider.vertical.3",
+                title: "EQ Studio",
+                body: "Toolbox → Sound → EQ Studio adds up to 16 bands of your own on top of LumiEQ. Each band is a peak, a low or high shelf, or a low or high pass, and works on both ears, one ear, the centre (Mid: vocals, kick, bass) or the sides (Side: width, reverb). Turn on Only when loud to make a band dynamic: it acts only while that part of the song is loud, which tames harsh notes without dulling quiet parts. Headroom guard turns the curve's biggest boost down first so nothing clips. Compare plays the original at the same loudness. Undo and Redo step back through your changes (one drag is one step)."
+            ),
+            HelpTopic(
+                icon: "doc.badge.plus",
+                title: "Import, targets and measuring",
+                body: "Export for other apps writes an EqualizerAPO / AutoEQ parametric file. Import a file or Paste text reads those and Wavelet GraphicEQ lines. Choose a target shapes the sound toward Harman (over-ear or in-ear), warm or bright, and Blend sets how much of it you hear. Measure with the mic plays a sweep through your speaker or headphones and draws what it heard; Correct toward Harman adds bands that even it out. Use a quiet room and normal volume."
+            ),
+            HelpTopic(
+                icon: "globe",
+                title: "Community EQ",
+                body: "Publish my current EQ shares your EQ Studio settings. Top, New and Mine list presets; tap one to use it, long-press to rate it (or delete your own). Presets friends send you arrive in Toolbox → Social → Inbox; tap to use them."
+            ),
+            HelpTopic(
+                icon: "speaker.wave.3",
+                title: "LumiBoost 2.0",
+                body: "Toolbox → Sound → LumiBoost 2.0 sets the boost for the output you're using now; headphones, the speaker, Bluetooth and the car each remember their own and sync to your other devices. The five sliders choose how much of the boost goes to sub, bass, mids, presence and air; the number beside each shows how hard that band is being held back right now. Transient restore keeps drum hits sharp. On the iPhone speaker, a speaker guard pulls the lows back only when they'd rattle it."
+            ),
+            HelpTopic(
+                icon: "ear",
+                title: "Hearing dose",
+                body: "LumiBoost estimates this week's listening level on headphones and compares it with the WHO safe amount (80 dB for 40 hours a week). Near it you'll see a warning; once you're over it, the boost is held to 3 dB until the week recovers. Every 3 dB quieter doubles how long you can listen safely. Speakers aren't counted."
+            ),
+            HelpTopic(
+                icon: "person.crop.circle.badge.checkmark",
+                title: "Sound Profiles",
+                body: "Toolbox → Sound → Lumisound Engine → Sound Profiles saves Sound Lab, EQ Studio and this output's LumiBoost under one name. Tap a profile to switch everything at once; it syncs to every device you sign in to."
+            ),
+            HelpTopic(
+                icon: "cpu",
+                title: "Lumisound Engine",
+                body: "The Lumisound Engine page shows the engine live: output rate and buffer, render load, dropouts, decoder speed, and what it's doing to save power. Lumisound tunes itself to your iPhone model, and to heat, battery and Low Power Mode: how far ahead songs are decoded, resampler quality, true-peak limiting, how many artwork slides run at once, parallel downloads and how often it syncs. Low latency uses a smaller buffer for playing along or video (more battery; paused while saving power). Check my downloads re-checks Lumisound Audio files against their checksums and downloads damaged ones again."
+            ),
+            HelpTopic(
+                icon: "arrow.down.circle.dotted",
+                title: "Download Settings",
+                body: "Toolbox → Downloads → Download Settings: a speed limit, pausing on a Personal Hotspot or in Low Data Mode, Prefer the official audio (skips music videos with intros and skits), Check and analyse every download (plays it through once, measures loudness, tempo, key and the hook, and keeps lyrics and chapters inside Lumisound Audio files), overnight downloads of new releases from Release Radar, and file-name templates for exports ({artist} {album} {track} {title} {year}, with / for folders). Last 30 days lists what you downloaded. Downloads that drop carry on where they stopped."
+            ),
+            HelpTopic(
+                icon: "person.crop.circle",
+                title: "My Profile",
+                body: "Toolbox → Friends & account → My Profile: set a status for 24 hours; see your minutes, plays, artists and streak for the week, month, year or all time; open Rewind for any month or year. Who sees what sets each section to everyone, friends, close friends or only you. Guestbook messages wait for your approval. Share my profile shows a QR code. Close friends see sections set to Close friends, and you can be alerted when they drop a song or open a room."
+            ),
+            HelpTopic(
+                icon: "person.2.wave.2",
+                title: "Social",
+                body: "Toolbox → Friends & account → Social: your inbox of drops and shared EQs, this week's song challenge (tap a song to vote), sharing streaks with friends, and people you might know (only if you opt in, under My Profile). Long-press an inbox item to mute or report who sent it."
+            ),
+            HelpTopic(
+                icon: "arrow.triangle.2.circlepath",
+                title: "Sync Center",
+                body: "Toolbox → Friends & account → Sync Center shows what's waiting to sync and lets you choose what syncs. Devices lists everywhere you're signed in; long-press one to sign it out. When two devices changed the same playlist, Needs a decision lets you merge both or keep either side. Restore points keep a copy of your playlists and settings for each of the last 30 days. Export everything makes a zip of your account data; Import an export reads one back. Turn on encryption protects private data with a passphrase before it syncs; Lumisound can't read it or recover the passphrase."
+            ),
+        ]),
         HelpCategory(icon: "house.fill", title: "Home", topics: [
             HelpTopic(
                 icon: "square.grid.2x2.fill",

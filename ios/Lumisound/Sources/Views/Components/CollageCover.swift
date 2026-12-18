@@ -33,6 +33,7 @@ struct CollageCover: View {
                     .overlay(Image(systemName: icon).font(.system(size: size * 0.28, weight: .semibold)).foregroundStyle(.white.opacity(0.9)))
             } else if let image = image ?? FolderMosaicService.shared.cached(mosaicKey) {
                 Image(uiImage: image).resizable().transition(.opacity)
+                    .overlay { SlidingCollage(songs: songs, size: size) }
             } else {
                 RoundedRectangle(cornerRadius: 12, style: .continuous).fill(AppTheme.surface)
             }

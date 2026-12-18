@@ -51,6 +51,8 @@ final class NetworkPathMonitor {
             self._kind = kind
             self._constrained = path.isConstrained
             self.lock.unlock()
+            // Downloads pause on a Personal Hotspot (expensive Wi-Fi) / Low Data Mode.
+            dlNetworkNote(hotspot: path.isExpensive && path.usesInterfaceType(.wifi), lowData: path.isConstrained)
         }
         monitor.start(queue: queue)
     }

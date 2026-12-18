@@ -787,6 +787,19 @@ private struct FolderDetailHeaderView: View {
             }
         }
         .frame(width: coverSize, height: coverSize)
+        .overlay {
+            // The slide over the baked header (2026-12-18); slots from the core budget.
+            if coverImage != nil || FolderMosaicService.shared.cached(coverKey) != nil {
+                if let customCover {
+                    PanningArtwork(image: customCover)
+                        .frame(width: coverSize, height: coverSize)
+                        .clipShape(RoundedRectangle(cornerRadius: style.cornerRadius, style: .continuous))
+                        .allowsHitTesting(false)
+                } else {
+                    SlidingCollage(songs: coverSongs, size: coverSize, cornerRadius: style.cornerRadius)
+                }
+            }
+        }
         .task(id: coverKey) {
             let key = coverKey
             guard customCover != nil || !coverSongs.isEmpty else { coverImage = nil; return }

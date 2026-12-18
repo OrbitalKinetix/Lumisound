@@ -11,6 +11,7 @@ use super::fx::{Character, FxCharacter};
 use super::immersive::{Orbit, OrbitFocus, Upmix};
 use super::pro::{Contour, Correction, CorrectionSet, PeqBand};
 use super::space::{LumiSpace, SpatialMode, HEAD_RADIUS};
+use super::studio::{Studio, StudioSet, StudioSettings};
 use super::health::{EngineIncident, Health, IncidentKind, PlaybackPhase, SLOW_START_MS, atomic_max};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -57,6 +58,16 @@ pub enum Cmd {
     Immersive { surround: bool, lap_secs: f32, focus: OrbitFocus, height: bool },
     /// The listener's head radius (cm) and pinna notch (Hz).
     Head { radius_cm: f32, pinna_hz: f32 },
+    /// EQ Studio (designed off-thread).
+    Studio(Box<StudioCmd>),
+    /// LumiBoost 2.0 band shares (× the route profile, 0…1.5 per band).
+    BoostShares([f32; 5]),
+}
+
+/// The settings (kept for rate changes) and their designed set.
+pub struct StudioCmd {
+    pub settings: StudioSettings,
+    pub set: StudioSet,
 }
 
 /// The bands (kept for rate changes) and their designed filters.
@@ -203,6 +214,8 @@ pub struct Mixer {
     contour_set: (bool, f32),
     correction: Correction,
     correction_spec: Option<Box<CorrectionCmd>>,
+    studio: Studio,
+    studio_spec: Option<Box<StudioCmd>>,
     upmix: Upmix,
     orbit: Orbit,
     immersive: (bool, f32, OrbitFocus, bool),
@@ -241,7 +254,7 @@ fn fin(x: f32, fallback: f32) -> f32 {
 
 impl Mixer {
     pub fn new(rate: u32, cmds: rtrb::Consumer<Cmd>, events: rtrb::Producer<Event>, tele: Arc<Telemetry>) -> Self {
-        Self { rate, cur: None, next: None, fading: None, retune: None, blend: None, swap: None, fade_in: Ramp::new(1.0), curve: FadeCurve::EqualPower, master: Ramp::new(0.0), volume: 1.0, playing: false, pausing: false, eq: LumiEq::new(rate as f32), character: Character::new(rate as f32), boost: LumiBoost::new(rate as f32), reverb: Reverb::new(rate as f32), reverb_preset: String::new(), spatial_yaw: 0.0, comp: Compressor::new(rate as f32), limiter: Limiter::new(rate as f32), mono: false, spatial: LumiSpace::new(rate as f32), pan_hz: 0.0, pan_phase: 0.0, trem_hz: 0.0, trem_depth: 0.0, trem_phase: 0.0, vibrato: Vibrato::new(rate as f32), pure: false, true_peak: false, ceiling_db: -0.3, contour: Contour::new(rate as f32), contour_set: (false, 1.0), correction: Correction::new(rate as f32), correction_spec: None, upmix: Upmix::new(rate as f32), orbit: Orbit::new(rate as f32), immersive: (false, 0.0, OrbitFocus::Full, true), head: (HEAD_RADIUS, 8200.0), cmds, events, tele, mon: Monitor::default() }
+        Self { rate, cur: None, next: None, fading: None, retune: None, blend: None, swap: None, fade_in: Ramp::new(1.0), curve: FadeCurve::EqualPower, master: Ramp::new(0.0), volume: 1.0, playing: false, pausing: false, eq: LumiEq::new(rate as f32), character: Character::new(rate as f32), boost: LumiBoost::new(rate as f32), reverb: Reverb::new(rate as f32), reverb_preset: String::new(), spatial_yaw: 0.0, comp: Compressor::new(rate as f32), limiter: Limiter::new(rate as f32), mono: false, spatial: LumiSpace::new(rate as f32), pan_hz: 0.0, pan_phase: 0.0, trem_hz: 0.0, trem_depth: 0.0, trem_phase: 0.0, vibrato: Vibrato::new(rate as f32), pure: false, true_peak: false, ceiling_db: -0.3, contour: Contour::new(rate as f32), contour_set: (false, 1.0), correction: Correction::new(rate as f32), correction_spec: None, studio: Studio::new(rate as f32), studio_spec: None, upmix: Upmix::new(rate as f32), orbit: Orbit::new(rate as f32), immersive: (false, 0.0, OrbitFocus::Full, true), head: (HEAD_RADIUS, 8200.0), cmds, events, tele, mon: Monitor::default() }
     }
 
     fn retire(&mut self, d: Box<Deck>) {
@@ -437,6 +450,13 @@ impl Mixer {
                     let _ = self.events.push(Event::Garbage(old));
                 }
             }
+            Cmd::Studio(c) => {
+                self.studio.install(&c.set);
+                if let Some(old) = self.studio_spec.replace(c) {
+                    let _ = self.events.push(Event::Garbage(old));
+                }
+            }
+            Cmd::BoostShares(sh) => self.boost.set_shares(sh),
             Cmd::Immersive { surround, lap_secs, focus, height } => {
                 self.immersive = (surround, lap_secs, focus, height);
                 self.upmix.set(surround, self.spatial_yaw, self.head.0, self.head.1);
@@ -498,8 +518,9 @@ impl Mixer {
         let character = self.character.settings();
         self.character = Character::new(r);
         self.character.set(character);
-        let (amount, route) = (self.boost.amount_target(), self.boost.route());
+        let (amount, route, shares) = (self.boost.amount_target(), self.boost.route(), self.boost.shares());
         self.boost = LumiBoost::new(r);
+        self.boost.set_shares(shares);
         self.boost.set_route(route);
         self.boost.set_amount(amount);
         let wet = self.reverb.wet_target();
@@ -528,6 +549,11 @@ impl Mixer {
         if let Some(c) = self.correction_spec.as_mut() {
             c.set = Correction::prepare(&c.left, &c.right, c.preamp_db, r);
             self.correction.install(&c.set);
+        }
+        self.studio = Studio::new(r);
+        if let Some(c) = self.studio_spec.as_mut() {
+            c.set = Studio::prepare(&c.settings, r);
+            self.studio.install(&c.set);
         }
         let (sur, lap, focus, height) = self.immersive;
         self.upmix = Upmix::new(r);
@@ -656,6 +682,7 @@ impl Mixer {
             self.apply(c);
         }
         let (mut pk_l, mut pk_r) = (0f32, 0f32);
+        let (mut sq, mut nsq) = (0f32, 0u32);
         let (mut nonfinite, mut clipped, mut playing_frames) = (0u64, 0u64, 0u64);
         for frame in out.chunks_exact_mut(2) {
             let g = self.master.next();
@@ -863,6 +890,9 @@ impl Mixer {
             if self.correction.active() {
                 (l, r) = self.correction.process(l, r);
             }
+            if fx && self.studio.active() {
+                (l, r) = self.studio.process(l, r);
+            }
             l *= g;
             r *= g;
             // Volume boost on the final level, ahead of the limiter.
@@ -887,7 +917,10 @@ impl Mixer {
             self.tele.tap.push((frame[0] + frame[1]) * 0.5);
             pk_l = pk_l.max(frame[0].abs());
             pk_r = pk_r.max(frame[1].abs());
+            sq += frame[0] * frame[0] + frame[1] * frame[1];
+            nsq += 2;
         }
+        super::studio::note_output(sq, nsq);
         if let Some(d) = self.cur.as_ref() {
             self.tele.position_bits.store(d.position().to_bits(), Ordering::Relaxed);
             self.tele.duration_bits.store(d.duration().to_bits(), Ordering::Relaxed);

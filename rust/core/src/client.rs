@@ -387,40 +387,103 @@ pub(crate) async fn http_download_to(url: &str, headers: &[HttpHeader], dest_pat
     download_to("GET".into(), url.to_string(), headers.to_vec(), None, dest_path.to_string(), timeout_secs).await
 }
 
+/// Streams the body to `dest_path`. GET downloads are resumable (D3,
+/// 2026-12-18): if the connection drops mid-body and the server takes byte
+/// ranges, up to 3 more requests continue from the last byte written
+/// (`Range` + `If-Range` with the first response's ETag / Last-Modified, so
+/// a changed file restarts instead of being spliced). The transfer rate
+/// follows the user's cap (`dlplus::bandwidth_cap_bps`, D12).
 async fn download_to(method: String, url: String, headers: Vec<HttpHeader>, body: Option<Vec<u8>>, dest_path: String, timeout_secs: f64) -> CoreResult<HttpDownload> {
-    {
-        use futures_util::StreamExt;
-        use tokio::io::AsyncWriteExt;
-        let mut rq = build(&method, &url, &headers, timeout_secs)?;
-        if let Some(b) = body {
+    use futures_util::StreamExt;
+    use tokio::io::AsyncWriteExt;
+    if let Some(parent) = std::path::Path::new(&dest_path).parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let resumable = method.eq_ignore_ascii_case("GET") && body.is_none();
+    let mut written = 0u64;
+    let mut first: Option<(u16, String, Vec<HttpHeader>)> = None;
+    let mut validator: Option<String> = None;
+    let mut attempt = 0u32;
+    let started = std::time::Instant::now();
+    loop {
+        let mut hs = headers.clone();
+        if written > 0 {
+            hs.push(HttpHeader { name: "Range".into(), value: format!("bytes={written}-") });
+            if let Some(v) = &validator {
+                hs.push(HttpHeader { name: "If-Range".into(), value: v.clone() });
+            }
+        }
+        let mut rq = build(&method, &url, &hs, timeout_secs)?;
+        if let Some(b) = body.clone() {
             rq = rq.body(b);
         }
-        let r = rq.send().await?;
+        let r = match rq.send().await {
+            Ok(r) => r,
+            Err(e) if written > 0 && attempt < 3 => {
+                attempt += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(500 * attempt as u64)).await;
+                let _ = e;
+                continue;
+            }
+            Err(e) => {
+                let _ = tokio::fs::remove_file(&dest_path).await;
+                return Err(e.into());
+            }
+        };
         let status = r.status().as_u16();
-        let final_url = r.url().to_string();
-        let hdrs = r.headers().iter().filter_map(|(k, v)| Some(HttpHeader { name: k.as_str().to_string(), value: v.to_str().ok()?.to_string() })).collect();
-        if let Some(parent) = std::path::Path::new(&dest_path).parent() {
-            tokio::fs::create_dir_all(parent).await?;
+        let hdrs: Vec<HttpHeader> = r.headers().iter().filter_map(|(k, v)| Some(HttpHeader { name: k.as_str().to_string(), value: v.to_str().ok()?.to_string() })).collect();
+        // A resume answered with the whole file (or a changed one): start over.
+        let append = written > 0 && status == 206;
+        if written > 0 && !append {
+            written = 0;
         }
+        if first.is_none() {
+            let h = |n: &str| hdrs.iter().find(|x| x.name.eq_ignore_ascii_case(n)).map(|x| x.value.clone());
+            let ranges = h("accept-ranges").is_some_and(|v| v.eq_ignore_ascii_case("bytes"));
+            validator = if ranges { h("etag").filter(|e| !e.starts_with("W/")).or_else(|| h("last-modified")) } else { None };
+            first = Some((status, r.url().to_string(), hdrs.clone()));
+        }
+        let can_resume = resumable && validator.is_some() && (200..300).contains(&status);
         let result: CoreResult<u64> = async {
-            let f = tokio::fs::File::create(&dest_path).await?;
+            let f = if append { tokio::fs::OpenOptions::new().append(true).open(&dest_path).await? } else { tokio::fs::File::create(&dest_path).await? };
             let mut w = tokio::io::BufWriter::with_capacity(256 * 1024, f);
             let mut stream = r.bytes_stream();
             let mut n = 0u64;
+            let cap = crate::dlplus::bandwidth_cap_bps();
+            let t0 = std::time::Instant::now();
             while let Some(chunk) = stream.next().await {
                 let chunk = chunk?;
                 n += chunk.len() as u64;
                 w.write_all(&chunk).await?;
+                if cap > 0 {
+                    // Sleep until the average rate is back under the cap.
+                    let ahead = n as f64 / cap as f64 - t0.elapsed().as_secs_f64();
+                    if ahead > 0.02 {
+                        tokio::time::sleep(std::time::Duration::from_secs_f64(ahead.min(2.0))).await;
+                    }
+                }
             }
             w.flush().await?;
             Ok(n)
         }
         .await;
         match result {
-            Ok(bytes) => Ok(HttpDownload { status, headers: hdrs, url: final_url, file_path: dest_path, bytes }),
+            Ok(n) => {
+                written += n;
+                let (st0, url0, h0) = first.take().unwrap_or((status, url.clone(), hdrs));
+                crate::dlplus::note_transfer(written, started.elapsed().as_secs_f64(), attempt);
+                return Ok(HttpDownload { status: if append { st0 } else { status }, headers: h0, url: url0, file_path: dest_path, bytes: written });
+            }
             Err(e) => {
+                let have = tokio::fs::metadata(&dest_path).await.map(|m| m.len()).unwrap_or(0);
+                if can_resume && attempt < 3 && have > 0 {
+                    attempt += 1;
+                    written = have;
+                    tokio::time::sleep(std::time::Duration::from_millis(500 * attempt as u64)).await;
+                    continue;
+                }
                 let _ = tokio::fs::remove_file(&dest_path).await;
-                Err(e)
+                return Err(e);
             }
         }
     }

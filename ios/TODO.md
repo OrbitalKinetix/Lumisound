@@ -1,5 +1,19 @@
 # ios — to do
 
+## 2026-12-18 features
+- [x] New screens (thin, all logic in Rust): Views/Toolbox/SoundStudioViews.swift (EQ Studio, measure, LumiBoost
+      2.0, Lumisound Engine), Views/Toolbox/SocialSyncViews.swift (EQ gallery, My Profile, Rewind, QR, close
+      friends, Social, Sync Center, Download Settings); linked from the Toolbox
+- [x] Artwork slides back everywhere (PanningArtwork slot budget from devprofile, SlidingCollage, list rows)
+- [x] PresenceService heartbeat now built by the core (`presence_heartbeat`)
+- [x] SoundLabService.apply → SoundPlus.apply (Studio + boost shares); 5 s tick: dose + watchdog
+- [x] Sync: device registration, vault key restore, sync2 pull on live sync_changed, device_revoked → sign out
+- [ ] Folder grid tiles still don't slide (their badge is baked into the bitmap) — split badge into an overlay
+- [ ] Fast-scroll pause for slides: today the slot budget bounds the cost; pausing during flings would save more
+- [ ] Listen Along / Duo Mix / Moments / Handoff have core + bridge but no screens yet (Now Playing integration)
+- [ ] Swift files were not type-checked locally (no swiftc here): CI is the first compile — read every error
+
+
 ## Written 2026-12-14 on the Gentoo PC — checked 2026-12-15 on Linux, CI build next
 - [x] LiveActivityManager.swift: hung-executor watchdog (an ActivityKit call stuck > 15 s no longer blocks
       every later update; generation counter stops the old drain; counter `executor_stuck`)

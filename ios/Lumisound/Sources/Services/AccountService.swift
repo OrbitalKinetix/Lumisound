@@ -158,6 +158,19 @@ final class AccountService: ObservableObject {
         live.onSyncChangedEvent = { [weak self, weak library] in
             guard let self, let library else { return }
             self.handleLiveSyncChanged(library: library)
+            // Per-record sync (EQ Studio, LumiBoost per output, Sound Profiles…).
+            Task { @MainActor in _ = await sync2Pull(); SoundPlus.apply() }
+        }
+        live.onDeviceRevoked = { [weak self] in
+            Task { @MainActor in await self?.logout() }
+        }
+        // This device in the account's device list; the vault key back in memory.
+        if let key = KeychainTokenStore.get(account: "lumi_vault_key") { _ = sync2VaultRestoreKey(keyHex: key) }
+        Task { @MainActor in
+            _ = await sync2RegisterDevice(name: UIDevice.current.name, model: deviceClass().modelIdentifier, platform: "ios")
+            _ = await sync2Flush()
+            _ = await sync2Pull()
+            SoundPlus.apply()
         }
         live.onNotificationEvent = { [weak self] in
             guard let self else { return }

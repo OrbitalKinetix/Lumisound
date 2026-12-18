@@ -28,6 +28,9 @@ pub enum Shape {
 }
 
 impl Biquad {
+    /// Silent, stateless (a placeholder in fixed-size banks).
+    pub const ZERO: Biquad = Biquad { b0: 0.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0, z1: [0.0; 2], z2: [0.0; 2] };
+
     /// RBJ cookbook filter at `freq` Hz with `gain_db`, Q≈1.0 (shelves S=1).
     pub fn new(shape: Shape, freq: f32, gain_db: f32, q: f32, rate: f32) -> Self {
         let f = freq.min(rate * 0.45);

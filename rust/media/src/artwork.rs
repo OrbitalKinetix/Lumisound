@@ -243,3 +243,51 @@ mod tests {
         assert!(c[0] > 100, "top row should be content after trimming, got {c:?}");
     }
 }
+
+
+/// Two accent colours for a profile theme: k-means (k = 5, 8 rounds) over a
+/// 48 px thumbnail, weighted toward vivid pixels; the biggest vivid cluster,
+/// then the most different second one. Near-black / near-white / grey
+/// pixels count less, so a cover on a white background still gives a colour.
+pub fn palette2(bytes: &[u8]) -> Option<([u8; 3], [u8; 3])> {
+    let img = image::load_from_memory(bytes).ok()?.resize(48, 48, FilterType::Triangle).to_rgb8();
+    let px: Vec<[f32; 3]> = img.pixels().map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect();
+    if px.is_empty() {
+        return None;
+    }
+    let vivid = |c: &[f32; 3]| {
+        let (mx, mn) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+        let sat = if mx > 0.0 { (mx - mn) / mx } else { 0.0 };
+        let light = mx / 255.0;
+        0.15 + sat * (1.0 - (light - 0.6).abs())
+    };
+    let k = 5;
+    let mut cents: Vec<[f32; 3]> = (0..k).map(|i| px[i * px.len() / k]).collect();
+    let mut weight = vec![0f32; k];
+    for _ in 0..8 {
+        let mut sum = vec![[0f32; 3]; k];
+        weight = vec![0f32; k];
+        for p in &px {
+            let w = vivid(p);
+            let j = (0..k).min_by(|a, b| dist(p, &cents[*a]).total_cmp(&dist(p, &cents[*b]))).unwrap_or(0);
+            for c in 0..3 {
+                sum[j][c] += p[c] * w;
+            }
+            weight[j] += w;
+        }
+        for j in 0..k {
+            if weight[j] > 0.0 {
+                cents[j] = [sum[j][0] / weight[j], sum[j][1] / weight[j], sum[j][2] / weight[j]];
+            }
+        }
+    }
+    let score = |j: usize| weight[j] * vivid(&cents[j]);
+    let first = (0..k).max_by(|a, b| score(*a).total_cmp(&score(*b)))?;
+    let second = (0..k).filter(|j| *j != first).max_by(|a, b| (score(*a) * dist(&cents[*a], &cents[first]).sqrt()).total_cmp(&(score(*b) * dist(&cents[*b], &cents[first]).sqrt())))?;
+    let to = |c: [f32; 3]| [c[0].round().clamp(0.0, 255.0) as u8, c[1].round().clamp(0.0, 255.0) as u8, c[2].round().clamp(0.0, 255.0) as u8];
+    Some((to(cents[first]), to(cents[second])))
+}
+
+fn dist(a: &[f32; 3], b: &[f32; 3]) -> f32 {
+    (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)
+}

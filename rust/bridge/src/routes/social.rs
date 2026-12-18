@@ -114,7 +114,7 @@ fn now_utc_iso() -> String {
     format!("{}+00:00", crate::db::py_iso(&Utc::now().naive_utc()))
 }
 
-async fn blocked(st: &AppState, a: &str, b: &str) -> ApiResult<bool> {
+pub(crate) async fn blocked(st: &AppState, a: &str, b: &str) -> ApiResult<bool> {
     let r: Option<i32> = sqlx::query_scalar(
         "SELECT 1 FROM ios_social_blocks WHERE (user_id = $1 AND blocked_id = $2) OR (user_id = $2 AND blocked_id = $1) LIMIT 1",
     )
@@ -125,12 +125,12 @@ async fn blocked(st: &AppState, a: &str, b: &str) -> ApiResult<bool> {
     Ok(r.is_some())
 }
 
-async fn is_friend(st: &AppState, a: &str, b: &str) -> ApiResult<bool> {
+pub(crate) async fn is_friend(st: &AppState, a: &str, b: &str) -> ApiResult<bool> {
     let r: Option<i32> = sqlx::query_scalar("SELECT 1 FROM ios_social_friends WHERE user_id = $1 AND friend_id = $2").bind(a).bind(b).fetch_optional(&st.db).await?;
     Ok(r.is_some())
 }
 
-async fn display_name(st: &AppState, id: &str) -> String {
+pub(crate) async fn display_name(st: &AppState, id: &str) -> String {
     let r: Option<(String, Option<String>)> =
         sqlx::query_as("SELECT username, display_name FROM ios_users WHERE id = $1").bind(id).fetch_optional(&st.db).await.unwrap_or(None);
     r.map(|(u, d)| d.filter(|d| !d.is_empty()).unwrap_or(u)).unwrap_or_else(|| "Someone".into())
@@ -1166,6 +1166,11 @@ struct PresenceBody {
     now_playing_artwork_url: Option<String>,
     #[serde(default)]
     going_offline: bool,
+    /// Listen Along (2026-12-18): what and where in it (all optional; older apps send none).
+    track_url: Option<String>,
+    source_track_id: Option<String>,
+    position_secs: Option<f64>,
+    duration_secs: Option<f64>,
 }
 
 async fn update_presence(State(st): State<AppState>, u: User, J(b): J<PresenceBody>) -> ApiResult<Json<Value>> {
@@ -1188,6 +1193,17 @@ async fn update_presence(State(st): State<AppState>, u: User, J(b): J<PresenceBo
     .bind(&b.now_playing_artist)
     .bind(&b.now_playing_artwork_url)
     .execute(&st.db)
+    .await?;
+    let pos = b.position_secs.filter(|p| p.is_finite() && *p >= 0.0 && *p < 86_400.0);
+    let dur = b.duration_secs.filter(|p| p.is_finite() && *p > 0.0 && *p < 86_400.0);
+    let url = b.track_url.as_deref().filter(|u| u.len() <= 2000 && (u.starts_with("https://") || u.starts_with("http://")));
+    sqlx::query("UPDATE ios_presence_state SET track_url = $2, source_track_id = $3, position_secs = $4, position_at = NOW(), duration_secs = $5 WHERE user_id = $1")
+        .bind(&u.id)
+        .bind(url)
+        .bind(b.source_track_id.as_deref().map(|s| s.chars().take(160).collect::<String>()))
+        .bind(pos)
+        .bind(dur)
+        .execute(&st.db)
     .await?;
     let (st2, uid) = (st.clone(), u.id.clone());
     let ev = json!({"type": "presence", "user_id": u.id, "online": online, "is_playing": playing, "now_playing_title": b.now_playing_title,
@@ -1731,6 +1747,10 @@ async fn insert_room(st: &AppState, user: &str, b: &RoomBody, device_sync: bool)
 
 async fn create_room(State(st): State<AppState>, u: User, J(b): J<RoomBody>) -> ApiResult<Response> {
     let (id, code) = insert_room(&st, &u.id, &b, false).await?;
+    {
+        let (st2, uid, c) = (st.clone(), u.id.clone(), code.clone());
+        tokio::spawn(async move { crate::routes::plus::close_friend_alert(&st2, &uid, "room", &c).await });
+    }
     Ok((StatusCode::CREATED, Json(json!({"id": id, "room_code": code}))).into_response())
 }
 
@@ -1967,6 +1987,8 @@ struct QueueAdd {
 
 async fn add_room_queue(State(st): State<AppState>, u: User, Path(code): Path<String>, J(b): J<QueueAdd>) -> ApiResult<Response> {
     let rid = room_id(&st, &code).await?;
+    // Host rules (2026-12-18): adds per guest, friends-only rooms.
+    crate::routes::plus::room_add_allowed(&st, &code, &rid, &u.id).await?;
     let id = uuid::Uuid::new_v4().to_string();
     sqlx::query("INSERT INTO ios_room_queue (id, room_id, added_by_user_id, track_url, title, artist) VALUES ($1, $2, $3, $4, $5, $6)")
         .bind(&id)
@@ -2188,7 +2210,7 @@ const DROPS_PER_HOUR: i64 = 40;
 fn drop_json(alias: &str) -> String {
     format!(
         "json_build_object('id', d.id, 'kind', d.kind, 'title', d.title, 'artist', d.artist, 'source_track_id', d.source_track_id, \
-         'track_url', d.track_url, 'note', d.note, 'emoji', d.emoji, 'reaction', d.reaction, \
+         'track_url', d.track_url, 'start_secs', d.start_secs, 'note', d.note, 'emoji', d.emoji, 'reaction', d.reaction, \
          'created_at', lumi_iso(d.created_at), 'seen_at', lumi_iso(d.seen_at), \
          '{alias}', json_build_object('user_id', u.id, 'username', u.username, 'display_name', u.display_name, 'avatar_url', u.avatar_url))"
     )
@@ -2210,6 +2232,9 @@ struct DropBody {
     note: Option<String>,
     #[serde(default)]
     emoji: Option<String>,
+    /// Send from a moment (2026-12-18): where the friend's player starts.
+    #[serde(default)]
+    start_secs: Option<f64>,
 }
 
 fn clean(v: Option<String>, max: usize) -> Option<String> {
@@ -2288,6 +2313,13 @@ async fn send_drop(State(st): State<AppState>, u: User, J(b): J<DropBody>) -> Ap
     .bind(&emoji)
     .execute(&st.db)
     .await?;
+    if let Some(start) = b.start_secs.filter(|v| v.is_finite() && *v > 0.0 && *v < 86_400.0) {
+        sqlx::query("UPDATE ios_social_drops SET start_secs = $2 WHERE id = $1").bind(&id).bind(start).execute(&st.db).await?;
+    }
+    {
+        let (st2, uid, t) = (st.clone(), u.id.clone(), title.clone());
+        tokio::spawn(async move { crate::routes::plus::close_friend_alert(&st2, &uid, "drop", &t).await });
+    }
     let name = display_name(&st, &u.id).await;
     if kind == "song" {
         let body = match &note {

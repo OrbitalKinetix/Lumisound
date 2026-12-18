@@ -152,11 +152,25 @@ pub struct LumiBoost {
     target: f32,
     step: f32,
     route: BoostRoute,
+    /// Listener's band shares (× the route profile), LumiBoost 2.0.
+    user_share: [f32; BANDS],
     harmonics: f32,
     attack: f32,
     release: f32,
     /// Smallest band gain reduction this buffer, dB (for the meter).
     pub reduction_db: f32,
+    /// The same per band (LumiBoost 2.0 per-band meter).
+    band_red: [f32; BANDS],
+}
+
+/// Per-band gain reduction of the last buffer (dB ≤ 0): sub, bass, mids,
+/// presence, air.
+static BAND_METER: [std::sync::atomic::AtomicU32; BANDS] = [const { std::sync::atomic::AtomicU32::new(0) }; BANDS];
+
+/// LumiBoost 2.0 meter: how hard each band is being held back right now.
+#[uniffi::export]
+pub fn boost_band_meter() -> Vec<f32> {
+    BAND_METER.iter().map(|a| f32::from_bits(a.load(std::sync::atomic::Ordering::Relaxed))).collect()
 }
 
 fn db(x: f32) -> f32 {
@@ -198,13 +212,25 @@ impl LumiBoost {
             target: 0.0,
             step: 0.0,
             route: BoostRoute::Headphones,
+            user_share: [1.0; BANDS],
             harmonics: 0.0,
             attack: 1.0 - (-1.0 / (t.attack_ms.max(1.0) / 1000.0 * rate)).exp(),
             release: 1.0 - (-1.0 / (t.release_ms.max(1.0) / 1000.0 * rate)).exp(),
             reduction_db: 0.0,
+            band_red: [0.0; BANDS],
         };
         b.set_route(BoostRoute::Headphones);
         b
+    }
+
+    /// Band shares chosen by the listener (each × the route's own share).
+    pub fn set_shares(&mut self, shares: [f32; BANDS]) {
+        self.user_share = shares.map(|s| if s.is_finite() { s.clamp(0.0, 1.5) } else { 1.0 });
+        self.set_route(self.route);
+    }
+
+    pub fn shares(&self) -> [f32; BANDS] {
+        self.user_share
     }
 
     pub fn route(&self) -> BoostRoute {
@@ -224,8 +250,8 @@ impl LumiBoost {
     pub fn set_route(&mut self, route: BoostRoute) {
         self.route = route;
         let (bands, harm) = route_profile(route);
-        for (b, (share, ceiling, peak)) in self.bands.iter_mut().zip(bands) {
-            b.share = share;
+        for ((b, (share, ceiling, peak)), u) in self.bands.iter_mut().zip(bands).zip(self.user_share) {
+            b.share = (share * u).clamp(0.0, 1.2);
             b.ceiling = db(ceiling + self.lift);
             b.peak = db(peak);
         }
@@ -292,7 +318,12 @@ impl LumiBoost {
         for (k, g) in gains.iter_mut().enumerate() {
             *g = self.band_gain(k, (band[k][0] * band[k][0] + band[k][1] * band[k][1]) * 0.5);
         }
-        let reduction = (0..BANDS).map(|k| 20.0 * gains[k].max(1e-6).log10() - self.amount * self.bands[k].share).fold(0f32, f32::min);
+        let mut reduction = 0f32;
+        for ((g, b), red) in gains.iter().zip(&self.bands).zip(&mut self.band_red) {
+            let d = 20.0 * g.max(1e-6).log10() - self.amount * b.share;
+            *red = red.min(d);
+            reduction = reduction.min(d);
+        }
         self.reduction_db = self.reduction_db.min(reduction);
         // Harmonic bass (speaker / wireless): asymmetric saturation of the
         // sub band makes 2nd and 3rd harmonics, band-passed into the range
@@ -321,6 +352,10 @@ impl LumiBoost {
     pub fn take_reduction(&mut self) -> f32 {
         let r = self.reduction_db;
         self.reduction_db = 0.0;
+        for (m, b) in BAND_METER.iter().zip(&mut self.band_red) {
+            m.store(b.min(0.0).to_bits(), std::sync::atomic::Ordering::Relaxed);
+            *b = 0.0;
+        }
         r
     }
 }

@@ -82,44 +82,20 @@ final class PresenceService: ObservableObject {
     /// simply stops sending heartbeats.
     func sendGoingOffline(account: AccountService) {
         guard account.isLoggedIn else { return }
-        struct Body: Encodable {
-            let is_playing = false
-            let now_playing_title: String? = nil
-            let now_playing_artist: String? = nil
-            let going_offline = true
-        }
-        Task { [weak account] in
-            guard let account else { return }
-            _ = try? await account.makeRequest("/api/social/presence", method: "POST", body: Body())
-        }
+        Task { _ = await presenceHeartbeat(now: PresenceNow(songId: nil, isPlaying: false, title: nil, artist: nil, artworkUrl: nil, sourceTrackId: nil, trackUrl: nil, positionSecs: nil, durationSecs: nil, goingOffline: true)) }
     }
 
+    /// The body is built in the core (social2.rs `presence_body`): vault
+    /// songs never leave the phone, and the position rides along for
+    /// Listen Along. Best effort, silent on failure (it runs on a timer).
     private func sendHeartbeat(account: AccountService, player: AudioPlayerManager) async {
-        struct Body: Encodable {
-            let is_playing: Bool
-            let now_playing_title: String?
-            let now_playing_artist: String?
-            let now_playing_artwork_url: String?
-            let going_offline: Bool = false
-        }
         let song = player.currentSong
-        let body = Body(
-            is_playing: player.isPlaying && song != nil,
-            now_playing_title: song?.title,
-            now_playing_artist: (song?.artist.isEmpty ?? true) ? nil : song?.artist,
-            // Deterministic from sourceTrackID alone — no file I/O, no
-            // network fetch here (see Song.youtubeThumbnailURL). `nil` for
-            // non-YouTube sources/local imports, same as title/artist are
-            // `nil` while nothing's playing.
-            now_playing_artwork_url: song?.youtubeThumbnailURL?.absoluteString
-        )
-        do {
-            _ = try await account.makeRequest("/api/social/presence", method: "POST", body: body)
-        } catch {
-            // Silent — same "don't spam logs/interrupt playback" reasoning as
-            // AccountService+Avatar's pushPlaybackState, since this fires
-            // repeatedly on a timer regardless of network state.
-        }
+        let remote = song?.url.flatMap { ($0.scheme == "https" || $0.scheme == "http") ? $0.absoluteString : nil }
+        _ = await presenceHeartbeat(now: PresenceNow(
+            songId: song?.id, isPlaying: player.isPlaying && song != nil, title: song?.title,
+            artist: (song?.artist.isEmpty ?? true) ? nil : song?.artist,
+            artworkUrl: song?.youtubeThumbnailURL?.absoluteString, sourceTrackId: song?.sourceTrackID, trackUrl: remote,
+            positionSecs: song == nil ? nil : player.position, durationSecs: song == nil ? nil : player.duration, goingOffline: false))
     }
 
     // MARK: - Friends' presence (batched)
