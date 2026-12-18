@@ -16,6 +16,7 @@ back to the commit titles, so write them here.
 ## Unreleased
 
 ### Added
+- [watchOS] Every iOS release now also has a Lumisound-Watch IPA with the Apple Watch app inside: sideload it instead of the normal IPA, then install Lumisound on your watch from the Watch app on your iPhone (experimental).
 - [RPC] Linux: installs as an OpenRC user service on OpenRC systems (Gentoo, Alpine, Artix), so it starts when you sign in and is restarted if it ever stops. systemd systems keep the systemd service.
 - [iOS] Switching to another version of a song (remix, live, sped up…) while it plays carries on from the same point in the music.
 - [iOS] Mix chapters now show on the Lock Screen Live Activity and widgets, and on your Discord status: the chapter playing is the main line, with the mix under it.

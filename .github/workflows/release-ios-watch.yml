@@ -1,0 +1,202 @@
+name: Release iOS + Watch IPA
+
+# Adds a second asset to every iOS release: Lumisound-Watch-<version>.ipa, the
+# iPhone app with the Apple Watch app embedded in Watch/. A watch app can only be
+# installed that way (sideload the iPhone IPA, then Watch app on the iPhone ->
+# Available Apps -> Install); the standalone watch/v* IPA can't go on a watch.
+#
+# The normal Lumisound-<version>.ipa stays watch-free (see ios/project.yml) and is
+# built by release-ios.yml; this workflow runs beside it, waits for that release,
+# then embeds the watch app and re-signs everything ad-hoc. If it fails, the
+# normal release is untouched. Run it by hand for an existing release with the
+# `tag` input (e.g. ios/v2.0.0.89).
+
+on:
+  push:
+    tags:
+      - 'ios/v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing iOS release tag to add the watch IPA to (e.g. ios/v2.0.0.89)'
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  watch-bundle:
+    name: Build iPhone + Watch IPA
+    runs-on: ${{ fromJSON(github.run_attempt) >= 3 && 'macos-15-intel' || fromJSON(github.run_attempt) == 2 && 'macos-15' || 'macos-latest' }}
+
+    steps:
+      - name: Resolve tag
+        id: version
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          case "$TAG" in ios/v*) ;; *) echo "::error::not an ios/v* tag: $TAG"; exit 1;; esac
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#ios/v}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the release's commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.version.outputs.tag }}
+          fetch-depth: 0
+
+      - name: Continue building after errors
+        run: defaults write com.apple.dt.Xcode IDEBuildingContinueBuildingAfterErrors -bool YES
+
+      # The watch app's CFBundleShortVersionString / CFBundleVersion must equal the
+      # iPhone app's or the Watch app on the phone refuses to install it. Both come
+      # from these two project.yml settings, stamped the same way release-ios does.
+      - name: Stamp version into project.yml
+        run: |
+          sed -i '' "s/MARKETING_VERSION: \".*\"/MARKETING_VERSION: \"${{ steps.version.outputs.version }}\"/" ios/project.yml
+          grep -E 'MARKETING_VERSION|CURRENT_PROJECT_VERSION' ios/project.yml | head -2
+
+      - name: Select Xcode
+        run: |
+          XCODE=$(ls /Applications | grep '^Xcode' | sort -rV | head -1)
+          sudo xcode-select -s "/Applications/$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: rust-core-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-core-${{ runner.os }}-
+
+      # Rust app core for watchOS (arm64_32 covers Series 4-8 and SE; arm64 Series 9+/Ultra 2).
+      - name: Build Rust core
+        env:
+          PLATFORMS: "ios watchos"
+        run: ios/scripts/build-core.sh
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Archive watch app
+        working-directory: ios
+        run: |
+          mkdir -p build
+          xcodebuild archive \
+            -project Lumisound.xcodeproj \
+            -scheme LumisoundWatch \
+            -configuration Release \
+            -destination 'generic/platform=watchOS' \
+            -archivePath build/LumisoundWatch.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            SKIP_INSTALL=NO 2>&1 | tee /tmp/xcodebuild.log | tail -25
+          if grep -q "error:" /tmp/xcodebuild.log; then
+            echo "--- Compiler errors ---"; grep "error:" /tmp/xcodebuild.log | sort -u
+          fi
+          WATCH_APP=$(find build/LumisoundWatch.xcarchive/Products -name "*.app" -maxdepth 3 | head -1)
+          [ -n "$WATCH_APP" ] || { echo "::error::watch archive produced no .app"; exit 1; }
+          echo "WATCH_APP=$PWD/$WATCH_APP" >> "$GITHUB_ENV"
+          lipo -info "$WATCH_APP/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$WATCH_APP/Info.plist")"
+
+      - name: Upload full xcodebuild log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: /tmp/xcodebuild.log
+          retention-days: 14
+
+      # release-ios.yml builds the phone IPA in parallel; wait (up to ~75 min) for it.
+      - name: Wait for the iPhone IPA
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          IPA="Lumisound-${{ steps.version.outputs.version }}.ipa"
+          mkdir -p /tmp/phone
+          for i in $(seq 1 90); do
+            if gh release download "$TAG" -p "$IPA" -D /tmp/phone --clobber 2>/dev/null; then
+              echo "Got $IPA"; exit 0
+            fi
+            echo "waiting for $IPA on $TAG ($i/90)"; sleep 50
+          done
+          echo "::error::$IPA never appeared on $TAG"; exit 1
+
+      - name: Embed watch app and ad-hoc sign
+        working-directory: ios
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          rm -rf /tmp/bundle && mkdir -p /tmp/bundle
+          (cd /tmp/bundle && unzip -q "/tmp/phone/Lumisound-$VERSION.ipa")
+          APP=$(find /tmp/bundle/Payload -maxdepth 1 -name "*.app" | head -1)
+          mkdir -p "$APP/Watch"
+          cp -R "$WATCH_APP" "$APP/Watch/"
+          W="$APP/Watch/$(basename "$WATCH_APP")"
+
+          pv() { /usr/libexec/PlistBuddy -c "Print :$1" "$2"; }
+          fail=0
+          [ "$(pv CFBundleShortVersionString "$APP/Info.plist")" = "$(pv CFBundleShortVersionString "$W/Info.plist")" ] \
+            || { echo "::error::watch/phone CFBundleShortVersionString differ"; fail=1; }
+          [ "$(pv CFBundleVersion "$APP/Info.plist")" = "$(pv CFBundleVersion "$W/Info.plist")" ] \
+            || { echo "::error::watch/phone CFBundleVersion differ"; fail=1; }
+          [ "$(pv WKCompanionAppBundleIdentifier "$W/Info.plist")" = "$(pv CFBundleIdentifier "$APP/Info.plist")" ] \
+            || { echo "::error::WKCompanionAppBundleIdentifier != phone bundle id"; fail=1; }
+          case "$(pv CFBundleIdentifier "$W/Info.plist")" in "$(pv CFBundleIdentifier "$APP/Info.plist")".*) ;;
+            *) echo "::error::watch bundle id not prefixed by the phone's"; fail=1;; esac
+          [ -d "$W/PlugIns" ] && ls "$W/PlugIns"
+          [ $fail -eq 0 ] || exit 1
+
+          # Inner code first: phone frameworks, PlugIns, Watch app (+ its widget), then the app.
+          sh scripts/adhoc-sign.sh "$APP" scripts/adhoc/AppGroup.adhoc.entitlements
+          for b in "$W" "$W"/PlugIns/*.appex; do
+            [ -d "$b" ] || continue
+            codesign -d --entitlements :- "$b" 2>/dev/null | grep -q group.com.lumisound.ios \
+              || { echo "::error::App Group missing from $b"; exit 1; }
+            echo "ok: $(basename "$b")"
+          done
+
+          OUT="$PWD/build/Lumisound-Watch-$VERSION.ipa"
+          (cd /tmp/bundle && zip -qr "$OUT" Payload -x "*.DS_Store")
+          echo "IPA_OUT=$OUT" >> "$GITHUB_ENV"
+          du -sh "$OUT"
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          gh release upload "$TAG" "$IPA_OUT" --clobber
+          NOTES=$(gh release view "$TAG" --json body -q .body)
+          if ! printf '%s' "$NOTES" | grep -q 'Lumisound-Watch-'; then
+            gh release edit "$TAG" --notes "$(printf '%s\n\n**Apple Watch (experimental):** `%s` is the same app with the watch app inside. Sideload it with Sideloadly instead of the normal IPA (the log must not say the watch app was stripped), then on the iPhone open Watch -> My Watch -> Available Apps -> Lumisound -> Install. With a free Apple ID the watch may refuse it, since the profile only registers the iPhone.' "$NOTES" "$(basename "$IPA_OUT")")"
+          fi
+
+      - name: Verify the uploaded IPA
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          rm -rf /tmp/verify && mkdir -p /tmp/verify && cd /tmp/verify
+          gh release download "${{ steps.version.outputs.tag }}" -R "$GITHUB_REPOSITORY" -p "$(basename "$IPA_OUT")"
+          unzip -q ./*.ipa
+          APP=$(find Payload -maxdepth 1 -name "*.app" | head -1)
+          fail=0
+          for b in "$APP" "$APP"/PlugIns/*.appex "$APP"/Watch/*.app "$APP"/Watch/*.app/PlugIns/*.appex; do
+            [ -d "$b" ] || continue
+            codesign --verify --strict "$b" || { echo "::error::unsigned: $b"; fail=1; }
+            codesign -d --entitlements :- "$b" 2>/dev/null | grep -q group.com.lumisound.ios \
+              || { echo "::error::no App Group: $b"; fail=1; }
+            echo "checked $b"
+          done
+          ls "$APP/Watch" || { echo "::error::no Watch/ in IPA"; fail=1; }
+          exit $fail
