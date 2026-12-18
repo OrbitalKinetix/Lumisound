@@ -286,3 +286,15 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 ## 2026-12-15
 - [x] yt-dlp runs with MALLOC_ARENA_MAX=2, no .pyc, nice 5 (not idle: a listener is waiting).
 
+
+## 2026-12-18 — deno-jsc-cache (yt-dlp JS challenge, Rust)
+- [x] `tools/deno-jsc-cache` (copy in musicsplit-bots/track-downloader/deno-jsc-cache; keep both the same) is installed
+      as `deno`; the real one is /usr/local/lib/deno/deno. yt-dlp re-parses the 2.5-3.5 MB YouTube player on every
+      run and ships its preprocessed-player cache switched off; the shim caches the preprocessed player per
+      sha256(solver + player) (8 kept, ~4.5 MB each, /root/.cache/deno-jsc-cache) and sends
+      `{"type":"preprocessed"}` on later runs. Per lookup: ~4.1 s CPU / ~335 MB peak -> ~1.0 s / ~132 MB; answers
+      identical (checked against raw solves). A failing cached run drops the entry and solves from the raw player.
+- [x] Hits are padded to the raw solve time (stored in the entry header): YouTube 403s a stream URL fetched too soon
+      after its player request (hit + immediate fetch failed ~half the time; padded: 8/8 OK). `JSC_HIT_PAD=0` disables.
+- [ ] When yt-dlp changes its EJS stdin format (`jsc.default({...})`), the shim falls back to plain deno by itself;
+      check `deno-jsc-cache` still caches after a yt-dlp-ejs major update (look for files in the cache dir).

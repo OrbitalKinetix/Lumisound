@@ -4,6 +4,14 @@
 # fpcalc, plus Demucs (htdemucs) for stem separation and the whisper + MDX vocal models
 # Aria Lyrics runs (whisper.cpp itself is linked into the bridge binary). No Python application
 # code runs in it; the bridge only spawns these tools.
+# deno-jsc-cache (Rust, tools/deno-jsc-cache): stands in for deno for yt-dlp's
+# YouTube JS-challenge solver and caches the preprocessed player per player build.
+FROM rust:1-bookworm AS jsc
+WORKDIR /jsc
+COPY tools/deno-jsc-cache ./
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    cargo build --release --locked && cargo test --release --locked && cp target/release/deno-jsc-cache /deno-jsc-cache
+
 FROM rust:1-bookworm AS build
 # whisper.cpp (Aria Lyrics, linked through whisper-rs) needs CMake + Clang.
 RUN apt-get update && apt-get install -y --no-install-recommends cmake clang libclang-dev && rm -rf /var/lib/apt/lists/*
@@ -64,6 +72,13 @@ ENV ORT_DYLIB_PATH=/usr/local/lib/libonnxruntime.so
 WORKDIR /app
 COPY --from=build /lumisound-bridge /usr/local/bin/lumisound-bridge
 COPY bridge/schema.sql /app/schema.sql
+# yt-dlp's challenge runs go through deno-jsc-cache (1.0 s CPU / ~130 MB instead of
+# ~4 s / ~335 MB per lookup once a player is cached; measured 2026-12-18). The
+# real deno moves to /usr/local/lib/deno/deno; anything but a solver call is
+# passed straight to it. Cache: /root/.cache/deno-jsc-cache (8 players, ~40 MB).
+COPY --from=jsc /deno-jsc-cache /usr/local/bin/deno-jsc-cache
+RUN mkdir -p /usr/local/lib/deno && mv /usr/local/bin/deno /usr/local/lib/deno/deno \
+    && ln -s deno-jsc-cache /usr/local/bin/deno && deno --version | grep -q '^deno '
 ENV RUST_LOG=info
 EXPOSE 8002
 CMD ["lumisound-bridge"]

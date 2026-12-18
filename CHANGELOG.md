@@ -67,6 +67,7 @@ back to the commit titles, so write them here.
 - [RPC] Works with Serein and other third-party Discord apps, including Flatpak installs.
 
 ### Changed
+- YouTube songs take much less of the server's CPU and memory to start: the bridge keeps YouTube's prepared player script and reuses it instead of rebuilding it for every song.
 - Starting YouTube songs uses less memory on the server, leaving more room for everything else.
 - Songs with no cover art stop being looked up again every few minutes; the app checks less and less often, which saves data and battery.
 - One person downloading a huge batch no longer holds up everyone else's downloads.

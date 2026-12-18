@@ -1,0 +1,20 @@
+[package]
+name = "deno-jsc-cache"
+version = "1.0.0"
+edition = "2024"
+description = "Stands in for deno for yt-dlp's YouTube JS-challenge solver and caches the preprocessed player"
+publish = false
+
+# Standalone (own lock file): the Docker images build it in a small stage of its own.
+[workspace]
+
+[dependencies]
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
