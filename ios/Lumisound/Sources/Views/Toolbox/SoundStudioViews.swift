@@ -294,7 +294,7 @@ struct SweepMeasureView: View {
             recording.append(UnsafeBufferPointer(start: d, count: Int(b.frameLength)))
         }
         do { try engine.start() } catch { self.error = "Couldn't start the measurement."; return }
-        player.scheduleBuffer(buf, at: nil)
+        player.scheduleBuffer(buf, at: nil, options: [], completionHandler: nil)
         player.play()
         try? await Task.sleep(for: .seconds(Double(secs) + 1.2))
         input.removeTap(onBus: 0)

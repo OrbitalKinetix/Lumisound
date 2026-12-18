@@ -80,7 +80,7 @@ struct ProfilePlusView: View {
                     }
                     ForEach(s.topArtists.prefix(5), id: \.artist) { a in LKRow(icon: "music.mic", tint: .pink, title: a.artist, value: "\(a.plays)", chevron: false) }
                 }
-                LKLink(icon: "gift", tint: .pink, title: "Rewind", subtitle: "Your month and year in music") { RewindView() }
+                LKLink(icon: "gift", tint: .pink, title: "Rewind", subtitle: "Your month and year in music") { ProfileRewindView() }
             }
             if let me {
                 LKCard(title: "Who sees what", footer: "Friends, close friends or only you — per section.") {
@@ -141,7 +141,7 @@ extension ProfileEdit {
     }
 }
 
-struct RewindView: View {
+struct ProfileRewindView: View {
     @State private var period = rewindPeriods(nowUnix: Date().timeIntervalSince1970).first ?? ""
     @State private var stats: ListenStats?
     var body: some View {

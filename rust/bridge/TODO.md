@@ -310,3 +310,5 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
       after its player request (hit + immediate fetch failed ~half the time; padded: 8/8 OK). `JSC_HIT_PAD=0` disables.
 - [ ] When yt-dlp changes its EJS stdin format (`jsc.default({...})`), the shim falls back to plain deno by itself;
       check `deno-jsc-cache` still caches after a yt-dlp-ejs major update (look for files in the cache dir).
+
+- 2026-12-18: the new device list and export/import routes live under `/user/sync2/devices*`, `/user/sync2/export` and `/user/sync2/import`. The older `/user/devices` (push tokens, playback transfer) and `/user/export` keep their routes and formats; axum panics at startup if two routes overlap.

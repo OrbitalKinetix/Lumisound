@@ -681,7 +681,7 @@ pub struct DeviceRegisterResult {
 pub async fn sync2_register_device(name: String, model: String, platform: String) -> DeviceRegisterResult {
     let model = if model.is_empty() { crate::bugreport::model_name(&crate::devprofile::device_class().model_identifier) } else { model };
     let body = serde_json::to_vec(&json!({"device_id": sync_device_id(), "name": name, "model": model, "platform": platform})).ok();
-    match crate::on_rt(async move { crate::bridge::call("POST", "/user/devices/register", body, 15.0).await }).await {
+    match crate::on_rt(async move { crate::bridge::call("POST", "/user/sync2/devices/register", body, 15.0).await }).await {
         Ok((200, b)) => {
             let v: Value = serde_json::from_slice(&b).unwrap_or(Value::Null);
             DeviceRegisterResult { ok: true, new_device: v["new"].as_bool().unwrap_or(false), signed_out: false }
@@ -694,7 +694,7 @@ pub async fn sync2_register_device(name: String, model: String, platform: String
 #[uniffi::export]
 pub async fn sync2_devices() -> Vec<AccountDevice> {
     let me = sync_device_id();
-    let Ok((200, b)) = crate::on_rt(async { crate::bridge::call("GET", "/user/devices", None, 15.0).await }).await else { return Vec::new() };
+    let Ok((200, b)) = crate::on_rt(async { crate::bridge::call("GET", "/user/sync2/devices", None, 15.0).await }).await else { return Vec::new() };
     let v: Vec<Value> = serde_json::from_slice(&b).unwrap_or_default();
     v.into_iter()
         .map(|d| AccountDevice {
@@ -711,7 +711,7 @@ pub async fn sync2_devices() -> Vec<AccountDevice> {
 
 #[uniffi::export]
 pub async fn sync2_device_rename(device_id: String, name: String) -> bool {
-    let path = format!("/user/devices/{}", urlencoding::encode(&device_id));
+    let path = format!("/user/sync2/devices/{}", urlencoding::encode(&device_id));
     let body = serde_json::to_vec(&json!({"name": name})).ok();
     matches!(crate::on_rt(async move { crate::bridge::call("PUT", &path, body, 15.0).await }).await, Ok((200, _)))
 }
@@ -722,7 +722,7 @@ pub async fn sync2_device_sign_out(device_id: String) -> bool {
     if device_id == sync_device_id() {
         return false;
     }
-    let path = format!("/user/devices/{}", urlencoding::encode(&device_id));
+    let path = format!("/user/sync2/devices/{}", urlencoding::encode(&device_id));
     matches!(crate::on_rt(async move { crate::bridge::call("DELETE", &path, None, 15.0).await }).await, Ok((200, _)))
 }
 
@@ -839,7 +839,7 @@ pub fn download_everywhere(source_ids: Vec<String>, on: bool) -> u32 {
 /// a zip at `path`. Returns an error message.
 #[uniffi::export]
 pub async fn account_export(path: String) -> Option<String> {
-    let res = crate::on_rt(async { crate::bridge::call("GET", "/user/export", None, 120.0).await }).await;
+    let res = crate::on_rt(async { crate::bridge::call("GET", "/user/sync2/export", None, 120.0).await }).await;
     let server = match res {
         Ok((200, b)) => b,
         Ok((429, _)) => return Some("You can export a few times a day — try again tomorrow".into()),
@@ -878,7 +878,7 @@ pub async fn account_import(path: String) -> Option<String> {
         return Some("That isn't a Lumisound export".into());
     }
     let body = serde_json::to_vec(&json!({"format": "lumisound-account", "records": v["records"]})).ok();
-    match crate::on_rt(async move { crate::bridge::call("POST", "/user/import", body, 120.0).await }).await {
+    match crate::on_rt(async move { crate::bridge::call("POST", "/user/sync2/import", body, 120.0).await }).await {
         Ok((200, _)) => {}
         Ok((s, _)) => return Some(format!("The server said {s}")),
         Err(e) => return Some(e.to_string()),

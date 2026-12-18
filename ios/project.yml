@@ -52,6 +52,8 @@ targets:
     # Swift sources
     sources:
       - path: Lumisound/Sources
+        # Folder TODO notes are for us, not the app bundle.
+        excludes: [ "**/*.md" ]
       # Shared with LumisoundWidget so both targets agree on the Live
       # Activity's data shape without needing a framework target.
       - path: Shared/LiveActivity/LumisoundActivityAttributes.swift

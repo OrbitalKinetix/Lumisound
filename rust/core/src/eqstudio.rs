@@ -293,7 +293,7 @@ pub async fn eq_gallery_delete(id: String) -> Option<String> {
 // ---- E7 import / export -----------------------------------------------------------------------
 
 #[derive(uniffi::Record, Clone, Debug, PartialEq)]
-pub struct ImportResult {
+pub struct StudioImport {
     pub settings: StudioSettings,
     /// What the file was ("EqualizerAPO / AutoEQ parametric", "GraphicEQ (Wavelet)", …).
     pub format: String,
@@ -309,12 +309,12 @@ fn num_after(words: &[&str], key: &str) -> Option<f32> {
 /// EqualizerAPO / AutoEQ "ParametricEQ.txt", Wavelet/AutoEQ "GraphicEQ:"
 /// lines, or a Lumisound JSON export.
 #[uniffi::export]
-pub fn studio_import(text: String) -> Option<ImportResult> {
+pub fn studio_import(text: String) -> Option<StudioImport> {
     let text: String = text.chars().take(256 * 1024).collect();
     let t = text.trim();
     if t.starts_with('{') {
         let s: StudioSettings = serde_json::from_str(t).ok()?;
-        return Some(ImportResult { settings: clean(s), format: "Lumisound".into(), skipped: 0 });
+        return Some(StudioImport { settings: clean(s), format: "Lumisound".into(), skipped: 0 });
     }
     if let Some(line) = t.lines().find(|l| l.trim_start().to_lowercase().starts_with("graphiceq:")) {
         let pts: Vec<(f32, f32)> = line
@@ -332,7 +332,7 @@ pub fn studio_import(text: String) -> Option<ImportResult> {
         }
         let bands = fit_curve(&pts, 10);
         let s = StudioSettings { enabled: true, bands, ..Default::default() };
-        return Some(ImportResult { settings: clean(s), format: "GraphicEQ (Wavelet)".into(), skipped: 0 });
+        return Some(StudioImport { settings: clean(s), format: "GraphicEQ (Wavelet)".into(), skipped: 0 });
     }
     let mut s = StudioSettings { enabled: true, auto_headroom: true, ..Default::default() };
     let (mut found, mut skipped) = (false, 0u32);
@@ -374,7 +374,7 @@ pub fn studio_import(text: String) -> Option<ImportResult> {
         s.bands.push(StudioBand { kind, ..pk(fc, gain, q) });
         found = true;
     }
-    found.then(|| ImportResult { settings: clean(s), format: "EqualizerAPO / AutoEQ parametric".into(), skipped })
+    found.then(|| StudioImport { settings: clean(s), format: "EqualizerAPO / AutoEQ parametric".into(), skipped })
 }
 
 /// EqualizerAPO text (what AutoEQ, Wavelet's parametric mode, Peace and

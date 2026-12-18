@@ -73,9 +73,9 @@ pub fn routes() -> Router<AppState> {
         .route("/api/social/playlist/{pid}/track/{tid}/like", post(playlist_like))
         .route("/rooms/{code}/rules", get(room_rules_get).put(room_rules_set))
         // sync
-        .route("/user/devices/register", post(device_register))
-        .route("/user/devices", get(devices))
-        .route("/user/devices/{id}", put(device_rename).delete(device_revoke))
+        .route("/user/sync2/devices/register", post(device_register))
+        .route("/user/sync2/devices", get(devices))
+        .route("/user/sync2/devices/{id}", put(device_rename).delete(device_revoke))
         .route("/user/sync2", get(sync_pull).post(sync_push))
         .route("/user/sync2/status", get(sync_status))
         .route("/user/sync2/conflicts", get(conflicts))
@@ -83,8 +83,8 @@ pub fn routes() -> Router<AppState> {
         .route("/user/sync2/snapshots", get(snapshots).post(snapshot_now))
         .route("/user/sync2/snapshots/{id}/restore", post(snapshot_restore))
         .route("/user/handoff", get(handoff_get).put(handoff_put))
-        .route("/user/export", get(export))
-        .route("/user/import", post(import))
+        .route("/user/sync2/export", get(export))
+        .route("/user/sync2/import", post(import))
         // EQ gallery
         .route("/api/eq/presets", get(eq_presets).post(eq_preset_post))
         .route("/api/eq/presets/mine", get(eq_presets_mine))

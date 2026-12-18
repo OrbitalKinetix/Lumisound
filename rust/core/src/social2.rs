@@ -284,7 +284,7 @@ pub struct PinnedPlaylist {
 }
 
 #[derive(uniffi::Record, Clone, Debug, Default, PartialEq)]
-pub struct ProfileView {
+pub struct ProfilePage {
     /// everyone, friend, close, me
     pub relation: String,
     pub display_name: String,
@@ -382,10 +382,10 @@ pub async fn profile_save(edit: ProfileEdit) -> ProfileSaveResult {
 }
 
 #[uniffi::export]
-pub async fn profile_view(user_id: String) -> Option<ProfileView> {
+pub async fn profile_view(user_id: String) -> Option<ProfilePage> {
     let b = call("GET", format!("/api/profile2/user/{}", enc(&user_id)), None).await.ok()?;
     let v: Value = serde_json::from_slice(&b).ok()?;
-    Some(ProfileView {
+    Some(ProfilePage {
         relation: v["relation"].as_str().unwrap_or("everyone").into(),
         display_name: v["display_name"].as_str().unwrap_or("").into(),
         showcase: serde_json::from_value(v["showcase"].clone()).unwrap_or_default(),
