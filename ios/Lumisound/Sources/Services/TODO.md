@@ -10,3 +10,8 @@
 - [x] ArtworkService: image caches sized from the device budget
 - [ ] Convert the rest of PresenceService (friends polling) to core calls
 - [ ] Pass lyrics/chapters into `download_completed` (D6)
+
+## 2026-12-20
+- ArtworkService applies the device budget only when the cache size changes (it re-applied on every freed slide slot).
+- ImageDownsampler redraws decoded thumbnails into one shared sRGB space (`displayReady`) on the decode thread; wide-gamut art keeps its own.
+- `DeviceConditions.freeBytes` is cached (`FreeSpace`, refreshed on a utility queue once a minute; core `diskFreeBytes` statvfs until the first reading).

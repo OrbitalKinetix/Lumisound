@@ -370,3 +370,7 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 - `library_snapshot_save` skips a write when the bytes match the last save to that path.
 - Pre-existing failures to look at: `tests/blend_cloud.rs` bass-swap level hole, `tests/pitch_cloud.rs`
   drum-hit sustain.
+
+## 2026-12-20
+- devprofile: `pan_timing()` (settle / wake delays per tier) and `disk_free_bytes(path)` (statvfs).
+- `perf::tests::sampler_measures_a_busy_thread` is load-sensitive: it fails when other tests out-burn its thread in a parallel run (passes alone). Make it compare against its own process threads only, or mark it serial.

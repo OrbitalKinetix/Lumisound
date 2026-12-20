@@ -610,9 +610,68 @@ pub fn pan_over_budget() -> bool {
     PAN_ACTIVE.load(Relaxed) > pan_limits().0
 }
 
+/// When covers ask for and get back slide slots (milliseconds).
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct PanTiming {
+    /// A cover must stay on screen this long before it asks for a slot:
+    /// rows flicking past during a scroll never start (or stop) a slide.
+    pub settle_ms: u32,
+    /// Freed slots are offered to waiting covers once, this long after the
+    /// last release (scrolling has settled), not once per release: a
+    /// release per row scrolled off used to wake every waiting cover on
+    /// screen (telemetry 2026-12-20, v2.0.0.90 Library stutter).
+    pub wake_ms: u32,
+}
+
+#[uniffi::export]
+pub fn pan_timing() -> PanTiming {
+    match tier() {
+        DeviceTier::Low => PanTiming { settle_ms: 600, wake_ms: 900 },
+        DeviceTier::Mid => PanTiming { settle_ms: 450, wake_ms: 700 },
+        DeviceTier::High | DeviceTier::Ultra => PanTiming { settle_ms: 350, wake_ms: 600 },
+    }
+}
+
+// ---- free space -------------------------------------------------------------------------------
+
+/// Free bytes on the volume holding `path`, from `statvfs`: one quick
+/// syscall, never a round trip to the system's purgeable-space service (the
+/// Foundation "important usage" figure blocked the main thread for up to
+/// 2.5 s). Purgeable space isn't counted, so it errs low. -1 when unknown.
+#[uniffi::export]
+pub fn disk_free_bytes(path: String) -> f64 {
+    #[cfg(unix)]
+    {
+        let Ok(c) = std::ffi::CString::new(path) else { return -1.0 };
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        // SAFETY: `c` is a valid NUL-terminated path and `st` a writable statvfs.
+        if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+            return -1.0;
+        }
+        #[allow(clippy::unnecessary_cast)]
+        let free = st.f_bavail as f64 * st.f_frsize as f64;
+        free
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        -1.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn free_space_and_pan_timing() {
+        let dir = std::env::temp_dir();
+        assert!(disk_free_bytes(dir.to_string_lossy().into_owned()) > 0.0);
+        assert_eq!(disk_free_bytes("/definitely/not/here".into()), -1.0);
+        assert_eq!(disk_free_bytes("bad\0path".into()), -1.0);
+        let t = pan_timing();
+        assert!(t.settle_ms >= 300 && t.wake_ms > t.settle_ms);
+    }
 
     fn calm() -> Inputs {
         Inputs { thermal_raw: 0, low_power: false, foreground: true, battery: 0.8, charging: false, memory_pressure: false, available_mb: Some(2000) }

@@ -71,11 +71,14 @@ enum DeviceConditions {
         return t == .serious || t == .critical
     }
 
-    /// Free space for the app's data in bytes (-1 when unknown).
+    /// Free space for the app's data in bytes (-1 when unknown). Never
+    /// blocks: the "important usage" figure asks the system's purgeable-space
+    /// service and took up to 2.5 s on the main thread (v2.0.0.90 telemetry),
+    /// so it's measured on a background queue at most once a minute. Until
+    /// the first measurement lands, the core's statvfs reading (a single
+    /// syscall, errs low) stands in.
     static var freeBytes: Double {
-        let home = URL(fileURLWithPath: NSHomeDirectory())
-        guard let v = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage else { return -1 }
-        return Double(v)
+        FreeSpace.shared.value()
     }
 
     static var conversion: ConvConditions {
@@ -291,6 +294,37 @@ final class DownloadCenterRunner: ObservableObject {
         }
         let n = enqueue(requests)
         if n > 0 { ToastCenter.shared.show("Added \(n) shared link\(n == 1 ? "" : "s") to Downloads", category: .download, icon: "square.and.arrow.down") }
+    }
+}
+
+/// The cached free-space figure behind `DeviceConditions.freeBytes`.
+final class FreeSpace: @unchecked Sendable {
+    static let shared = FreeSpace()
+    private let lock = NSLock()
+    private var bytes: Double?
+    private var at: TimeInterval = 0
+    private var refreshing = false
+
+    func value() -> Double {
+        let now = Date().timeIntervalSince1970
+        lock.lock()
+        let cached = bytes, stale = now - at > 60, start = stale && !refreshing
+        if start { refreshing = true }
+        lock.unlock()
+        if start {
+            DispatchQueue.global(qos: .utility).async { self.refresh() }
+        }
+        return cached ?? diskFreeBytes(path: NSHomeDirectory())
+    }
+
+    private func refresh() {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        let v = (try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+        lock.lock()
+        if let v { bytes = Double(v) }
+        at = Date().timeIntervalSince1970
+        refreshing = false
+        lock.unlock()
     }
 }
 

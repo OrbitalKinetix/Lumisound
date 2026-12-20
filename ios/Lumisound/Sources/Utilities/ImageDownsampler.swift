@@ -35,7 +35,28 @@ enum ImageDownsampler {
             kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
         ]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) else { return nil }
-        return UIImage(cgImage: cg)
+        return UIImage(cgImage: displayReady(cg))
+    }
+
+    /// One color space object shared by every decoded image.
+    private static let sharedSRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+
+    /// ImageIO keeps each file's embedded ICC profile, so every thumbnail
+    /// came with its own color space object, and Core Animation copied that
+    /// profile on the main thread each time a new cover reached the screen
+    /// (`CGColorSpaceCopyICCData` in v2.0.0.90 telemetry). Redrawn here, on
+    /// the decode thread, into one shared sRGB space in the GPU's native
+    /// BGRA layout. Wide-gamut (Display P3) art and odd formats keep their
+    /// own space; a thumbnail redraw costs well under a millisecond.
+    static func displayReady(_ cg: CGImage) -> CGImage {
+        guard let space = cg.colorSpace, space !== sharedSRGB, space.model == .rgb || space.model == .monochrome,
+              !space.isWideGamutRGB, cg.width > 0, cg.height > 0, cg.width * cg.height <= 2_560_000 else { return cg }
+        let info = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        guard let ctx = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: sharedSRGB, bitmapInfo: info) else { return cg }
+        ctx.interpolationQuality = .none
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        return ctx.makeImage() ?? cg
     }
 
     /// Scales an already-decoded image so its longest side is at most

@@ -446,12 +446,18 @@ final class ArtworkService {
     /// `memoryCache` (e.g. loaded for Now Playing) rather than reporting a
     /// miss — cheap relative to a disk read + decode, and avoids a
     /// placeholder flash for art the app already has decoded.
-    /// Cache sizes from the core's per-iPhone budget (devprofile.rs).
+    /// Cache sizes from the core's per-iPhone budget (devprofile.rs). Only
+    /// touches the caches when the size actually moved (a new limit makes
+    /// NSCache re-check, and possibly evict, everything it holds).
     func applyDeviceBudget() {
         let mb = Int(deviceBudget().imageCacheMb)
+        guard mb != appliedCacheMb else { return }
+        appliedCacheMb = mb
         thumbnailCache.totalCostLimit = mb * 1024 * 1024
         memoryCache.totalCostLimit = max(24, mb * 2 / 5) * 1024 * 1024
     }
+
+    private var appliedCacheMb = -1
 
     func thumbnail(for song: Song, pixelSize: CGFloat) -> UIImage? {
         let key = cacheKey(for: song)

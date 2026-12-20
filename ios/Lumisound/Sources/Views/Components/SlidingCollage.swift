@@ -49,6 +49,13 @@ struct SlidingCollage: View {
         .task(id: quads.map(\.id)) {
             guard !reduceMotion, size >= 1, !quads.isEmpty else { return }
             let px = quads.count > 1 ? size * displayScale / 2 : size * displayScale
+            // Song rows come first: the bitmap is already showing, so the
+            // slide only loads for a tile that stays on screen a moment, and
+            // from the memory cache when it can (each decode otherwise waits
+            // in the same queue as the rows' thumbnails; v2.0.0.90 stutter).
+            let cached = quads.compactMap { ArtworkService.shared.thumbnail(for: $0, pixelSize: px) }
+            if cached.count == quads.count { art = cached; return }
+            try? await Task.sleep(for: .milliseconds(500))
             var loaded: [UIImage] = []
             for s in quads {
                 if Task.isCancelled { return }

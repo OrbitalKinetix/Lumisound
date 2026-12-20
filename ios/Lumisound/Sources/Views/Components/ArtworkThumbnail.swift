@@ -123,6 +123,15 @@ struct ArtworkThumbnail: View {
     /// Accent-tinted gradient with a note glyph — also what shows for a
     /// song that has no artwork at all. Only shimmers while a load is
     /// actually pending.
+    /// The placeholder note at one of a few sizes: every distinct point size
+    /// is a new font instance for CoreText (`size * 0.32` gave a new one per
+    /// cover size, loaded on the main thread as rows scrolled in).
+    private static let glyphSizes: [CGFloat] = [8, 10, 12, 14, 17, 20, 24, 28, 34, 40, 48, 60, 72, 96]
+    static func glyphSize(_ cover: CGFloat) -> CGFloat {
+        let want = cover * 0.32
+        return glyphSizes.min(by: { abs($0 - want) < abs($1 - want) }) ?? 17
+    }
+
     private var placeholder: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .fill(
@@ -133,7 +142,7 @@ struct ArtworkThumbnail: View {
             )
             .overlay {
                 Image(systemName: "music.note")
-                    .font(.system(size: size * 0.32, weight: .medium))
+                    .font(.system(size: Self.glyphSize(size), weight: .medium))
                     .foregroundStyle(AppTheme.dynamicAccent.opacity(0.85))
             }
             .overlay {
