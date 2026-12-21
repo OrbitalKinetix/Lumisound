@@ -31,6 +31,9 @@
 - `Select Xcode` (screenshots) picks the newest Xcode 26+ whose iOS Simulator SDK has an
   installed runtime: the Intel image's Xcode 26.3 had none. Falls back to
   `xcodebuild -downloadPlatform iOS`.
+- That wasn't enough (Intel Xcode 26.3 still offered only "My Mac"), so a `Check iOS Simulator
+  destination` step after XcodeGen tries each Xcode 26+ against `-showdestinations` and
+  prints the ineligible reasons. Not yet proven on Intel.
 
 - Proven on 2.0.0.86 (Intel fallback got Macs at once and built everything) and rolled
   out to Nyxframe, SwarmPanel and PixelBoost on 2026-12-08.

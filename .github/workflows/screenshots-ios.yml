@@ -160,6 +160,28 @@ jobs:
         working-directory: ios
         run: xcodegen generate
 
+      # The scheme must actually offer an iOS Simulator destination: on the
+      # Intel image Xcode 26.3 offered only "My Mac" even with the iOS 26.2
+      # runtime installed. Try each Xcode 26+, newest first, then fall back to
+      # downloading the iOS platform. Prints the ineligible reasons either way.
+      - name: Check iOS Simulator destination
+        working-directory: ios
+        run: |
+          has_sim() { xcodebuild -showdestinations -project Lumisound.xcodeproj -scheme LumisoundScreenshots 2>&1 | tee "$RUNNER_TEMP/dest.txt" | grep -q "platform:iOS Simulator"; }
+          if has_sim; then xcodebuild -version | head -1; exit 0; fi
+          sed -n '/Ineligible/,$p' "$RUNNER_TEMP/dest.txt" | head -20
+          for x in $(ls /Applications | grep -E '^Xcode_?2[6-9]' | grep -v beta | sort -rV); do
+            sudo xcode-select -s "/Applications/$x/Contents/Developer"
+            if has_sim; then echo "Using $x"; exit 0; fi
+            echo "$x: no iOS Simulator destination"
+          done
+          newest=$(ls /Applications | grep -E '^Xcode_?2[6-9]' | grep -v beta | sort -rV | head -1)
+          sudo xcode-select -s "/Applications/$newest/Contents/Developer"
+          echo "Downloading the iOS platform for $newest"
+          sudo xcodebuild -downloadPlatform iOS
+          if has_sim; then exit 0; fi
+          cat "$RUNNER_TEMP/dest.txt"; exit 1
+
       - name: Generate demo library
         run: ios/scripts/screenshots/make-demo-library.sh "$RUNNER_TEMP/demo-library"
 
