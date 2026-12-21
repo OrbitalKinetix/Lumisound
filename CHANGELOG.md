@@ -93,6 +93,7 @@ back to the commit titles, so write them here.
 - [iOS] Your profile is redone: a full-width cover with your picture, name and buttons over it, stat tiles, and Showcase, Listening and Wall as sections of one page with a bar to jump between them. Your own profile shows your listening stats and guestbook approvals right there.
 - [iOS] The buttons at the top of Library, Folders and playlists sit together in the middle of the top bar. Duplicate buttons (a second + and sort) are gone, and the Folders layout switch is in that menu.
 - [iOS] Customize Home moved from the top bar into Home's top card.
+- [iOS] Signed out, the Profile tab asks you to sign in instead of showing a spinner that never stops.
 - [iOS] The Admin Dashboard entry follows what the server says about your account, instead of one account written into the app.
 - [iOS] Upgrades moved out of the Toolbox to the features they upgrade: EQ Studio, LumiBoost 2.0 and the Lumisound Engine are in Advanced Sound Options, Download Settings in Settings → Downloads, profile extras on your profile and in Edit Profile, the challenge, streaks and close friends on the Friends tab, and Sync Center under Account (it replaces Backup History and Active Sessions there). Strata's settings link to them too.
 - [iOS] Album artwork slides again everywhere it's shown — song rows, collages, the library hub and folder covers — tuned per iPhone so scrolling stays smooth at 60 Hz (fewer slides at once on older models, in Low Power Mode, when hot or low on battery).
@@ -114,6 +115,7 @@ back to the commit titles, so write them here.
 - [RPC] "Update available" notices now link to the download on the Xenus apps site, and keep working when the GitHub repository is private.
 
 ### Fixed
+- [iOS] Songs no longer opens empty when Lumisound starts on it while your library is still loading.
 - [iOS] EQ Studio and the basic Equalizer no longer play at the same time (they stacked). Turning EQ Studio off brings the basic one back.
 - [iOS] LumiBoost 2.0 and the Now Playing LumiBoost slider are one setting: they no longer keep two different amounts, and the hearing-dose limit holds back both.
 - [iOS] Transient restore and the speaker guard are set in one place (LumiBoost 2.0) instead of two that could disagree.

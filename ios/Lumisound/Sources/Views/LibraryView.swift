@@ -363,6 +363,7 @@ struct LibraryView: View {
                         }
                     } label: {
                         Image(systemName: folderColumns == 1 ? "rectangle.grid.1x2" : folderColumns == 2 ? "square.grid.2x2" : "square.grid.3x3")
+                            .foregroundStyle(AppTheme.dynamicAccent)
                     }
                     .accessibilityLabel("Folder layout")
                 }

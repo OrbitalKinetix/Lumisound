@@ -241,7 +241,10 @@ struct LibraryHubView: View {
         // longer hardcoded.
         ForEach(Array(displayed.enumerated()), id: \.element) { index, kind in
             VStack(alignment: .leading, spacing: 14) {
-                if showsZoneHeadings, index == 0 || displayed[index - 1].zone != kind.zone {
+                // Not when the zone's first section has the zone's own name
+                // ("JUMP BACK IN" over "Jump Back In" said it twice).
+                if showsZoneHeadings, index == 0 || displayed[index - 1].zone != kind.zone,
+                   kind.title.caseInsensitiveCompare(kind.zone.title) != .orderedSame {
                     HubZoneHeading(zone: kind.zone)
                 }
                 sectionContent(for: kind)

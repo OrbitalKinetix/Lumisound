@@ -100,7 +100,15 @@ struct SongsTab: View {
     /// Falls back to `songs` as passed in (already in the Library's order),
     /// not a fresh sort: the body reads this ~8 times, so a sorting fallback
     /// meant ~8 full sorts on the first frame.
-    private var sortedSongs: [Song] { sortedSongsCache ?? songs }
+    ///
+    /// A cache whose size doesn't match `songs` is stale (the tab can mount
+    /// while the library is still loading, cache an empty sort, and the
+    /// debounced recompute lands later): show `songs` until it catches up,
+    /// never an empty list under a "24 songs" header (seen 2026-12-21).
+    private var sortedSongs: [Song] {
+        if let cache = sortedSongsCache, cache.count == songs.count { return cache }
+        return songs
+    }
 
     @State private var sortedSongsCache: [Song]? = nil
     @State private var recomputeDebounceTask: Task<Void, Never>?
@@ -379,9 +387,11 @@ struct SongsTab: View {
     /// Confirmed via user report as the dominant Songs-tab-specific lag on an
     /// iPhone 13 with a 3,000+ song library.
     private var alphaSections: [(letter: String, songs: [Song])] { alphaSectionsCache }
+    /// The sections cover exactly the songs on screen (see `sortedSongs`).
+    private var alphaSectionsCurrent: Bool { alphaSectionsCache.reduce(0) { $0 + $1.songs.count } == songs.count }
     @State private var alphaSectionsCache: [(letter: String, songs: [Song])] = []
 
-    private var showsIndexRail: Bool { !alphaSectionsCache.isEmpty && songColumns == 1 && sortedSongs.count > 20 }
+    private var showsIndexRail: Bool { !alphaSectionsCache.isEmpty && alphaSectionsCurrent && songColumns == 1 && sortedSongs.count > 20 }
 
     /// Flat song id → position in `sortedSongs`, recomputed alongside
     /// `sortedSongsCache`. The sectioned list still needs prefetch/stagger
@@ -612,6 +622,9 @@ struct SongsTab: View {
             ArtworkService.shared.prefetch(songs: Array(sortedSongs.prefix(30)), pixelSize: prefetchPixelSize)
         }
         .onChange(of: songs.count) { _ in
+            // A different number of songs always gets a fresh sort (the
+            // debounced `songs` recompute can be cancelled by later changes).
+            scheduleRecompute()
             // Re-trigger prefetch when the song list grows (e.g. after a scan).
             ArtworkService.shared.prefetch(songs: Array(sortedSongs.prefix(30)), pixelSize: prefetchPixelSize)
         }

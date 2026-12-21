@@ -73,6 +73,12 @@ final class ScreenshotTests: XCTestCase {
     /// Songs and Artists (header cards, A–Z, top artists), the Profile tab, and
     /// the centred quick menu on Library. Workflow input `tests: revamp`.
     func testCaptureRevampScreens() {
+        // Signed in as the test account (when the workflow passes it), so the
+        // Profile shots show a real profile; ScreenshotMode signs it in.
+        let env = ProcessInfo.processInfo.environment
+        for key in ["LUMI_TEST_USER", "LUMI_TEST_PASSWORD"] {
+            if let v = env[key], !v.isEmpty { app.launchEnvironment[key] = v }
+        }
         seedDemoLibrary()
         relaunch(libraryTab: "Home")
         sleep(3)

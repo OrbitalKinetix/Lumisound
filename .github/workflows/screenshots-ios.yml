@@ -131,8 +131,8 @@ jobs:
       - name: Capture screenshots
         working-directory: ios
         env:
-          LUMI_TEST_USER: ${{ startsWith(github.event.inputs.tests, 'sweep') && secrets.LUMI_TEST_USER || '' }}
-          LUMI_TEST_PASSWORD: ${{ startsWith(github.event.inputs.tests, 'sweep') && secrets.LUMI_TEST_PASSWORD || '' }}
+          LUMI_TEST_USER: ${{ (startsWith(github.event.inputs.tests, 'sweep') || github.event.inputs.tests == 'revamp') && secrets.LUMI_TEST_USER || '' }}
+          LUMI_TEST_PASSWORD: ${{ (startsWith(github.event.inputs.tests, 'sweep') || github.event.inputs.tests == 'revamp') && secrets.LUMI_TEST_PASSWORD || '' }}
         run: |
           set -euo pipefail
           APP=$(find build/Build/Products -maxdepth 2 -name "Lumisound.app" -path "*iphonesimulator*" | head -1)
@@ -207,7 +207,7 @@ jobs:
             for attempt in 1 2; do
               rm -rf "$OUT/$SLUG" "$RUNNER_TEMP/results/$SLUG-$attempt.xcresult"
               attempt_status=0
-              # The test account (sweeps only; never printed). Empty when the
+              # The test account (sweeps and `revamp`; never printed). Empty when the
               # secrets aren't set: the sweep then runs signed out and says so.
               TEST_RUNNER_LUMI_TEST_USER="${LUMI_TEST_USER:-}" \
               TEST_RUNNER_LUMI_TEST_PASSWORD="${LUMI_TEST_PASSWORD:-}" \

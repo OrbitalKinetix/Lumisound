@@ -617,6 +617,7 @@ struct ClassicContentView: View {
 struct MyProfileTabView: View {
     @EnvironmentObject private var account: AccountService
     @State private var showEditor = false
+    @State private var showSignIn = false
 
     var body: some View {
         Group {
@@ -625,11 +626,44 @@ struct MyProfileTabView: View {
                     showEditor = true
                 }
             } else {
-                ProgressView().tint(AppTheme.dynamicAccent)
+                // Signed out: an invitation, not an endless spinner (and it
+                // fills the screen, so the mini player stays at the bottom).
+                VStack(spacing: 16) {
+                    Spacer()
+                    Image(systemName: "person.crop.circle.badge.plus")
+                        .font(.system(size: 64, weight: .semibold))
+                        .foregroundStyle(AppTheme.dynamicAccentGradient)
+                    Text("Your profile")
+                        .font(.system(size: 28, weight: .heavy, design: .rounded))
+                        .foregroundStyle(AppTheme.textPrimary)
+                    Text("Sign in to get a profile with your showcase, listening stats and a wall friends can write on.")
+                        .font(.subheadline)
+                        .foregroundStyle(AppTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 40)
+                    Button {
+                        showSignIn = true
+                    } label: {
+                        Text("Sign In")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 36)
+                            .padding(.vertical, 13)
+                            .background(AppTheme.dynamicAccentGradient, in: Capsule())
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .accessibilityIdentifier("profile.signIn")
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(GalleryBackgroundView().ignoresSafeArea())
             }
         }
         .navigationDestination(isPresented: $showEditor) {
             ProfileView()
+        }
+        .lumiSheet(isPresented: $showSignIn) {
+            LoginView().environmentObject(account)
         }
     }
 }
