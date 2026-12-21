@@ -24,6 +24,10 @@
   it downloads ffmpeg (martin-riedl.de static build) and XcodeGen (GitHub release)
   instead of `brew install`: Homebrew has no Intel bottles any more, and building
   ffmpeg's dependencies from source used up the whole hour (2026-12-21).
+- Intel also needed: `--no-format` on uniffi-bindgen (`ios/scripts/build-core.sh`; it ran
+  swiftformat over the generated file for 49 min), the cargo cache keyed by `runner.arch`
+  (Intel was restoring the arm target dir), and longer timeouts (150 min, sweeps 300).
+  Runs with different `tests` no longer share a concurrency slot.
 
 - Proven on 2.0.0.86 (Intel fallback got Macs at once and built everything) and rolled
   out to Nyxframe, SwarmPanel and PixelBoost on 2026-12-08.

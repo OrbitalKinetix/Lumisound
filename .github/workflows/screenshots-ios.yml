@@ -55,13 +55,16 @@ permissions:
 # Queue rather than cancel: a before/after pair started close together must
 # both finish (a cancelled "before" run is how this setting was found).
 concurrency:
-  group: screenshots-${{ github.ref }}
+  # Per test set: a sweep and a screenshot run publish to different branches,
+  # so neither has to wait for the other's Mac.
+  group: screenshots-${{ github.ref }}-${{ github.event.inputs.tests || 'all' }}
   cancel-in-progress: false
 
 jobs:
   screenshots:
     runs-on: ${{ (github.event.inputs.pool && github.event.inputs.pool != 'auto') && github.event.inputs.pool || fromJSON(github.run_attempt) >= 3 && 'macos-15-intel' || fromJSON(github.run_attempt) == 2 && 'macos-15' || 'macos-latest' }}
-    timeout-minutes: ${{ startsWith(github.event.inputs.tests, 'sweep') && 180 || 90 }}
+    # Intel Macs take about twice as long (Rust core alone ~40 min cold).
+    timeout-minutes: ${{ startsWith(github.event.inputs.tests, 'sweep') && 300 || 150 }}
 
     env:
       DEVICES: ${{ github.event.inputs.devices || 'iPhone 17 Pro Max,iPhone 17' }}
@@ -125,8 +128,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: rust-core-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: rust-core-${{ runner.os }}-
+          key: rust-core-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-core-${{ runner.os }}-${{ runner.arch }}-
 
       # Rust app core (rust/core) -> ios/RustCore, needed before XcodeGen.
       - name: Build Rust core

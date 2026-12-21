@@ -72,9 +72,11 @@ echo "==> Swift bindings"
 cargo build --release -p lumisound-core --lib
 GEN="$RUST/target/uniffi-gen"
 rm -rf "$GEN" && mkdir -p "$GEN/include"
+# --no-format: uniffi otherwise runs swiftformat (when the image has it) over
+# the large generated file, which hung for most of an hour on an Intel Mac.
 cargo run --release -p lumisound-core --features bindgen --bin uniffi-bindgen -- \
   generate --library "$RUST/target/release/liblumisound_core.dylib" --language swift \
-  --config "$RUST/core/uniffi.toml" --out-dir "$GEN"
+  --config "$RUST/core/uniffi.toml" --out-dir "$GEN" --no-format
 cp "$GEN/LumisoundCoreFFI.h" "$GEN/include/"
 cp "$GEN/LumisoundCoreFFI.modulemap" "$GEN/include/module.modulemap"
 
