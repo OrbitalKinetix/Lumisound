@@ -28,6 +28,9 @@
   swiftformat over the generated file for 49 min), the cargo cache keyed by `runner.arch`
   (Intel was restoring the arm target dir), and longer timeouts (150 min, sweeps 300).
   Runs with different `tests` no longer share a concurrency slot.
+- `Select Xcode` (screenshots) picks the newest Xcode 26+ whose iOS Simulator SDK has an
+  installed runtime: the Intel image's Xcode 26.3 had none. Falls back to
+  `xcodebuild -downloadPlatform iOS`.
 
 - Proven on 2.0.0.86 (Intel fallback got Macs at once and built everything) and rolled
   out to Nyxframe, SwarmPanel and PixelBoost on 2026-12-08.

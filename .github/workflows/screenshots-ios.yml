@@ -80,10 +80,28 @@ jobs:
         # run reports every error (read them all from the log / xcodebuild-log).
         run: defaults write com.apple.dt.Xcode IDEBuildingContinueBuildingAfterErrors -bool YES
 
+      # Newest Xcode 26+ (the app needs the iOS 26 SDK) whose iOS Simulator
+      # SDK has a matching installed runtime. The Intel image ships Xcode 26.3
+      # without one ("Unable to find a destination ... iOS Simulator"); if no
+      # Xcode has one, download it for the newest.
       - name: Select Xcode
         run: |
-          XCODE=$(ls /Applications | grep '^Xcode' | sort -rV | head -1)
-          sudo xcode-select -s "/Applications/$XCODE/Contents/Developer"
+          echo "Installed iOS runtimes:"; xcrun simctl list runtimes | grep -i '^iOS' || true
+          runtimes=$(xcrun simctl list runtimes | sed -nE 's/^iOS ([0-9]+\.[0-9]+).*/\1/p')
+          pick=""
+          for x in $(ls /Applications | grep -E '^Xcode_?2[6-9]' | grep -v beta | sort -rV); do
+            dev="/Applications/$x/Contents/Developer"
+            sdk=$(DEVELOPER_DIR="$dev" xcrun --sdk iphonesimulator --show-sdk-version 2>/dev/null) || continue
+            if echo "$runtimes" | grep -qx "$sdk"; then pick="$x"; break; fi
+            echo "$x: iOS Simulator SDK $sdk, no matching runtime"
+          done
+          if [ -z "$pick" ]; then
+            pick=$(ls /Applications | grep -E '^Xcode_?2[6-9]' | grep -v beta | sort -rV | head -1)
+            sudo xcode-select -s "/Applications/$pick/Contents/Developer"
+            echo "No Xcode with an installed iOS runtime; downloading it for $pick"
+            sudo xcodebuild -downloadPlatform iOS
+          fi
+          sudo xcode-select -s "/Applications/$pick/Contents/Developer"
           xcodebuild -version
 
       # Homebrew has no prebuilt Intel packages any more, so on the Intel pool
