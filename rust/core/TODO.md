@@ -1,5 +1,8 @@
 # rust/core — to do
 
+## 2026-12-21 — admin.rs
+- [x] `account_is_admin(user_id, server_says)`: the app's Admin Dashboard gate (bridge `is_admin`, else the operator id)
+
 ## 2026-12-21 (branch `revamp-library-profile-2026-12-21`)
 - [x] sound_rules: "studio" row — EQ Studio holds the basic Equalizer (and Auto EQ) off; `effective_basic_with`
 - [x] eqstudio: `effective_with` — Boost owns transient restore + speaker guard

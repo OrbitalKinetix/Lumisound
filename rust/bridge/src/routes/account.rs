@@ -67,7 +67,12 @@ pub const USER_JSON_SQL: &str = "SELECT json_build_object('id', id, 'username', 
 
 pub(crate) async fn user_json(st: &AppState, user_id: &str, active_only: bool) -> ApiResult<Option<Value>> {
     let sql = if active_only { format!("{USER_JSON_SQL} AND is_active = TRUE") } else { USER_JSON_SQL.to_string() };
-    Ok(sqlx::query_scalar(&sql).bind(user_id).fetch_optional(&st.db).await?)
+    let mut user: Option<Value> = sqlx::query_scalar(&sql).bind(user_id).fetch_optional(&st.db).await?;
+    // The app shows the Admin Dashboard from this (operator or test admin).
+    if let Some(Value::Object(m)) = user.as_mut() {
+        m.insert("is_admin".into(), Value::Bool(crate::auth::is_admin_account(st, user_id)));
+    }
+    Ok(user)
 }
 
 fn check_auth_rate(st: &AppState, ip: &str) -> ApiResult<()> {

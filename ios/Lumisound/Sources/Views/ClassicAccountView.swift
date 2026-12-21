@@ -676,7 +676,7 @@ struct ClassicAccountView: View {
                 rowDivider
                 NavigationLink(destination: ChangePasswordView()) { row("Change Password", "key", detail: nil) }.buttonStyle(.plain)
             }
-            if account.currentUser?.id == AdminDashboardView.operatorUserID {
+            if account.currentUser?.isAdmin == true {
                 panel("Operator") {
                     NavigationLink(destination: AdminDashboardView()) { row("Admin Dashboard", "server.rack", detail: nil) }.buttonStyle(.plain)
                 }

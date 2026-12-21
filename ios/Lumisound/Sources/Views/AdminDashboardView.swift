@@ -8,17 +8,12 @@ import SwiftUI
 // (/admin/api/overview, /admin/api/download-jobs, /admin/api/errors), same
 // data, native UI instead of a browser tab.
 //
-// Access control is enforced server-side (check_admin_or_operator only
-// accepts the hardcoded operator account's own JWT or the separate
-// ADMIN_TOKEN secret — see that function's doc comment in main.py) — no
-// admin credential is embedded in this app at all. The `operatorUserID`
-// check here is purely a client-side UX gate (don't even show the entry
-// point / don't render a confusing "everything failed" screen for anyone
-// else) — removing it would only hide a menu item, never grant access,
-// since the server enforces the real boundary independently.
+// Access control is enforced server-side (the bridge's `auth::Admin` only
+// accepts the operator's session, ADMIN_TOKEN, or a UI-simulator test
+// account that may look but only change itself). The `isAdmin` check here
+// (core `account_is_admin`, from the bridge's `is_admin`) is only a UX gate:
+// removing it would show a menu item, never grant access.
 struct AdminDashboardView: View {
-    static let operatorUserID = "ca8a4c53-5603-472e-9287-5fb879f28090"
-
     @EnvironmentObject private var account: AccountService
     @State private var isRefreshing = false
     @State private var actioningUserID: String? = nil
@@ -36,7 +31,7 @@ struct AdminDashboardView: View {
 
     var body: some View {
         Group {
-            if account.currentUser?.id == Self.operatorUserID {
+            if account.currentUser?.isAdmin == true {
                 dashboard
             } else {
                 ContentUnavailableFallback()
@@ -392,7 +387,7 @@ struct AdminDashboardView: View {
     }
 
     private func refresh() async {
-        guard account.currentUser?.id == Self.operatorUserID else { return }
+        guard account.currentUser?.isAdmin == true else { return }
         isRefreshing = true
         async let overview: () = account.fetchAdminOverview()
         async let jobs: () = account.fetchAdminDownloadJobs()

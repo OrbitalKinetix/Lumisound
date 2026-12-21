@@ -11,7 +11,7 @@
 - [x] Interaction simulator: Lumisound/UITests/InteractionSweepTests.swift (dispatch screenshots-ios.yml, tests: sweep-*)
 - [x] Screenshot set `tests: revamp` (60–73) for Home, Songs, Artists, Folders quick menu, Profile
 - [ ] Review gate: run `revamp` screenshots + `sweep-all` on the branch, review, fix, rerun; user OK before merging
-- [ ] Test account: needs an admin test account on the bridge + secrets LUMI_TEST_USER / LUMI_TEST_PASSWORD (asked the user)
+- [x] Test account `lumi_uitest`: admin on the bridge (read-only except itself), secrets set; Admin Dashboard gate = core `account_is_admin`
 - [ ] Queue (inline title, Edit + ⋯) and the Lumen/Strata editions keep their trailing buttons (2 items; not a quick menu)
 - [ ] SwiftUI files only parse-checked on Linux (core calls type-checked against generated bindings); CI is the compile
 

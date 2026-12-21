@@ -38,6 +38,10 @@ pub struct Config {
     pub jwt_secret: String,
     pub api_key: String,
     pub admin_token: String,
+    /// Accounts made only for the UI simulators (TEST_ADMIN_USER_IDS, comma
+    /// separated). They can open every admin screen, but an admin change is
+    /// refused unless it targets the test account itself (auth::Admin).
+    pub test_admin_ids: Vec<String>,
 
     pub ytdlp_cache_dir: String,
     pub ytdlp_cookies_file: String,
@@ -107,6 +111,11 @@ impl Config {
             jwt_secret,
             api_key: s("IOS_BRIDGE_API_KEY", ""),
             admin_token: s("ADMIN_TOKEN", ""),
+            test_admin_ids: s("TEST_ADMIN_USER_IDS", "")
+                .split(',')
+                .map(|x| x.trim().to_string())
+                .filter(|x| !x.is_empty() && x != crate::auth::OPERATOR_USER_ID)
+                .collect(),
             ytdlp_cache_dir: s("YTDLP_CACHE_DIR", "/app/.cache/yt-dlp"),
             ytdlp_cookies_file: s("YTDLP_COOKIES_FILE", "/app/cookies.txt"),
             ytdlp_cookies_pool_dir: opt("YTDLP_COOKIES_POOL_DIR"),

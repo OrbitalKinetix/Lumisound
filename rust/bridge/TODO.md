@@ -1,5 +1,15 @@
 # rust/bridge — to do
 
+## 2026-12-21 — test admin for the UI simulators (branch `revamp-library-profile-2026-12-21`)
+- [x] `TEST_ADMIN_USER_IDS` (config `test_admin_ids`): those accounts pass `auth::Admin` but only for GET/HEAD and
+      for changes to themselves (`/admin/api/users/<own id>/<action>`); everything else is 403 (`test_admin_may`, tested).
+      The web dashboard (`admin_check`, cookie) stays operator / ADMIN_TOKEN only.
+- [x] Account JSON (`user_json`) carries `is_admin` (operator or test admin) for the app
+- [x] Test account `lumi_uitest` (id dfaa87ab-b649-40df-9c06-f55b9c80ef07) registered on the live bridge; its id is
+      in ios-bridge/.env; credentials in ~/.config/lumisound/uitest-account.env (600) and GitHub secrets
+      LUMI_TEST_USER / LUMI_TEST_PASSWORD
+- [x] Redeployed ios_bridge from this branch (web-stack `docker compose up -d --build ios-bridge`)
+
 ## 2026-12-18 features
 - [x] migration 0016 (profiles, social, sync2, devices, handoff, restore points, EQ gallery tables)
 - [x] routes/plus.rs: profile2, guestbook approval, close friends, listen-along, moments, challenge, inbox, mutes,

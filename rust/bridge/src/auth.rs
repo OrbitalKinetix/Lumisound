@@ -301,13 +301,52 @@ impl FromRequestParts<AppState> for SessionOrTicket {
 }
 
 /// `Depends(check_admin_or_operator)`: the operator's own session, or ADMIN_TOKEN.
+/// A test account (Config::test_admin_ids) also gets in, read-only except
+/// for changes to itself (see `test_admin_may`).
 pub struct Admin;
 
 impl FromRequestParts<AppState> for Admin {
     type Rejection = AppError;
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
-        admin_check(state, bearer(parts)).await
+        let token = bearer(parts);
+        if let Some(c) = token.and_then(|t| state.keys.decode(t)) {
+            if let Some(sub) = c.sub.as_deref().filter(|s| state.cfg.test_admin_ids.iter().any(|id| id == s)) {
+                if c.purpose.is_some() {
+                    return Err(AppError::unauthorized("Malformed session token"));
+                }
+                let jti = c.jti.as_deref().ok_or_else(|| AppError::unauthorized("Malformed session token"))?;
+                if !state.session_alive(jti).await? {
+                    return Err(AppError::unauthorized("Session has been revoked"));
+                }
+                return if test_admin_may(parts.method.as_str(), parts.uri.path(), sub) {
+                    Ok(Admin)
+                } else {
+                    Err(AppError::new(403, "The test account can open admin tools, but only change its own account."))
+                };
+            }
+        }
+        admin_check(state, token).await
     }
+}
+
+/// What a test admin may do: look at anything (GET/HEAD), and change only
+/// its own account (`/admin/api/users/<its id>/...`). Everything else an
+/// admin can do (other users, announcements everyone sees, backups, trash,
+/// clearing logs, retraining) is refused, so real users are never touched.
+pub fn test_admin_may(method: &str, path: &str, own_id: &str) -> bool {
+    if method.eq_ignore_ascii_case("GET") || method.eq_ignore_ascii_case("HEAD") {
+        return true;
+    }
+    let mut segs = path.trim_end_matches('/').split('/').filter(|s| !s.is_empty());
+    matches!(
+        (segs.next(), segs.next(), segs.next(), segs.next(), segs.next(), segs.next()),
+        (Some("admin"), Some("api"), Some("users"), Some(id), Some(_), None) if id == own_id
+    )
+}
+
+/// Whether this account is an admin, for the app (`is_admin` in user JSON).
+pub fn is_admin_account(state: &AppState, user_id: &str) -> bool {
+    user_id == OPERATOR_USER_ID || state.cfg.test_admin_ids.iter().any(|id| id == user_id)
 }
 
 /// Admin credentials: the operator's live session token, or ADMIN_TOKEN.
@@ -354,4 +393,26 @@ pub fn client_ip(headers: &axum::http::HeaderMap, peer: Option<std::net::SocketA
         }
     }
     peer.map(|p| p.ip().to_string()).unwrap_or_else(|| "unknown".into())
+}
+
+#[cfg(test)]
+mod test_admin_tests {
+    use super::test_admin_may;
+
+    #[test]
+    fn test_admin_reads_everything_but_changes_only_itself() {
+        let me = "11111111-2222-3333-4444-555555555555";
+        assert!(test_admin_may("GET", "/admin/api/users", me));
+        assert!(test_admin_may("GET", "/admin/api/logs", me));
+        assert!(test_admin_may("POST", &format!("/admin/api/users/{me}/force-logout"), me));
+        assert!(test_admin_may("PUT", &format!("/admin/api/users/{me}/quota"), me));
+        assert!(!test_admin_may("POST", "/admin/api/users/someone-else/deactivate", me));
+        assert!(!test_admin_may("POST", "/admin/api/announcements", me));
+        assert!(!test_admin_may("DELETE", "/admin/api/announcements/abc", me));
+        assert!(!test_admin_may("DELETE", "/admin/api/errors", me));
+        assert!(!test_admin_may("DELETE", "/admin/api/storage/lms3-backup", me));
+        assert!(!test_admin_may("POST", "/admin/api/trash/restore", me));
+        assert!(!test_admin_may("POST", &format!("/admin/api/users/{me}/x/extra"), me));
+        assert!(!test_admin_may("POST", &format!("/admin/api/users/{me}"), me));
+    }
 }

@@ -57,6 +57,9 @@ struct AppUser: Codable, Equatable {
     /// AccountService+Intelligence.swift) now runs unconditionally for every
     /// signed-in user rather than being gated by this per-user opt-in.
     var aiAssistedSuggestions: Bool = false
+    /// From the bridge (`is_admin`): the operator, or the UI simulators' test
+    /// account. Read through core `accountIsAdmin` (`isAdmin` below).
+    var serverAdmin: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -67,6 +70,7 @@ struct AppUser: Codable, Equatable {
         case dateOfBirth  = "date_of_birth"
         case shareListeningActivity = "share_listening_activity"
         case aiAssistedSuggestions  = "ai_assisted_suggestions"
+        case serverAdmin            = "is_admin"
     }
 
     // Hand-written so a boolean flag added in a later app version (like
@@ -89,7 +93,11 @@ struct AppUser: Codable, Equatable {
         dateOfBirth = try container.decodeIfPresent(String.self, forKey: .dateOfBirth)
         shareListeningActivity = try container.decodeIfPresent(Bool.self, forKey: .shareListeningActivity) ?? false
         aiAssistedSuggestions = try container.decodeIfPresent(Bool.self, forKey: .aiAssistedSuggestions) ?? false
+        serverAdmin = try container.decodeIfPresent(Bool.self, forKey: .serverAdmin)
     }
+
+    /// Show admin tools (core `account_is_admin`; the bridge checks every request anyway).
+    var isAdmin: Bool { accountIsAdmin(userId: id, serverSays: serverAdmin) }
 
     init(
         id: String, username: String, displayName: String?, email: String?,
