@@ -20,6 +20,10 @@
   of the run's own commit, so this rotation applies to runs started after it landed.
 - Each job selects the newest Xcode on the image (`Select Xcode` step), so all
   three images build the project.
+- `screenshots-ios` also takes a `pool` input to start straight on one pool. On Intel
+  it downloads ffmpeg (martin-riedl.de static build) and XcodeGen (GitHub release)
+  instead of `brew install`: Homebrew has no Intel bottles any more, and building
+  ffmpeg's dependencies from source used up the whole hour (2026-12-21).
 
 - Proven on 2.0.0.86 (Intel fallback got Macs at once and built everything) and rolled
   out to Nyxframe, SwarmPanel and PixelBoost on 2026-12-08.

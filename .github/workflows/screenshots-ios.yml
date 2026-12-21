@@ -41,6 +41,12 @@ on:
         default: 'dark'
         type: choice
         options: [ dark, light ]
+      pool:
+        description: 'Mac pool (auto = by attempt: macos-latest, then macos-15, then Intel)'
+        required: false
+        default: 'auto'
+        type: choice
+        options: [ auto, macos-latest, macos-15, macos-15-intel ]
 
 permissions:
   # Pushes the images to the `screenshots` branch.
@@ -54,8 +60,8 @@ concurrency:
 
 jobs:
   screenshots:
-    runs-on: ${{ fromJSON(github.run_attempt) >= 3 && 'macos-15-intel' || fromJSON(github.run_attempt) == 2 && 'macos-15' || 'macos-latest' }}
-    timeout-minutes: ${{ startsWith(github.event.inputs.tests, 'sweep') && 180 || 60 }}
+    runs-on: ${{ (github.event.inputs.pool && github.event.inputs.pool != 'auto') && github.event.inputs.pool || fromJSON(github.run_attempt) >= 3 && 'macos-15-intel' || fromJSON(github.run_attempt) == 2 && 'macos-15' || 'macos-latest' }}
+    timeout-minutes: ${{ startsWith(github.event.inputs.tests, 'sweep') && 180 || 90 }}
 
     env:
       DEVICES: ${{ github.event.inputs.devices || 'iPhone 17 Pro Max,iPhone 17' }}
@@ -77,8 +83,33 @@ jobs:
           sudo xcode-select -s "/Applications/$XCODE/Contents/Developer"
           xcodebuild -version
 
+      # Homebrew has no prebuilt Intel packages any more, so on the Intel pool
+      # (third attempt) `brew install ffmpeg` compiled cmake, python and the
+      # rest from source and used up the whole hour. Intel downloads ready
+      # binaries instead; arm keeps Homebrew's bottles without upgrading
+      # unrelated dependencies.
       - name: Install tools
-        run: brew install xcodegen ffmpeg
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        run: |
+          if [ "$(uname -m)" = x86_64 ]; then
+            bin="$RUNNER_TEMP/bin"; mkdir -p "$bin"
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/ffmpeg.zip" https://ffmpeg.martin-riedl.de/redirect/latest/macos/amd64/release/ffmpeg.zip
+            unzip -oq "$RUNNER_TEMP/ffmpeg.zip" -d "$bin"
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+            unzip -oq "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+            ln -sf "$RUNNER_TEMP/xcodegen/bin/xcodegen" "$bin/xcodegen"
+            chmod +x "$bin"/*
+            echo "$bin" >> "$GITHUB_PATH"
+            export PATH="$bin:$PATH"
+          else
+            brew install xcodegen ffmpeg
+          fi
+          ffmpeg -hide_banner -version | head -1
+          ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libmp3lame
+          xcodegen --version
 
       # Same as build-ios.yml, so the screenshots show the configuration that ships.
       - name: Write bridge API key config
