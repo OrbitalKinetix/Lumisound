@@ -386,3 +386,9 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
 ## 2026-12-20
 - devprofile: `pan_timing()` (settle / wake delays per tier) and `disk_free_bytes(path)` (statvfs).
 - `perf::tests::sampler_measures_a_busy_thread` is load-sensitive: it fails when other tests out-burn its thread in a parallel run (passes alone). Make it compare against its own process threads only, or mark it serial.
+
+## Done (2026-12-21) — session.rs
+- `unauthorized_ends_session`: a 401 ends the session only when the rejected token is the
+  one still in use. A request sent signed out or with an older token used to wipe a
+  fresh login (UI simulator: "Login success" then "JWT expired or invalid"). Used by
+  `AccountService._makeRequest` and `refreshMe`. 3 tests.

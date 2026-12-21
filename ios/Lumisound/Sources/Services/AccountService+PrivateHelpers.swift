@@ -104,7 +104,8 @@ extension AccountService {
         // Transport, retries (idempotent GETs only — a retried write could
         // double-apply), FastAPI error bodies and 401 detection all live in
         // the Rust core's ApiClient.
-        Core.prepare(baseURL: bridgeURL, token: token)
+        let sentToken = token
+        Core.prepare(baseURL: bridgeURL, token: sentToken)
         do {
             let data = if let maxAttempts {
                 try await Core.api.requestWithRetry(path: path, method: method, body: bodyData, timeoutSecs: timeout,
@@ -120,9 +121,13 @@ extension AccountService {
             if Task.isCancelled { throw URLError(.cancelled) }
             switch e {
             case .Unauthorized:
-                // Only auto-logout on 401 when already logged in: a 401 on
-                // /auth/login means a wrong password, not an expired token.
-                if isLoggedIn && path != "/auth/login" { handleUnauthorized() }
+                // Only when the rejected token is the one still in use: a
+                // request sent before a new sign-in must not end that session
+                // (rules in the core's session.rs).
+                if unauthorizedEndsSession(loggedIn: isLoggedIn, path: path,
+                                           sentToken: sentToken, currentToken: token) {
+                    handleUnauthorized()
+                }
                 throw AccountError(statusCode: 401, message: "Session expired. Please sign in again.")
             case let .Http(status, message):
                 throw AccountError(statusCode: Int(status), message: message)

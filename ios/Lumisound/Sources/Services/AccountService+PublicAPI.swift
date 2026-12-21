@@ -175,6 +175,7 @@ extension AccountService {
 
     func refreshMe() async {
         guard isLoggedIn else { return }
+        let sentToken = token
         do {
             let data = try await makeRequest("/auth/me")
             let user = try JSONDecoder().decode(AppUser.self, from: data)
@@ -183,6 +184,9 @@ extension AccountService {
             saveUserLocally(user)
             appLog("refreshMe: updated profile for \(user.username)", category: "account")
         } catch let err as AccountError where err.statusCode == 401 {
+            // Not when a newer sign-in replaced the token meanwhile.
+            guard unauthorizedEndsSession(loggedIn: isLoggedIn, path: "/auth/me",
+                                          sentToken: sentToken, currentToken: token) else { return }
             appWarn("refreshMe: session expired, clearing", category: "account")
             clearSession()
         } catch {

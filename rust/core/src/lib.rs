@@ -82,6 +82,7 @@ pub mod sponsorblock;
 pub mod strata;
 pub mod libindex;
 pub mod admin;
+pub mod session;
 pub mod search;
 pub mod smart;
 pub mod social_plus;
