@@ -635,7 +635,10 @@ struct ProfileView: View {
         ProfileInfoCard(title: "Who sees what", icon: "eye.slash", tint: mainAccentColor) {
             privacyToggle("Share now playing with friends",
                           detail: "Off: friends only see you're online, and you leave the Friends Activity feed.",
-                          isOn: $shareNowPlaying) { v in Task { await social.updateProfile(shareNowPlaying: v) } }
+                          isOn: $shareNowPlaying) { v in
+                Task { await social.updateProfile(shareNowPlaying: v) }
+                ProfilePrivacyExtras.follow(section: "now_playing", on: v)
+            }
             Divider().background(AppTheme.textSecondary.opacity(0.15))
             privacyToggle("Show visitor stats",
                           detail: "Off: nobody sees your view count or recent visitors, and visits stop being counted.",
@@ -645,7 +648,24 @@ struct ProfileView: View {
             Divider().background(AppTheme.textSecondary.opacity(0.15))
             privacyToggle("Allow guestbook messages",
                           detail: "Off: no new messages. Existing ones stay until you delete them.",
-                          isOn: $showGuestbook) { v in Task { await social.updateProfile(showGuestbook: v) } }
+                          isOn: $showGuestbook) { v in
+                Task { await social.updateProfile(showGuestbook: v) }
+                ProfilePrivacyExtras.follow(section: "guestbook", on: v)
+            }
+        }
+        // One privacy screen: the per-section levels and opt-ins that used to
+        // be a separate "My Profile" page in the Toolbox.
+        ProfileInfoCard(title: "Sections and discovery", icon: "person.2.badge.gearshape", tint: mainAccentColor) {
+            ProfilePrivacyExtras(tint: mainAccentColor)
+            NavigationLink { CloseFriendsView() } label: {
+                HStack {
+                    Label("Close friends", systemImage: "star.circle").foregroundStyle(AppTheme.textPrimary)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(AppTheme.textSecondary)
+                }
+                .padding(.vertical, 6)
+            }
+            .buttonStyle(.plain)
         }
         Button { showPublicPreview = true } label: {
             Label("See my profile as a visitor", systemImage: "eye")

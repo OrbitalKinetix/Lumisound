@@ -61,6 +61,8 @@ struct LibraryView: View {
     // only supported in the single-column List layout (see SongsTab), so the
     // toolbar's Select entry point is gated on it too.
     @AppStorage("library_songs_columns") private var songColumns: Int = 1
+    /// FoldersTab's layout (its switch lives in the quick menu below).
+    @AppStorage("library_folders_columns") private var folderColumns: Int = 2
 
     @State private var selectedTab: LibraryTab = ScreenshotMode.initialLibraryTab ?? .hub
     @State private var searchText: String = ""
@@ -327,55 +329,51 @@ struct LibraryView: View {
 
     @ToolbarContentBuilder
     private var toolbarItems: some ToolbarContent {
-        // The header shows "Library" big; keep the bar's own title empty
-        // (the navigation title still names the back button on pushed pages).
+        // The quick menu, centred at the top (the header below carries the
+        // big "Library" title). Add Music is the header's + button, so it
+        // isn't repeated here.
         ToolbarItem(placement: .principal) {
-            Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
-        }
-        ToolbarItemGroup(placement: .navigationBarTrailing) {
-            if selectedTab == .songs && !filteredSongsState.isEmpty {
-                LumiMenu {
-                    ForEach(SongSortOrder.allCases, id: \.self) { option in
+            QuickMenuBar {
+                // Sorting is the Songs header's Sort menu (one control, not two).
+                if selectedTab == .songs && !filteredSongsState.isEmpty {
+                    // Multi-select is only wired up for the single-column List
+                    // layout (see SongsTab) — grid-cell taps still just play.
+                    if songColumns == 1 {
                         Button {
-                            songSortRaw = option.rawValue
+                            withAnimation(LumiMotion.fade(0.18)) {
+                                isSelecting.toggle()
+                                if !isSelecting { selectedSongIDs.removeAll() }
+                            }
                         } label: {
-                            Label(option.label, systemImage: option.icon)
-                            if songSort == option {
-                                Image(systemName: "checkmark")
+                            Image(systemName: isSelecting ? "checkmark.circle.fill" : "checkmark.circle")
+                        }
+                        .accessibilityLabel(isSelecting ? "Done selecting" : "Select songs")
+                    }
+                }
+
+                if selectedTab == .folders {
+                    LumiMenu {
+                        ForEach([(1, "rectangle.grid.1x2", "One column"), (2, "square.grid.2x2", "Two columns"), (3, "square.grid.3x3", "Three columns")], id: \.0) { cols, icon, label in
+                            Button {
+                                folderColumns = cols
+                            } label: {
+                                Label(label, systemImage: icon)
+                                if folderColumns == cols { Image(systemName: "checkmark") }
                             }
                         }
-                    }
-                } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                }
-                .tint(AppTheme.dynamicAccent)
-
-                // Multi-select is only wired up for the single-column List
-                // layout (see SongsTab) — grid-cell taps still just play.
-                if songColumns == 1 {
-                    Button {
-                        withAnimation(LumiMotion.fade(0.18)) {
-                            isSelecting.toggle()
-                            if !isSelecting { selectedSongIDs.removeAll() }
-                        }
                     } label: {
-                        Text(isSelecting ? "Done" : "Select")
+                        Image(systemName: folderColumns == 1 ? "rectangle.grid.1x2" : folderColumns == 2 ? "square.grid.2x2" : "square.grid.3x3")
                     }
-                    .tint(AppTheme.dynamicAccent)
+                    .accessibilityLabel("Folder layout")
                 }
-            }
 
-            Button {
-                showOpenSharedPlaylist = true
-            } label: {
-                Image(systemName: "link.badge.plus")
-            }
-            .tint(AppTheme.dynamicAccent)
+                Button {
+                    showOpenSharedPlaylist = true
+                } label: {
+                    Image(systemName: "link.badge.plus")
+                }
+                .accessibilityLabel("Open a shared playlist")
 
-            if library.isScanning {
-                ProgressView()
-                    .tint(AppTheme.dynamicAccent)
-            } else {
                 Button {
                     Task {
                         // Thorough re-scan: picks up new, deleted, AND changed-in-place
@@ -397,16 +395,9 @@ struct LibraryView: View {
                         Image(systemName: "arrow.clockwise")
                     }
                 }
-                .tint(AppTheme.dynamicAccent)
                 .disabled(library.isScanning)
+                .accessibilityLabel("Rescan library")
             }
-
-            Button {
-                showAddMusic = true
-            } label: {
-                Image(systemName: "plus")
-            }
-            .tint(AppTheme.dynamicAccent)
         }
     }
 }

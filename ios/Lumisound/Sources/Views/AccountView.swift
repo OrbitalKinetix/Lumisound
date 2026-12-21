@@ -319,8 +319,8 @@ struct AccountView: View {
 
                     // Backup history — automatic snapshots taken before every
                     // push/restore, in case a bad sync overwrites server data.
-                    NavigationLink(destination: BackupHistoryView().lumiScreen("Backup History")) {
-                        Label("Backup History", systemImage: "clock.arrow.circlepath")
+                    NavigationLink(destination: SyncCenterView()) {
+                        Label("Sync Center", systemImage: "clock.arrow.circlepath")
                             .foregroundStyle(AppTheme.textPrimary)
                     }
 
@@ -764,8 +764,8 @@ struct AccountView: View {
                             }
                         }
                     }
-                    NavigationLink(destination: ActiveSessionsView()) {
-                        Label("Active Sessions", systemImage: "laptopcomputer.and.iphone")
+                    NavigationLink(destination: SyncCenterView()) {
+                        Label("Sync & Devices", systemImage: "laptopcomputer.and.iphone")
                             .foregroundStyle(AppTheme.textPrimary)
                     }
                     NavigationLink(destination: ChangePasswordView()) {

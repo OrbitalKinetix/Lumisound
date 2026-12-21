@@ -106,7 +106,7 @@ struct LibraryHubView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 30) {
+            VStack(alignment: .leading, spacing: 26) {
                 if !hasLoadedOnce {
                     HubSkeleton()
                         .transition(.opacity)
@@ -176,17 +176,6 @@ struct LibraryHubView: View {
         .onChange(of: player.currentSong?.id) { _ in
             songsPlayedToday = library.songsPlayedTodayCount()
         }
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    showCustomizationSheet = true
-                } label: {
-                    Image(systemName: "slider.horizontal.3")
-                }
-                .tint(resolvedAccent)
-                .accessibilityLabel("Customize Home")
-            }
-        }
         .lumiSheet(isPresented: $showCustomizationSheet) {
             HomeHubCustomizationView()
         }
@@ -211,27 +200,26 @@ struct LibraryHubView: View {
     private var hubContent: some View {
         // Pinned identity/action anchors — always first, never reorderable
         // or hideable (see `HubSectionKind`'s doc comment).
-        HubGreetingHeader(
+        // 2026-12-21 revamp: one hero card (greeting, today's count, what's
+        // playing or paused with its play button, Customize) instead of a
+        // greeting banner, a separate resume card and a toolbar button.
+        HubHero(
             displayName: account.currentUser?.displayName ?? account.currentUser?.username,
             songsPlayedToday: songsPlayedToday,
             customGreeting: customGreeting,
-            accent: resolvedAccent
+            accent: resolvedAccent,
+            onCustomize: { showCustomizationSheet = true }
         )
 
-        HubQuickActionsRow(
+        HubQuickActionsGrid(
             hasLibrary: !library.allSongs.isEmpty,
+            songCount: library.allSongs.count,
+            accent: resolvedAccent,
             onShuffleAll: shuffleAll,
             onSurpriseMe: surpriseMe,
             onHumToSearch: { showHumToSearch = true },
             onNameThatTune: { showNameThatTune = true }
         )
-
-        // Pinned, not a section: it only exists while something is paused,
-        // and when it does it is the likeliest thing to tap.
-        if let paused = player.currentSong, !player.isPlaying {
-            HubResumeCard(song: paused, accent: resolvedAccent)
-                .transition(.move(edge: .top).combined(with: .opacity))
-        }
 
         let sections = visibleSections
         let zones = zonesPresent(in: sections)
@@ -753,71 +741,44 @@ struct HubShortcut: Identifiable {
 
 // MARK: - Speed Dial Section
 
-/// A swipeable, paged 2×2 grid of shortcut tiles with page dots below —
-/// reinterprets the reference design's "speed dial" as a compact way to
-/// surface every playlist/folder/favorites shortcut without an unbounded
-/// scroll, since (unlike the carousels below) tiles here are meant to feel
-/// like a fixed "home screen" rather than an endless shelf.
+/// Every playlist/folder/favorites shortcut (the "speed dial").
 private struct HubSpeedDialSection: View {
     let shortcuts: [HubShortcut]
     var accent: Color = AppTheme.dynamicAccent
-    @State private var page = 0
+    @State private var showAll = false
 
-    private let perPage = 4
-    private let spacing: CGFloat = 12
-    private let horizontalPadding: CGFloat = 16
+    private static let collapsedCount = 8
+    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
-    private var pages: [[HubShortcut]] {
-        stride(from: 0, to: shortcuts.count, by: perPage).map {
-            Array(shortcuts[$0..<min($0 + perPage, shortcuts.count)])
-        }
-    }
-
-    /// Deliberately not measured via `GeometryReader` around the whole
-    /// section — a paged `TabView` needs an explicit height up front (it
-    /// doesn't self-size like a `VStack` would), and `UIScreen.main.bounds`
-    /// gives a perfectly good estimate for a phone-only layout like the
-    /// rest of this screen already assumes (see `AlbumHeaderView`'s fixed
-    /// 256pt artwork for the same reasoning).
-    private var tileWidth: CGFloat {
-        (UIScreen.main.bounds.width - horizontalPadding * 2 - spacing) / 2
-    }
-
-    private var tileHeight: CGFloat { tileWidth + 46 }
-    private var pageHeight: CGFloat { tileHeight * 2 + spacing }
-
+    /// 2026-12-21: a dense two-column grid of shortcut rows (collage, name,
+    /// count) instead of a paged 2×2 of big tiles: eight shortcuts in the
+    /// height the old page used for four, no swiping to find one.
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HubSectionHeader(title: "Quick Access", icon: "square.grid.2x2.fill", accent: accent)
-                .padding(.horizontal, horizontalPadding)
+                .padding(.horizontal, 16)
 
-            TabView(selection: $page) {
-                ForEach(Array(pages.enumerated()), id: \.offset) { index, pageShortcuts in
-                    LazyVGrid(
-                        columns: [GridItem(.flexible(), spacing: spacing), GridItem(.flexible(), spacing: spacing)],
-                        spacing: spacing
-                    ) {
-                        ForEach(pageShortcuts) { shortcut in
-                            HubSpeedDialTile(shortcut: shortcut, tileWidth: tileWidth)
-                        }
-                    }
-                    .padding(.horizontal, horizontalPadding)
-                    .tag(index)
+            LazyVGrid(columns: columns, spacing: 10) {
+                ForEach(showAll ? shortcuts : Array(shortcuts.prefix(Self.collapsedCount))) { shortcut in
+                    HubSpeedDialTile(shortcut: shortcut, tileWidth: 54)
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: pageHeight)
+            .padding(.horizontal, 16)
 
-            if pages.count > 1 {
-                HStack(spacing: 6) {
-                    ForEach(pages.indices, id: \.self) { i in
-                        Capsule()
-                            .fill(i == page ? accent : AppTheme.textSecondary.opacity(0.3))
-                            .frame(width: i == page ? 16 : 6, height: 6)
-                    }
+            if shortcuts.count > Self.collapsedCount {
+                Button {
+                    withAnimation(LumiMotion.settle) { showAll.toggle() }
+                } label: {
+                    Label(showAll ? "Show less" : "Show all \(shortcuts.count)", systemImage: showAll ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(accent)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(Capsule().fill(accent.opacity(0.12)))
                 }
-                .animation(LumiMotion.snap, value: page)
-                .frame(maxWidth: .infinity)
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+                .accessibilityIdentifier("home.quickAccess.more")
             }
         }
     }
@@ -861,28 +822,28 @@ private struct HubSpeedDialTile: View {
         NavigationLink {
             destination
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
                 Group {
                     if let customFolderCover {
                         Image(uiImage: customFolderCover)
                             .resizable()
                             .scaledToFill()
                             .frame(width: tileWidth, height: tileWidth)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     } else {
                         HubArtworkCollage(
                             songs: collage,
                             size: tileWidth,
                             placeholderIcon: shortcut.icon
                         )
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
                 }
-                .shadowBehind(RoundedRectangle(cornerRadius: 12, style: .continuous), opacity: 0.3, radius: 8, y: 5)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(shortcut.title)
-                        .font(.caption.weight(.semibold))
+                        .font(.caption.weight(.bold))
                         .foregroundStyle(AppTheme.textPrimary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                     // A thin "how much of this have you listened to" bar when
                     // it's meaningful (more than one song); otherwise just a
                     // plain track count — see `LibraryManager.listenedFraction`.
@@ -896,8 +857,11 @@ private struct HubSpeedDialTile: View {
                             .foregroundStyle(AppTheme.textSecondary)
                     }
                 }
+                Spacer(minLength: 0)
             }
-            .frame(width: tileWidth, alignment: .leading)
+            .padding(6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cellSurface(in: RoundedRectangle(cornerRadius: 14, style: .continuous), fallback: AppTheme.surface.opacity(0.6))
         }
         .buttonStyle(PressableButtonStyle())
         // Keyed on the tile's songs, not just `shortcut.id`: the id of a
@@ -1015,17 +979,16 @@ private struct HubSectionHeader: View {
     var accent: Color = AppTheme.dynamicAccent
 
     var body: some View {
-        HStack {
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(accent)
-                    .frame(width: 4, height: 22)
+        HStack(alignment: .firstTextBaseline) {
+            HStack(spacing: 8) {
                 Image(systemName: icon)
+                    .font(.subheadline.weight(.bold))
                     .foregroundStyle(accent)
                 Text(title)
+                    .font(.system(.title3, design: .rounded).weight(.heavy))
                     .foregroundStyle(AppTheme.textPrimary)
+                    .lineLimit(1)
             }
-            .font(.title3.weight(.bold))
             Spacer()
             if let seeAllTab, let selectedTab {
                 Button {
@@ -1033,19 +996,21 @@ private struct HubSectionHeader: View {
                         selectedTab.wrappedValue = seeAllTab
                     }
                 } label: {
-                    HStack(spacing: 2) {
-                        Text("See All")
-                        Image(systemName: "chevron.right")
+                    HStack(spacing: 3) {
+                        Text("See all")
+                        Image(systemName: "chevron.right").font(.caption2.weight(.bold))
                     }
-                    .font(.caption.weight(.semibold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(accent)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(accent.opacity(0.12)))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(accent.opacity(0.14)))
                 }
                 .buttonStyle(.plain)
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -1119,67 +1084,6 @@ private struct HubSongCarousel: View {
     }
 }
 
-// MARK: - Resume card
-
-/// Shown while a track is loaded but paused: the play button resumes in
-/// place, the rest of the card opens Now Playing.
-private struct HubResumeCard: View {
-    let song: Song
-    var accent: Color = AppTheme.dynamicAccent
-
-    @EnvironmentObject private var player: AudioPlayerManager
-    /// `ContentView`'s tab selection; 1 is Now Playing (the mini player
-    /// uses the same value).
-    @AppStorage("selected_tab") private var selectedAppTab = 0
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Button {
-                selectedAppTab = 1
-            } label: {
-                HStack(spacing: 12) {
-                    ArtworkThumbnail(song: song, size: 52)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Paused")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(accent)
-                        Text(song.displayName)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(AppTheme.textPrimary)
-                            .lineLimit(1)
-                        Text(song.artistName)
-                            .font(.caption)
-                            .foregroundStyle(AppTheme.textSecondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens Now Playing")
-
-            Button {
-                player.togglePlayPause()
-            } label: {
-                Image(systemName: "play.circle.fill")
-                    .font(.system(size: 34))
-                    .foregroundStyle(accent)
-            }
-            .buttonStyle(PressableButtonStyle())
-            .accessibilityLabel("Resume \(song.displayName)")
-        }
-        .padding(10)
-        .adaptiveGlass(
-            tint: accent.opacity(0.1),
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous),
-            fallback: AppTheme.surface
-        )
-        .padding(.horizontal, 16)
-    }
-}
-
 // MARK: - Zone filter chips
 
 /// "All" plus one chip per zone that currently has content. Tapping the
@@ -1194,8 +1098,8 @@ private struct HubZoneFilterBar: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                chip(title: "All", icon: nil, isSelected: activeZone == nil) {
+            HStack(spacing: 4) {
+                chip(title: "All", icon: "square.grid.2x2", isSelected: activeZone == nil) {
                     selection = nil
                 }
                 ForEach(zones) { zone in
@@ -1204,6 +1108,9 @@ private struct HubZoneFilterBar: View {
                     }
                 }
             }
+            .padding(4)
+            .background(Capsule().fill(.ultraThinMaterial))
+            .overlay(Capsule().stroke(Color.white.opacity(0.08), lineWidth: 1))
             .padding(.horizontal, 16)
             .padding(.vertical, 2)
         }
@@ -1215,22 +1122,19 @@ private struct HubZoneFilterBar: View {
             withAnimation(LumiMotion.fade(0.25)) { action() }
         } label: {
             HStack(spacing: 5) {
-                if let icon { Image(systemName: icon) }
+                if let icon { Image(systemName: icon).font(.caption.weight(.bold)) }
                 Text(title)
             }
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(isSelected ? Color.white : AppTheme.textPrimary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(isSelected ? Color.white : AppTheme.textSecondary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
             .background {
-                if isSelected {
-                    Capsule().fill(accent)
-                } else {
-                    Capsule().fill(AppTheme.surface)
-                }
+                if isSelected { Capsule().fill(accent.gradient) }
             }
+            .contentShape(Capsule())
         }
-        .buttonStyle(PressableButtonStyle())
+        .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -1243,16 +1147,22 @@ private struct HubZoneHeading: View {
     let zone: HubZone
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(zone.title.uppercased())
+        HStack(spacing: 10) {
+            Image(systemName: zone.icon)
                 .font(.caption.weight(.heavy))
-                .tracking(1.2)
-                .foregroundStyle(AppTheme.textSecondary)
+                .foregroundStyle(.white)
+                .frame(width: 24, height: 24)
+                .background(AppTheme.dynamicAccentGradient, in: Circle())
+            Text(zone.title.uppercased())
+                .font(.footnote.weight(.heavy))
+                .tracking(1.4)
+                .foregroundStyle(AppTheme.textPrimary.opacity(0.85))
             Rectangle()
-                .fill(AppTheme.textSecondary.opacity(0.2))
+                .fill(LinearGradient(colors: [AppTheme.textSecondary.opacity(0.35), .clear], startPoint: .leading, endPoint: .trailing))
                 .frame(height: 1)
         }
         .padding(.horizontal, 16)
+        .padding(.top, 6)
         .accessibilityAddTraits(.isHeader)
     }
 }
@@ -1320,130 +1230,6 @@ private struct HubJumpBackInGrid: View {
             in: RoundedRectangle(cornerRadius: 12, style: .continuous),
             fallback: AppTheme.surface.opacity(0.6)
         )
-    }
-}
-
-// MARK: - Quick Actions row
-
-/// One-tap shortcuts pinned to the very top of the hub, above even the speed
-/// dial — the hub is a "what do I want to do right now" landing screen, and
-/// "just start playing something" is the single most common answer to that,
-/// so it shouldn't need a scroll + a tap-into-a-tile to get there.
-private struct HubQuickActionsRow: View {
-    let hasLibrary: Bool
-    let onShuffleAll: () -> Void
-    let onSurpriseMe: () -> Void
-    let onHumToSearch: () -> Void
-    let onNameThatTune: () -> Void
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                actionChip(title: "Shuffle All", icon: "shuffle", action: onShuffleAll)
-                    .disabled(!hasLibrary)
-                    .opacity(hasLibrary ? 1 : 0.4)
-                // Distinct from Shuffle All: a weighted pick from the hub's
-                // own curated pools (forgotten favorites weighted heaviest)
-                // instead of a flat random pick across the whole library —
-                // see LibraryHubView.surpriseMe's doc comment.
-                actionChip(title: "Surprise Me", icon: "sparkles", action: onSurpriseMe)
-                    .disabled(!hasLibrary)
-                    .opacity(hasLibrary ? 1 : 0.4)
-                actionChip(title: "Hum to Search", icon: "waveform", action: onHumToSearch)
-                    .disabled(!hasLibrary)
-                    .opacity(hasLibrary ? 1 : 0.4)
-                actionChip(title: "Name That Tune", icon: "waveform.badge.magnifyingglass", action: onNameThatTune)
-            }
-            .padding(.horizontal, 16)
-        }
-    }
-
-    private func actionChip(title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                Text(title)
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(AppTheme.textPrimary)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .adaptiveGlass(
-                tint: AppTheme.dynamicAccent.opacity(0.16),
-                in: Capsule(),
-                fallback: AppTheme.surface
-            )
-        }
-        .buttonStyle(PressableButtonStyle())
-    }
-}
-
-// MARK: - Greeting header
-//
-// A time-of-day-aware personalization touch (2026's music-app home screens
-// lean hard on "this looks like it was built for you right now" — see e.g.
-// Spotify's session-adaptive home) — pinned above even the quick actions
-// row. The subtitle is a genuinely computed stat (distinct songs last played
-// today), not decorative copy, falling back to a plain invitation when
-// nothing's played yet today.
-private struct HubGreetingHeader: View {
-    let displayName: String?
-    let songsPlayedToday: Int
-    /// User-set override from `HomeHubCustomizationView` — when non-empty,
-    /// replaces the computed greeting *and* subtitle below entirely (a
-    /// single custom line rather than a greeting+stat pair), since the whole
-    /// point is "show my own text instead of the automatic one." Clearing it
-    /// back to empty restores the automatic greeting.
-    var customGreeting: String = ""
-    var accent: Color = AppTheme.dynamicAccent
-
-    /// Whatever's currently playing (if anything) backs the hero's blurred
-    /// artwork backdrop — the same `HeroArtworkBackdrop` component the
-    /// Songs/Queue/Folder Detail redesign uses, so the very top of Home ties
-    /// into the same "your library right now," not a generic banner. Falls
-    /// back to its own ambient gradient when nothing's playing.
-    @EnvironmentObject private var player: AudioPlayerManager
-
-    private var greeting: String {
-        switch Calendar.current.component(.hour, from: Date()) {
-        case 5..<12:  return "Good morning"
-        case 12..<17: return "Good afternoon"
-        case 17..<22: return "Good evening"
-        default:      return "Good night"
-        }
-    }
-
-    private var subtitle: String {
-        guard songsPlayedToday > 0 else { return "Ready to listen?" }
-        return "You've played \(songsPlayedToday) song\(songsPlayedToday == 1 ? "" : "s") today"
-    }
-
-    private var trimmedCustomGreeting: String {
-        customGreeting.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            HeroArtworkBackdrop(song: player.currentSong, height: 150)
-
-            VStack(alignment: .leading, spacing: 3) {
-                if !trimmedCustomGreeting.isEmpty {
-                    Text(trimmedCustomGreeting)
-                        .font(.title.weight(.heavy))
-                        .foregroundStyle(AppTheme.textPrimary)
-                } else {
-                    Text(displayName.map { "\(greeting), \($0)" } ?? greeting)
-                        .font(.title.weight(.heavy))
-                        .foregroundStyle(AppTheme.textPrimary)
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(AppTheme.textSecondary)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 16)
-        }
-        .frame(maxWidth: .infinity)
     }
 }
 

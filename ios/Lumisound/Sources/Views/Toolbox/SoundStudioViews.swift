@@ -8,8 +8,20 @@ import UniformTypeIdentifiers
 
 /// Sends the EQ Studio and LumiBoost 2.0 state to the engine.
 enum SoundPlus {
+    /// EQ Studio's on/off as last sent: when it flips, the basic settings
+    /// are re-applied so the core's sound rules can hold the Equalizer off
+    /// (or let it back on). Two EQs never run together.
+    @MainActor private static var studioWasOn: Bool?
+
     @MainActor static func apply() {
-        guard AudioPlayerManager.shared?.isUsingRustEngine == true else { return }
+        guard let player = AudioPlayerManager.shared, player.isUsingRustEngine else { return }
+        let on = studioCurrent().enabled
+        if let was = studioWasOn, was != on {
+            studioWasOn = on
+            player.applyRustSettings()
+            return  // applyRustSettings → SoundLabService.apply → back here with the new state
+        }
+        studioWasOn = on
         let route = AudioPlayerManager.boostRoute()
         AudioPlayerManager.rust.setStudio(settings: studioEffective(route: route))
         AudioPlayerManager.rust.setBoostShares(shares: boostRouteSettings(route: route).shares)
@@ -58,7 +70,7 @@ struct EQStudioView: View {
                 .font(.footnote)
                 .padding(.top, 6)
             }
-            LKCard {
+            LKCard(footer: s.enabled ? "EQ Studio is your equalizer while it's on: the basic Equalizer (and Auto EQ) wait until you turn it off." : "Turn it on to use it instead of the basic Equalizer. Transient restore and the speaker guard are in LumiBoost 2.0.") {
                 LKToggle(icon: "power", tint: .indigo, title: "EQ Studio", isOn: bind(\.enabled))
                 LKDivider()
                 LKToggle(icon: "speaker.wave.2", tint: .indigo, title: "Headroom guard", subtitle: "Turns the curve's biggest boost down up front, so it never clips", isOn: bind(\.autoHeadroom))
@@ -68,10 +80,6 @@ struct EQStudioView: View {
                 LKControlRow(icon: "person.wave.2", tint: .indigo, title: "Vocal focus", value: String(format: "%+.1f dB", s.vocalDb)) {
                     Slider(value: bind(\.vocalDb), in: -6...6, step: 0.5) { editing in commit(merge: editing) }
                 }
-                LKControlRow(icon: "waveform.path", tint: .indigo, title: "Transient restore", value: "\(Int(s.transient * 100))%") {
-                    Slider(value: bind(\.transient), in: 0...1) { editing in commit(merge: editing) }
-                }
-                LKToggle(icon: "iphone.radiowaves.left.and.right", tint: .indigo, title: "Speaker guard", subtitle: "Holds back lows only when they'd rattle the speaker", isOn: bind(\.speakerGuard))
             }
             LKCard(title: "Bands (\(s.bands.count)/16)") {
                 ForEach(s.bands.indices, id: \.self) { i in
@@ -319,6 +327,7 @@ private final class MicRecording: @unchecked Sendable {
 // MARK: - LumiBoost 2.0
 
 struct LumiBoost2View: View {
+    @EnvironmentObject private var player: AudioPlayerManager
     @State private var route = AudioPlayerManager.boostRoute()
     @State private var rb = boostRouteSettings(route: AudioPlayerManager.boostRoute())
     @State private var dose = doseStatus()
@@ -331,9 +340,12 @@ struct LumiBoost2View: View {
                 LKStat(value: "\(Int(dose.week * 100))%", label: "of the weekly safe amount", icon: "ear", tint: dose.level == "ok" ? .green : (dose.level == "high" ? .orange : .red))
                 if let db = dose.lastHourDb { LKRow(icon: "waveform", tint: .orange, title: "Last hour", value: String(format: "%.0f dB", db), chevron: false) }
             }
-            LKCard(title: "This output: \(AudioPlayerManager.boostRouteName)") {
-                LKControlRow(icon: "speaker.plus", tint: .orange, title: "Boost", value: String(format: "%.1f dB", rb.amountDb)) {
-                    Slider(value: $rb.amountDb, in: 0...12, step: 0.5) { e in if !e { save() } }
+            LKCard(title: "This output: \(AudioPlayerManager.boostRouteName)", footer: route == .speaker ? "On the iPhone speaker a speaker guard pulls the lows back only when they'd rattle it." : nil) {
+                // The same amount as the Now Playing LumiBoost slider (one
+                // setting, not two): stored as volume above 100 %.
+                LKControlRow(icon: "speaker.plus", tint: .orange, title: "Boost", value: amountDB > 0 ? String(format: "+%.1f dB", amountDB) : "Off") {
+                    Slider(value: Binding(get: { amountDB }, set: { setAmount($0) }), in: 0...AudioSettings.maxBoostDB, step: 0.5) { e in if !e { save() } }
+                        .disabled(!player.isUsingRustEngine)
                 }
                 ForEach(0..<5, id: \.self) { i in
                     LKControlRow(icon: "dial.medium", tint: .orange, title: bandNames[i], value: String(format: "%.0f%%  %.1f dB", rb.shares[i] * 100, meter[safe: i] ?? 0)) {
@@ -347,7 +359,7 @@ struct LumiBoost2View: View {
             LKCard(title: "Presets") {
                 ForEach(boostPresets(), id: \.id) { p in
                     Button {
-                        rb.amountDb = min(p.amountDb, doseBoostCap()); rb.shares = p.shares; rb.transient = p.transient; save()
+                        setAmount(min(p.amountDb, doseBoostCap())); rb.shares = p.shares; rb.transient = p.transient; save()
                     } label: { LKRow(icon: "slider.horizontal.3", tint: .orange, title: p.name, value: String(format: "%.0f dB", p.amountDb), chevron: false) }
                     .buttonStyle(LKRowLinkStyle())
                 }
@@ -362,9 +374,22 @@ struct LumiBoost2View: View {
         }
     }
 
+    /// The boost as set (volume above 100 % is boost, as on Now Playing).
+    private var amountDB: Float {
+        let v = player.audioSettings.volume
+        return v > 1 ? min(20 * log10(v), AudioSettings.maxBoostDB) : 0
+    }
+
+    private func setAmount(_ db: Float) {
+        var a = player.audioSettings
+        let stepped = (db * 2).rounded() / 2
+        a.volume = stepped > 0 ? powf(10, stepped / 20) : 1
+        player.audioSettings = a  // applyRustVolume: dose cap, follow-track, per-output memory
+    }
+
     private func save() {
+        rb.amountDb = amountDB
         rb = boostRouteSettingsSet(route: route, settings: rb)
-        AudioPlayerManager.rust.setBoost(db: min(rb.amountDb, doseBoostCap()), route: route)
         SoundPlus.apply()
         dose = doseStatus()
     }

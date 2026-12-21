@@ -342,14 +342,14 @@ struct ClassicAccountView: View {
                     .foregroundStyle(.white)
             }
             .disabled(account.isSyncing)
-            NavigationLink(destination: BackupHistoryView().lumiScreen("Backup History")) {
+            NavigationLink(destination: SyncCenterView()) {
                 Image(systemName: "clock.arrow.circlepath")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(AppTheme.textPrimary)
                     .frame(width: 32, height: 32)
                     .background(AppTheme.elevatedSurface, in: Circle())
             }
-            .accessibilityLabel("Backup History")
+            .accessibilityLabel("Sync Center")
         }
         .padding(12)
         .background(card)
@@ -672,7 +672,7 @@ struct ClassicAccountView: View {
                 }
                 .buttonStyle(.plain)
                 rowDivider
-                NavigationLink(destination: ActiveSessionsView()) { row("Active Sessions", "laptopcomputer.and.iphone", detail: nil) }.buttonStyle(.plain)
+                NavigationLink(destination: SyncCenterView()) { row("Sync & Devices", "laptopcomputer.and.iphone", detail: nil) }.buttonStyle(.plain)
                 rowDivider
                 NavigationLink(destination: ChangePasswordView()) { row("Change Password", "key", detail: nil) }.buttonStyle(.plain)
             }

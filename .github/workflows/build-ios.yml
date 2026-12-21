@@ -16,6 +16,11 @@ on:
         default: 'Release'
         type: choice
         options: [ Release, Debug ]
+      release:
+        description: 'Tag and release this build (only after the simulator + screenshot review and an OK)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -199,7 +204,10 @@ jobs:
       # tag list is what the next version is counted from.
       - name: Tag successful release build
         id: tag
-        if: success() && steps.config.outputs.configuration == 'Release' && github.ref == 'refs/heads/main'
+        # Review gate (2026-12-21): a push to main still builds (and the build
+        # artifact is still signed), but tags and releases only when dispatched
+        # with release=true, after the review and an OK.
+        if: success() && steps.config.outputs.configuration == 'Release' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.event.inputs.release == 'true'
         run: |
           set -euo pipefail
           # A commit that was already tagged by hand (e.g. a major release like

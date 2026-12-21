@@ -1473,6 +1473,8 @@ fn settings(page: &str, v: &Values) -> StrataScreen {
                 page_link("about", "About", "info.circle", "Version, updates, help"),
             ]),
             controls("more", Some("Everything else"), vec![
+                link("soundoptions", "Advanced Sound Options", "waveform.badge.magnifyingglass", StrataAction::OpenClassic { page: "soundoptions".into() }),
+                link("synccenter", "Sync & Devices", "laptopcomputer.and.iphone", StrataAction::OpenClassic { page: "synccenter".into() }),
                 link("toolbox", "Toolbox", "wrench.and.screwdriver", StrataAction::OpenClassic { page: "toolbox".into() }),
                 link("dlcenter", "Download Center", "tray.and.arrow.down", StrataAction::OpenClassic { page: "downloads".into() }),
                 link("explore", "Explore", "safari", StrataAction::OpenClassic { page: "explore".into() }),

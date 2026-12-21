@@ -7,10 +7,8 @@ import UIKit
 // grid, with the column switch as three toolbar icons and every row
 // re-querying and re-counting the artist's songs on each render. Now:
 //
-// - "Top Artists": big round portraits of the artists you have the most
-//   songs by, each with a play button.
-// - A controls row: sort (Name, Most Songs, Most Albums, Most Played), the
-//   artist count, a random-artist button, and the list / 2 / 3 switch.
+// - 2026-12-21: a header card (count, random-artist shuffle, sort, list /
+//   2 / 3 switch) and "Your top artists": a spotlight for #1, then #2–#10.
 // - A–Z sections with a jump rail once the library has 30+ artists.
 // - Rows and cells show album and song counts, a now-playing marker, a play
 //   button, and a context menu (play, shuffle, play next, add to queue).
@@ -128,21 +126,12 @@ struct ArtistsTab: View {
             sections = [ArtistSection(title: nil, artists: sorted)]
             return
         }
-        var keys: [String] = []
-        var buckets: [String: [ArtistSummary]] = [:]
-        for artist in sorted {
-            let key = Self.letter(of: artist.name)
-            if buckets[key] == nil { keys.append(key) }
-            buckets[key, default: []].append(artist)
+        // A–Z then "#", filed by the core's `index_sections` (the same rule as
+        // Songs). Grouping in name-sort order used to put names starting with
+        // symbols or other scripts first, so the rail read "M p C K H G # A B …".
+        sections = indexSections(titles: sorted.map(\.name)).map { section in
+            ArtistSection(title: section.letter, artists: section.indices.map { sorted[Int($0)] })
         }
-        sections = keys.map { ArtistSection(title: $0, artists: buckets[$0] ?? []) }
-    }
-
-    private static func letter(of text: String) -> String {
-        let first = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            .unicodeScalars.first { CharacterSet.alphanumerics.contains($0) }
-            .map { String($0).uppercased() } ?? "#"
-        return first.rangeOfCharacter(from: .letters) != nil ? first : "#"
     }
 
     var body: some View {
@@ -165,7 +154,7 @@ struct ArtistsTab: View {
                     }
                     .adaptiveGlass(in: Capsule(), fallback: AppTheme.surface.opacity(0.55))
                     .padding(.trailing, 2)
-                    .padding(.top, 240)
+                    .padding(.vertical, 120)
                 }
             }
         }
@@ -200,12 +189,12 @@ struct ArtistsTab: View {
 
     private var content: some View {
         LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
+            artistsHeader
+                .padding(.horizontal, 16)
+
             if query.isEmpty, topArtists.count >= 3 {
                 TopArtistsShelf(artists: topArtists, onPlay: play)
             }
-
-            controlsRow
-                .padding(.horizontal, 16)
 
             if visibleCount == 0, hasLoaded, !query.isEmpty {
                 Text("No artists match \u{201C}\(query)\u{201D}.")
@@ -231,7 +220,7 @@ struct ArtistsTab: View {
 
     @ViewBuilder
     private func artistGrid(_ artists: [ArtistSummary]) -> some View {
-        LazyVGrid(columns: gridColumns, spacing: columns == 1 ? 8 : 22) {
+        LazyVGrid(columns: gridColumns, spacing: columns == 1 ? 2 : 22) {
             ForEach(artists) { artist in
                 NavigationLink {
                     ArtistDetailView(artist: artist.name)
@@ -255,58 +244,78 @@ struct ArtistsTab: View {
         .padding(.trailing, sections.count > 1 && columns == 1 ? 10 : 0)
     }
 
-    // MARK: Controls
+    // MARK: Header (2026-12-21 revamp)
 
-    private var controlsRow: some View {
-        HStack(spacing: 8) {
-            LumiPicker(selection: $sortRaw) {
-                ForEach(ArtistSortOrder.allCases) { order in
-                    Label(order.label, systemImage: order.icon).lumiOptionLabel(order.label).tag(order.rawValue)
+    /// Count, the random-artist shuffle, sort and layout, as one card (the
+    /// same shape as the Songs header).
+    private var artistsHeader: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(visibleCount.formatted()) \(visibleCount == 1 ? "artist" : "artists")")
+                        .font(.system(size: 28, weight: .heavy, design: .rounded))
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text(query.isEmpty ? "\(library.allSongs.count.formatted()) songs between them" : "matching \u{201C}\(query)\u{201D}")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(AppTheme.textSecondary)
+                        .lineLimit(1)
                 }
-            } trigger: {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.up.arrow.down")
-                    Text(sortOrder.label)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.bold))
+                Spacer(minLength: 8)
+                Button {
+                    guard let artist = sections.flatMap(\.artists).randomElement() else { return }
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    player.setQueue(artist.songs.smartShuffled(), startIndex: 0, autoplay: true)
+                    ToastCenter.shared.show("Shuffling \(artist.name)", category: .info, icon: "dice.fill")
+                } label: {
+                    Image(systemName: "dice.fill")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 54, height: 54)
+                        .background(AppTheme.dynamicAccentGradient, in: Circle())
+                        .shadowBehind(Circle(), opacity: 0.35, radius: 10, y: 5)
                 }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(AppTheme.textPrimary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .adaptiveGlass(in: Capsule(), fallback: AppTheme.surface.opacity(0.7))
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityLabel("Shuffle a random artist")
+                .accessibilityIdentifier("artists.random")
             }
 
-            Text("\(visibleCount) \(visibleCount == 1 ? "artist" : "artists")")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(AppTheme.textSecondary)
-                .lineLimit(1)
-
-            Spacer(minLength: 4)
-
-            Button {
-                guard let artist = sections.flatMap(\.artists).randomElement() else { return }
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                player.setQueue(artist.songs.smartShuffled(), startIndex: 0, autoplay: true)
-                ToastCenter.shared.show("Shuffling \(artist.name)", category: .info, icon: "dice.fill")
-            } label: {
-                Image(systemName: "dice.fill")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(AppTheme.dynamicAccent)
-                    .frame(width: 32, height: 32)
-                    .adaptiveGlass(in: Circle(), fallback: AppTheme.surface.opacity(0.7))
+            HStack(spacing: 10) {
+                LumiPicker(selection: $sortRaw) {
+                    ForEach(ArtistSortOrder.allCases) { order in
+                        Label(order.label, systemImage: order.icon).lumiOptionLabel(order.label).tag(order.rawValue)
+                    }
+                } trigger: {
+                    HStack(spacing: 6) {
+                        Image(systemName: sortOrder.icon).font(.caption.weight(.bold))
+                        Text(sortOrder.label).lineLimit(1).fixedSize()
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                    .overlay(Capsule().stroke(AppTheme.dynamicAccent.opacity(0.35), lineWidth: 1))
+                }
+                .accessibilityIdentifier("artists.sort")
+                Spacer(minLength: 0)
+                HStack(spacing: 2) {
+                    layoutButton(columns: 1, icon: "list.bullet", label: "List")
+                    layoutButton(columns: 2, icon: "square.grid.2x2", label: "Two-column grid")
+                    layoutButton(columns: 3, icon: "square.grid.3x3", label: "Three-column grid")
+                }
+                .padding(3)
+                .background(Capsule().fill(Color.white.opacity(0.08)))
             }
-            .buttonStyle(PressableButtonStyle())
-            .accessibilityLabel("Shuffle a random artist")
-
-            HStack(spacing: 2) {
-                layoutButton(columns: 1, icon: "list.bullet", label: "List")
-                layoutButton(columns: 2, icon: "square.grid.2x2", label: "Two-column grid")
-                layoutButton(columns: 3, icon: "square.grid.3x3", label: "Three-column grid")
-            }
-            .padding(3)
-            .adaptiveGlass(in: Capsule(), fallback: AppTheme.surface.opacity(0.7))
         }
+        .padding(18)
+        .background {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(LinearGradient(colors: [AppTheme.dynamicAccent.opacity(0.28), AppTheme.dynamicAccentSecondary.opacity(0.10)], startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Color.white.opacity(0.07), lineWidth: 1))
     }
 
     private func layoutButton(columns target: Int, icon: String, label: String) -> some View {
@@ -316,7 +325,7 @@ struct ArtistsTab: View {
             Image(systemName: icon)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(columns == target ? Color.white : AppTheme.textSecondary)
-                .frame(width: 30, height: 26)
+                .frame(width: 38, height: 32)
                 .background {
                     if columns == target { Capsule().fill(AppTheme.dynamicAccent) }
                 }
@@ -358,76 +367,115 @@ struct ArtistsTab: View {
     }
 }
 
-// MARK: - Top Artists shelf
+// MARK: - Top Artists (2026-12-21 revamp)
+//
+// Your #1 artist gets a spotlight card (portrait, name, songs, Play); #2–#10
+// follow as a row of portraits with their rank.
 
 private struct TopArtistsShelf: View {
     let artists: [ArtistSummary]
     let onPlay: (ArtistSummary) -> Void
 
-    private let size: CGFloat = 116
+    private let size: CGFloat = 84
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
-                Image(systemName: "crown.fill")
-                    .foregroundStyle(AppTheme.dynamicAccent)
-                Text("Top Artists")
-                    .foregroundStyle(AppTheme.textPrimary)
+                Image(systemName: "crown.fill").foregroundStyle(AppTheme.dynamicAccent)
+                Text("Your top artists").foregroundStyle(AppTheme.textPrimary)
             }
             .font(.title3.weight(.bold))
             .padding(.horizontal, 16)
 
+            if let first = artists.first {
+                spotlight(first)
+                    .padding(.horizontal, 16)
+            }
+
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 16) {
-                    ForEach(Array(artists.enumerated()), id: \.element.id) { index, artist in
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(Array(artists.dropFirst().enumerated()), id: \.element.id) { offset, artist in
                         NavigationLink {
                             ArtistDetailView(artist: artist.name)
                         } label: {
-                            VStack(spacing: 8) {
-                                ZStack(alignment: .topLeading) {
-                                    ArtistAvatar(artist: artist.name, size: size)
-                                        .overlay(Circle().stroke(AppTheme.dynamicAccent.opacity(index == 0 ? 0.9 : 0.25), lineWidth: index == 0 ? 3 : 1.5))
-                                        .shadowBehind(Circle(), opacity: 0.4)
-                                    Text("\(index + 1)")
-                                        .font(.caption.weight(.heavy))
-                                        .foregroundStyle(.white)
-                                        .frame(width: 26, height: 26)
-                                        .background(AppTheme.dynamicAccentGradient, in: Circle())
-                                        .overlay(Circle().stroke(.white.opacity(0.3), lineWidth: 1))
-                                }
+                            VStack(spacing: 6) {
+                                ArtistAvatar(artist: artist.name, size: size)
+                                    .overlay(Circle().stroke(Color.white.opacity(0.12), lineWidth: 1))
+                                    .overlay(alignment: .bottomLeading) {
+                                        Text("\(offset + 2)")
+                                            .font(.caption2.weight(.heavy).monospacedDigit())
+                                            .foregroundStyle(.white)
+                                            .frame(width: 24, height: 24)
+                                            .background(AppTheme.dynamicAccentGradient, in: Circle())
+                                            .overlay(Circle().stroke(AppTheme.background, lineWidth: 2))
+                                    }
                                 Text(artist.name)
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(.caption.weight(.semibold))
                                     .foregroundStyle(AppTheme.textPrimary)
                                     .lineLimit(1)
                                 Text("\(artist.songCount) songs")
                                     .font(.caption2)
                                     .foregroundStyle(AppTheme.textSecondary)
                             }
-                            .frame(width: size + 8)
+                            .frame(width: size + 10)
                         }
                         .buttonStyle(PressableButtonStyle())
-                        .overlay(alignment: .top) {
-                            Button {
-                                onPlay(artist)
-                            } label: {
-                                Image(systemName: "play.fill")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 34, height: 34)
-                                    .background(AppTheme.dynamicAccentGradient, in: Circle())
-                                    .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
-                            }
-                            .buttonStyle(PressableButtonStyle())
-                            .accessibilityLabel("Play \(artist.name)")
-                            .offset(x: size / 2 - 14, y: size - 34)
+                        .contextMenu {
+                            Button { onPlay(artist) } label: { Label("Play", systemImage: "play.fill") }
                         }
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 6)
+                .padding(.vertical, 2)
                 .scrollTargetLayout()
             }
             .scrollTargetBehavior(.viewAligned)
+        }
+    }
+
+    private func spotlight(_ artist: ArtistSummary) -> some View {
+        NavigationLink {
+            ArtistDetailView(artist: artist.name)
+        } label: {
+            HStack(spacing: 16) {
+                ArtistAvatar(artist: artist.name, size: 104)
+                    .overlay(Circle().stroke(AppTheme.dynamicAccent, lineWidth: 3))
+                    .shadowBehind(Circle(), opacity: 0.4)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("#1 IN YOUR LIBRARY")
+                        .font(.caption2.weight(.heavy))
+                        .kerning(1)
+                        .foregroundStyle(AppTheme.dynamicAccent)
+                    Text(artist.name)
+                        .font(.system(.title2, design: .rounded).weight(.heavy))
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                    Text(artist.detailLine)
+                        .font(.caption)
+                        .foregroundStyle(AppTheme.textSecondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                // Room for the Play button overlay.
+                Color.clear.frame(width: 46, height: 46)
+            }
+            .padding(14)
+            .cellSurface(in: RoundedRectangle(cornerRadius: 24, style: .continuous), fallback: AppTheme.dynamicAccent.opacity(0.14))
+        }
+        .buttonStyle(PressableButtonStyle())
+        .overlay(alignment: .trailing) {
+            Button { onPlay(artist) } label: {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 46, height: 46)
+                    .background(AppTheme.dynamicAccentGradient, in: Circle())
+                    .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
+            }
+            .buttonStyle(PressableButtonStyle())
+            .accessibilityLabel("Play \(artist.name)")
+            .padding(.trailing, 14)
         }
     }
 }
@@ -499,11 +547,13 @@ private struct ArtistListRow: View {
             // Room for the play button overlay.
             Color.clear.frame(width: 36, height: 36)
         }
-        .padding(8)
-        .cellSurface(
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous),
-            fallback: isPlaying ? AppTheme.dynamicAccent.opacity(0.12) : AppTheme.surface.opacity(0.55)
-        )
+        .padding(.vertical, 6)
+        .padding(.horizontal, 6)
+        .background {
+            if isPlaying {
+                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(AppTheme.dynamicAccent.opacity(0.12))
+            }
+        }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

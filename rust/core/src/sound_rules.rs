@@ -5,7 +5,8 @@
 //! * **Priority** -- an advanced option that does the same job as a basic
 //!   one wins while it's on, and the basic one is held off in the engine
 //!   (8D Pro over 8D Audio, Spatial Surround over Spatial Audio, Lumi Pure
-//!   over every effect, the spatial options over Mono). `effective_basic`
+//!   over every effect, the spatial options over Mono, EQ Studio over the
+//!   basic Equalizer so two EQs never stack). `effective_basic`
 //!   is what the engine gets; the screen greys the held-off rows and says
 //!   which option is in charge.
 //! * **Requirements** -- an advanced option that builds on a basic one
@@ -92,9 +93,24 @@ fn on(b: &BasicSound, key: &str) -> bool {
     }
 }
 
+/// Whether EQ Studio is on (its own store). Lumi Pure keeps it off, so it
+/// never counts as active while Pure is.
+fn studio_on(lab: &SoundLabSettings) -> bool {
+    !lab.pure && crate::eqstudio::studio_current().enabled
+}
+
 /// (advanced key, title, requires, holds off, active?)
-fn table(lab: &SoundLabSettings) -> Vec<(&'static str, &'static str, &'static [&'static str], &'static [&'static str], bool)> {
+type RuleRow = (&'static str, &'static str, &'static [&'static str], &'static [&'static str], bool);
+
+fn table(lab: &SoundLabSettings) -> Vec<RuleRow> {
+    table_with(lab, studio_on(lab))
+}
+
+fn table_with(lab: &SoundLabSettings, studio: bool) -> Vec<RuleRow> {
     vec![
+        // One EQ at a time: EQ Studio replaces the basic Equalizer (and the
+        // Auto EQ that rides on it) while it's on.
+        ("studio", "EQ Studio", &[], &["equalizer"], studio),
         ("pure", "Lumi Pure", &[], &["equalizer", "bass_boost", "reverb", "night_mode", "eight_d", "spatial"], lab.pure),
         ("true_peak", "True-peak limiter", &[], &[], lab.true_peak),
         ("contour", "Loudness contour", &[], &[], lab.contour),
@@ -143,8 +159,13 @@ pub fn advanced_rule(basic: BasicSound, lab: SoundLabSettings, key: String) -> O
 /// Basic settings held off right now, and by what.
 #[uniffi::export]
 pub fn basic_overrides(basic: BasicSound, lab: SoundLabSettings) -> Vec<BasicOverride> {
+    let studio = studio_on(&lab);
+    basic_overrides_with(basic, &lab, studio)
+}
+
+fn basic_overrides_with(basic: BasicSound, lab: &SoundLabSettings, studio: bool) -> Vec<BasicOverride> {
     let mut out: Vec<BasicOverride> = Vec::new();
-    for (_, title, _, holds, active) in table(&lab) {
+    for (_, title, _, holds, active) in table_with(lab, studio) {
         if !active {
             continue;
         }
@@ -165,8 +186,13 @@ pub fn basic_overrides(basic: BasicSound, lab: SoundLabSettings) -> Vec<BasicOve
 /// has nothing to build on -- `advanced_effective` says which are live.)
 #[uniffi::export]
 pub fn effective_basic(basic: BasicSound, lab: SoundLabSettings) -> BasicSound {
+    let studio = studio_on(&lab);
+    effective_basic_with(basic, &lab, studio)
+}
+
+fn effective_basic_with(basic: BasicSound, lab: &SoundLabSettings, studio: bool) -> BasicSound {
     let mut b = basic;
-    for (_, _, _, holds, active) in table(&lab) {
+    for (_, _, _, holds, active) in table_with(lab, studio) {
         if !active {
             continue;
         }
@@ -256,6 +282,23 @@ mod tests {
         l.pure = true;
         let e = effective_basic(basic, l);
         assert!(!e.equalizer && !e.spatial);
+    }
+
+    #[test]
+    fn eq_studio_and_the_basic_equalizer_never_stack() {
+        let basic = BasicSound { equalizer: true, auto_eq: true, bass_boost: true, ..Default::default() };
+        let e = effective_basic_with(basic.clone(), &lab(), true);
+        assert!(!e.equalizer, "the basic EQ is held off while EQ Studio is on");
+        assert!(e.bass_boost && e.auto_eq, "only the Equalizer itself is replaced");
+        let o = basic_overrides_with(basic.clone(), &lab(), true);
+        assert!(o.iter().any(|x| x.basic == "equalizer" && x.message.starts_with("EQ Studio")));
+        // Studio off: the basic EQ runs as before.
+        assert!(effective_basic_with(basic.clone(), &lab(), false).equalizer);
+        assert!(basic_overrides_with(basic, &lab(), false).is_empty());
+        // Pure keeps EQ Studio off (studio_on) and holds the EQ itself.
+        let mut l = lab();
+        l.pure = true;
+        assert!(!studio_on(&l));
     }
 
     #[test]

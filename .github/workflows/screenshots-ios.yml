@@ -10,8 +10,17 @@ name: iOS Screenshots
 #
 # The demo library is made up (ios/scripts/screenshots/make-demo-library.sh),
 # and the app's `-LumisoundScreenshotMode` flag gives it listening history,
-# favorites and playlists (see ScreenshotMode.swift). Nothing here signs in,
-# so server-backed shelves (friends, stations, Aria) stay empty.
+# favorites and playlists (see ScreenshotMode.swift). Screenshot runs don't
+# sign in, so server-backed shelves (friends, stations, Aria) stay empty.
+#
+# The interaction simulator runs here too (tests: sweep-library / sweep-tabs /
+# sweep-all): Lumisound/UITests/InteractionSweepTests.swift presses every
+# button, row, toggle and menu item on each screen and comes back, and writes
+# "<screen> sweep.json" (crashes, error screens, dead presses, lost Back,
+# switches that don't switch back, overlaps, cut-off text) plus screenshots to
+# the "screenshots" artifact under <device>/sweep/. Sweeps sign in the
+# dedicated test account (secrets LUMI_TEST_USER / LUMI_TEST_PASSWORD) fresh
+# on every launch, and run Log Out last. Dispatch only, like the rest.
 
 on:
   workflow_dispatch:
@@ -25,7 +34,7 @@ on:
         required: false
         default: 'all'
         type: choice
-        options: [ all, main, folders, albums, library, toolbox ]
+        options: [ all, main, revamp, folders, albums, library, toolbox, sweep-library, sweep-tabs, sweep-all ]
       appearance:
         description: 'System appearance'
         required: false
@@ -46,7 +55,7 @@ concurrency:
 jobs:
   screenshots:
     runs-on: ${{ fromJSON(github.run_attempt) >= 3 && 'macos-15-intel' || fromJSON(github.run_attempt) == 2 && 'macos-15' || 'macos-latest' }}
-    timeout-minutes: 60
+    timeout-minutes: ${{ startsWith(github.event.inputs.tests, 'sweep') && 180 || 60 }}
 
     env:
       DEVICES: ${{ github.event.inputs.devices || 'iPhone 17 Pro Max,iPhone 17' }}
@@ -121,6 +130,9 @@ jobs:
 
       - name: Capture screenshots
         working-directory: ios
+        env:
+          LUMI_TEST_USER: ${{ startsWith(github.event.inputs.tests, 'sweep') && secrets.LUMI_TEST_USER || '' }}
+          LUMI_TEST_PASSWORD: ${{ startsWith(github.event.inputs.tests, 'sweep') && secrets.LUMI_TEST_PASSWORD || '' }}
         run: |
           set -euo pipefail
           APP=$(find build/Build/Products -maxdepth 2 -name "Lumisound.app" -path "*iphonesimulator*" | head -1)
@@ -145,10 +157,16 @@ jobs:
             albums)  ONLY_TESTING="LumisoundUITests/ScreenshotTests/testCaptureAlbumAndNowPlayingScreens" ;;
             library) ONLY_TESTING="LumisoundUITests/ScreenshotTests/testCaptureLibraryAndQueueScreens" ;;
             toolbox) ONLY_TESTING="LumisoundUITests/ScreenshotTests/testCaptureToolboxScreens" ;;
+            revamp)  ONLY_TESTING="LumisoundUITests/ScreenshotTests/testCaptureRevampScreens" ;;
+            sweep-library) ONLY_TESTING="LumisoundUITests/SweepLibraryTests" ;;
+            sweep-tabs)    ONLY_TESTING="LumisoundUITests/SweepTabsTests" ;;
+            sweep-all)     ONLY_TESTING="LumisoundUITests/SweepLibraryTests -only-testing:LumisoundUITests/SweepTabsTests" ;;
             *)       ONLY_TESTING="LumisoundUITests/ScreenshotTests" ;;
           esac
 
           IFS=',' read -ra NAMES <<<"$DEVICES"
+          # A sweep is long: the first device only.
+          case "$TESTS" in sweep*) NAMES=("${NAMES[0]}") ;; esac
           for raw in "${NAMES[@]}"; do
             NAME="$(echo "$raw" | xargs)"
             UDID="$(pick_udid "$NAME")"
@@ -189,6 +207,11 @@ jobs:
             for attempt in 1 2; do
               rm -rf "$OUT/$SLUG" "$RUNNER_TEMP/results/$SLUG-$attempt.xcresult"
               attempt_status=0
+              # The test account (sweeps only; never printed). Empty when the
+              # secrets aren't set: the sweep then runs signed out and says so.
+              TEST_RUNNER_LUMI_TEST_USER="${LUMI_TEST_USER:-}" \
+              TEST_RUNNER_LUMI_TEST_PASSWORD="${LUMI_TEST_PASSWORD:-}" \
+              TEST_RUNNER_SWEEP_DIR="$OUT/$SLUG/sweep" \
               TEST_RUNNER_SCREENSHOTS_DIR="$OUT/$SLUG" \
               xcodebuild test-without-building \
                 -project Lumisound.xcodeproj \
@@ -197,11 +220,11 @@ jobs:
                 -destination "id=$UDID" \
                 -derivedDataPath build \
                 -resultBundlePath "$RUNNER_TEMP/results/$SLUG-$attempt.xcresult" \
-                "-only-testing:$ONLY_TESTING" \
+                -only-testing:$ONLY_TESTING \
                 CODE_SIGNING_ALLOWED=NO 2>&1 \
                 | grep -vE '^\s+t = .*(Checking existence|Checking `Expect|Capturing element|Waiting .* to exist)' \
                 | tail -250 || attempt_status=1
-              if [ "$attempt_status" = 0 ] || [ -f "$OUT/$SLUG/12-settings.png" ] || [ -f "$OUT/$SLUG/21-folder-detail.png" ] || [ -f "$OUT/$SLUG/50-tool-toolbox.png" ] || [ "$attempt" = 2 ]; then
+              if [ "$attempt_status" = 0 ] || [ -f "$OUT/$SLUG/12-settings.png" ] || [ -f "$OUT/$SLUG/21-folder-detail.png" ] || [ -f "$OUT/$SLUG/50-tool-toolbox.png" ] || [ -f "$OUT/$SLUG/60-home.png" ] || [ -n "$(ls "$OUT/$SLUG/sweep" 2>/dev/null)" ] || [ "$attempt" = 2 ]; then
                 [ "$attempt_status" = 0 ] || status=1
                 break
               fi
@@ -225,6 +248,26 @@ jobs:
           done
           exit $status
 
+      - name: Sweep findings
+        if: always() && startsWith(env.TESTS, 'sweep')
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import glob, json, os
+          files = sorted(glob.glob("screenshots/*/sweep/*sweep.json"))
+          if not files:
+              print("No sweep reports were written."); raise SystemExit
+          total = 0
+          for f in files:
+              r = json.load(open(f))
+              fs = r.get("findings", [])
+              total += len(fs)
+              print(f"### {r['screen']} — {len(fs)} finding(s), {len(r.get('presses', []))} presses, signed in: {r.get('signedIn')}")
+              for x in fs:
+                  print(f"- **{x['kind']}** {x['message']} _({x['step']})_")
+              print()
+          print(f"**{total} finding(s) across {len(files)} screen(s).**")
+          PY
+
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -247,6 +290,8 @@ jobs:
           else
             TARGET="screenshots-$(echo "$GITHUB_REF_NAME" | tr '/' '-' | tr -cd 'A-Za-z0-9._-')"
           fi
+          # Sweeps publish next to, not over, the screenshots of the same ref.
+          case "$TESTS" in sweep*) TARGET="$TARGET-sweep" ;; esac
           if [ -z "$(find screenshots -name '*.png' 2>/dev/null | head -1)" ]; then
             echo "No screenshots to publish."
             exit 0

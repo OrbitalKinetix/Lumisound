@@ -119,35 +119,7 @@ struct FoldersTab: View {
             guard !Task.isCancelled else { return }
             folders = grouped
         }
-        .toolbar {
-            // Mirrors SongsTab's column-toggle buttons (rather than a Menu) so
-            // switching the Folders layout works the same, directly-tappable way.
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button {
-                    columns = 1
-                } label: {
-                    Image(systemName: "rectangle.grid.1x2")
-                        .foregroundStyle(columns == 1 ? AppTheme.dynamicAccent : AppTheme.textSecondary)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    columns = 2
-                } label: {
-                    Image(systemName: "square.grid.2x2")
-                        .foregroundStyle(columns == 2 ? AppTheme.dynamicAccent : AppTheme.textSecondary)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    columns = 3
-                } label: {
-                    Image(systemName: "square.grid.3x3")
-                        .foregroundStyle(columns == 3 ? AppTheme.dynamicAccent : AppTheme.textSecondary)
-                }
-                .buttonStyle(.plain)
-            }
-        }
+        // The layout switch is in the Library's centred quick menu (LibraryView).
     }
 }
 

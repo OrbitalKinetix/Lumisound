@@ -268,6 +268,7 @@ struct LumisoundApp: App {
                     // Screenshot workflow only — see ScreenshotMode.swift.
                     if ScreenshotMode.isActive {
                         Task { await ScreenshotMode.seed(library: libraryManager, player: player) }
+                        Task { await ScreenshotMode.signInTestAccount(account) }
                     }
 
                     // Genuine 5-minute foreground check for tracks ready to

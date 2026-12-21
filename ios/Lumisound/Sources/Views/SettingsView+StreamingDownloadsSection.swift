@@ -76,6 +76,11 @@ extension SettingsView {
             }
             .tint(.cyan)
 
+            NavigationLink(destination: DownloadsPlusView()) {
+                Label("Speed, Networks & File Names", systemImage: "arrow.down.circle.dotted")
+                    .foregroundStyle(AppTheme.textPrimary)
+            }
+
             // Test connection
             Button {
                 Task {

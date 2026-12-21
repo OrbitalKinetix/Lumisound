@@ -689,6 +689,9 @@ extension SettingsView {
                     Stepper("", value: $ytdlpConcurrentFragments, in: 1...16).labelsHidden()
                 }
             }
+            // Download Settings (speed limit, networks, official audio, file
+            // names, history) — here, not in the Toolbox.
+            DownloadsPlusCards()
             LKCard(title: "SponsorBlock", footer: "Cuts the parts you pick out of YouTube downloads and skips them in streams. Pick each category in Settings → yt-dlp.") {
                 LKToggle(icon: "scissors", tint: .green, title: "Skip Non-Music Parts",
                          subtitle: sponsorblockSummary(enabled: sponsorBlockEnabled, categories: sponsorBlockCategories),
@@ -900,7 +903,7 @@ extension SettingsView {
                     LKLink(icon: "lock.shield", tint: .red, title: "Two-Factor Authentication", value: account.isTOTPEnabled ? "On" : "Off",
                            valueTint: account.isTOTPEnabled ? AppTheme.success : nil) { TwoFactorAuthView() }
                     LKDivider()
-                    LKLink(icon: "laptopcomputer.and.iphone", tint: .blue, title: "Active Sessions") { ActiveSessionsView() }
+                    LKLink(icon: "laptopcomputer.and.iphone", tint: .blue, title: "Sync & Devices", subtitle: "Devices, what syncs, restore points, export") { SyncCenterView() }
                     LKDivider()
                     LKLink(icon: "key", tint: .orange, title: "Change Password") { ChangePasswordView() }
                 }

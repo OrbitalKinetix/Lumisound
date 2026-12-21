@@ -48,7 +48,13 @@ struct AdvancedSoundOptions: View {
                 LKToggle(icon: "waveform.path.ecg", title: "True-peak limiter", subtitle: "Catches the peaks between samples, and leaves 1 dB of room on Bluetooth/AirPlay so their re-encode doesn't distort.", isOn: bind(\.truePeak))
                 LKToggle(icon: "speaker.wave.1", title: "Loudness contour", subtitle: "Gives back the bass and treble your ears lose when the volume is low.", isOn: bind(\.contour))
             }
+            // LumiBoost 2.0 lives here only (it used to be in the Toolbox as
+            // well): the full screen holds the amount, band shares, presets
+            // and hearing dose; this card keeps the two switches.
             LKCard(title: "LumiBoost 2.0") {
+                LKLink(icon: "speaker.wave.3", title: "LumiBoost 2.0", subtitle: "Amount, band shares, presets and hearing dose for \(AudioPlayerManager.boostRouteName.lowercased())") {
+                    LumiBoost2View()
+                }
                 LKToggle(icon: "chart.bar.xaxis", title: "Follow each track", subtitle: "Quiet masters get a little more boost, loud ones less, so a playlist stays even.", isOn: gated(\.boostTrackAware, rule: "boost_track_aware"))
                 needs(r["boost_track_aware"], active: lab.settings.boostTrackAware)
                 LKToggle(icon: "headphones", title: "Remember per output", subtitle: "Every pair of earbuds, speaker and car keeps its own boost.", isOn: bind(\.boostRouteMemory))
@@ -97,13 +103,23 @@ struct AdvancedSoundOptions: View {
                     ))
                 }
             }
+            // EQ Studio replaces the basic Equalizer while it's on (the core's
+            // sound rules hold the basic one off), so two EQs never stack.
             LKCard(title: "EQ & haptics") {
+                LKLink(icon: "slider.vertical.3", title: "EQ Studio", subtitle: studioSubtitle, value: studioCurrent().enabled ? "On" : "Off") {
+                    EQStudioView()
+                }
                 LKToggle(icon: "slider.vertical.3", title: "Auto EQ learns from you", subtitle: eqTasteCount() == 0 ? "Nudge the EQ after an automatic pick and it learns." : "Learned from \(eqTasteCount()) track\(eqTasteCount() == 1 ? "" : "s").", isOn: gated(\.eqLearn, rule: "eq_learn"))
                 needs(r["eq_learn"], active: lab.settings.eqLearn)
                 LKToggle(icon: "waveform", title: "Adaptive haptics", subtitle: "Stronger on energetic songs; gentler on low battery or when the phone is warm.", isOn: gated(\.hapticsAdaptive, rule: "haptics_adaptive"))
                 needs(r["haptics_adaptive"], active: lab.settings.hapticsAdaptive)
                 LKToggle(icon: "applewatch.radiowaves.left.and.right", title: "Tap the beat on Apple Watch", subtitle: "The strongest beats, on your wrist.", isOn: gated(\.watchTaps, rule: "watch_taps"))
                 needs(r["watch_taps"], active: lab.settings.watchTaps)
+            }
+            LKCard(title: "Engine") {
+                LKLink(icon: "cpu", title: "Lumisound Engine", subtitle: "Live status, low latency, Sound Profiles and self-repair") {
+                    LumiEngineView()
+                }
             }
             LKCard(title: "Queue & offline") {
                 LKControlRow(icon: "shuffle", title: "Auto-shuffle", value: lab.settings.autoShuffleMinutes == 0 ? "Off" : "Every \(lab.settings.autoShuffleMinutes) min") {
@@ -118,6 +134,12 @@ struct AdvancedSoundOptions: View {
             }
         }
         .onAppear { lab.apply() }
+    }
+
+    private var studioSubtitle: String {
+        studioCurrent().enabled
+            ? "Up to 16 bands. Takes over from the Equalizer while it's on."
+            : "Up to 16 bands, mid/side, dynamic bands, import and share"
     }
 
     /// "Turn on Equalizer and Auto EQ first" with a button that does it --

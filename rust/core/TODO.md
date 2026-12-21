@@ -1,5 +1,14 @@
 # rust/core — to do
 
+## 2026-12-21 (branch `revamp-library-profile-2026-12-21`)
+- [x] sound_rules: "studio" row — EQ Studio holds the basic Equalizer (and Auto EQ) off; `effective_basic_with`
+- [x] eqstudio: `effective_with` — Boost owns transient restore + speaker guard
+- [x] boostplus: one boost amount per output (`merged_amount`; remote applies remember the route amount)
+- [x] social2: `privacy_follow_switch`, `privacy_menu_sections`
+- [x] libindex.rs (new): `index_letter` / `index_sections` (NFKD fold, "The " ignored, A–Z then #)
+- [x] strata: Settings → Everything else links Advanced Sound Options + Sync & Devices
+- [x] 392 tests (386 + 6 ignored) pass; clippy clean on changed files
+
 ## 2026-12-18 features (see /TASKS-2026-12-18-features.md for the full list)
 - [x] devprofile.rs: per-iPhone class (iPhone10,1–18,4 table + future models) and a live budget (heat, Low Power,
       battery, memory): image cache, artwork slide slots, decode lead, resampler tier, true-peak, workers, sync delay

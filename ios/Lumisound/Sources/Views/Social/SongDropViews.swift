@@ -331,6 +331,9 @@ struct SongDropsInboxView: View {
                 .pickerStyle(.segmented)
                 .padding(.bottom, 4)
 
+                // EQ presets friends shared (the one inbox: drops and EQs).
+                if !showSent { EQSharesInbox() }
+
                 let drops = showSent ? store.sent : store.received
                 if drops.isEmpty {
                     ContentUnavailableView(
@@ -345,6 +348,12 @@ struct SongDropsInboxView: View {
                             DropPlayer(library: library, streaming: streaming, player: player)
                                 .play(title: drop.title, artist: drop.artist, sourceTrackID: drop.sourceTrackID)
                             Task { await store.markSeen(drop) }
+                        }
+                        .contextMenu {
+                            if !showSent {
+                                SenderSafetyMenu(from: PersonRef(userId: drop.person.userId, username: drop.person.username, displayName: drop.person.displayName),
+                                                 kind: "drop", targetId: drop.id)
+                            }
                         }
                     }
                 }

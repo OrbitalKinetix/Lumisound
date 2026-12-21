@@ -35,6 +35,18 @@ enum ScreenshotMode {
         return raw
     }
 
+    /// The interaction sweep signs in the dedicated test account fresh on
+    /// every launch, from LUMI_TEST_USER / LUMI_TEST_PASSWORD (GitHub secrets
+    /// the workflow passes as TEST_RUNNER_ variables; never printed). Does
+    /// nothing outside screenshot mode, or without both values.
+    @MainActor
+    static func signInTestAccount(_ account: AccountService) async {
+        let env = ProcessInfo.processInfo.environment
+        guard isActive, let user = env["LUMI_TEST_USER"], let pass = env["LUMI_TEST_PASSWORD"],
+              !user.isEmpty, !pass.isEmpty, !account.isLoggedIn else { return }
+        await account.login(username: user, password: pass, deviceName: "UI sweep")
+    }
+
     /// Waits for the initial Documents scan to settle, then seeds. Safe to
     /// run on every launch: history merges keep the larger count and later
     /// date, favorites are a set union, and playlists are matched by name.

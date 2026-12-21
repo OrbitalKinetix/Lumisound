@@ -69,6 +69,62 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// The screens redone on 2026-12-21: Home (hero, quick actions, shortcuts),
+    /// Songs and Artists (header cards, A–Z, top artists), the Profile tab, and
+    /// the centred quick menu on Library. Workflow input `tests: revamp`.
+    func testCaptureRevampScreens() {
+        seedDemoLibrary()
+        relaunch(libraryTab: "Home")
+        sleep(3)
+        snap("60-home")
+        for i in 1...3 {
+            app.swipeUp()
+            sleep(3)
+            snap("6\(i)-home-\(i + 1)")
+        }
+
+        relaunch(libraryTab: "Songs")
+        sleep(3)
+        snap("64-songs")
+        app.swipeUp()
+        sleep(2)
+        snap("65-songs-scrolled")
+        app.swipeDown()
+        sleep(1)
+        let twoCols = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Two columns")).firstMatch
+        if twoCols.waitForExistence(timeout: 3), twoCols.isHittable {
+            twoCols.tap()
+            sleep(3)
+            snap("66-songs-grid")
+            let list = app.buttons.matching(NSPredicate(format: "label == %@", "List")).firstMatch
+            if list.exists, list.isHittable { list.tap(); sleep(1) }
+        }
+
+        relaunch(libraryTab: "Artists")
+        sleep(3)
+        snap("67-artists")
+        app.swipeUp()
+        sleep(2)
+        snap("68-artists-scrolled")
+        app.swipeUp()
+        sleep(2)
+        snap("69-artists-scrolled-2")
+
+        relaunch(libraryTab: "Folders")
+        sleep(2)
+        snap("70-folders-quick-menu")
+
+        relaunch(libraryTab: nil, mainTab: 5)
+        sleep(4)
+        snap("71-profile")
+        app.swipeUp()
+        sleep(2)
+        snap("72-profile-scrolled")
+        app.swipeUp()
+        sleep(2)
+        snap("73-profile-scrolled-2")
+    }
+
     /// The Folders tab and one folder's detail screen, at the top and
     /// scrolled. Runs on its own (workflow input `tests: folders`) for quick
     /// before/after checks while that screen is being worked on.
@@ -179,7 +235,7 @@ final class ScreenshotTests: XCTestCase {
         seedDemoLibrary()
         let pages = ["toolbox", "explore", "downloads", "queues", "vault", "conversion", "tags",
                      "filter", "flowsort", "history", "party", "tracklist", "offload", "radar",
-                     "eqstudio", "boost2", "engine", "dlsettings", "profile2", "social2", "synccenter"]
+                     "eqstudio", "boost2", "engine", "dlsettings", "closefriends", "soundoptions", "synccenter"]
         for (i, page) in pages.enumerated() {
             app.terminate()
             sleep(2)
@@ -189,7 +245,7 @@ final class ScreenshotTests: XCTestCase {
             // The sheet opens 1.5 s after the launch screen goes.
             sleep(5)
             snap("\(50 + i)-tool-\(page)")
-            if ["toolbox", "conversion", "downloads", "eqstudio", "boost2", "engine", "dlsettings", "synccenter"].contains(page) {
+            if ["toolbox", "conversion", "downloads", "eqstudio", "boost2", "engine", "dlsettings", "soundoptions", "synccenter"].contains(page) {
                 app.swipeUp()
                 sleep(2)
                 snap("\(50 + i)-tool-\(page)-scrolled")
@@ -204,10 +260,10 @@ final class ScreenshotTests: XCTestCase {
         app.launch()
         continueWithoutAccount()
         waitFor(app.staticTexts["Recently Added"], timeout: 120, what: "demo library scan")
-        // The Resume card's "Paused" label appears once seeding has loaded a
+        // The Home hero's now-playing strip appears once seeding has loaded a
         // track, which is its last step. Closing the app before that loses
         // the seed data (and once seemed to break the next launch).
-        waitFor(app.staticTexts["Paused"], timeout: 60, what: "seeding to finish")
+        waitFor(app.descendants(matching: .any).matching(identifier: "home.nowStrip").firstMatch, timeout: 60, what: "seeding to finish")
         sleep(4) // the playback snapshot is written on a background task
         app.terminate()
         sleep(3)

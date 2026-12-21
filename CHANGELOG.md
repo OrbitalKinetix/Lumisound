@@ -16,25 +16,25 @@ back to the commit titles, so write them here.
 ## Unreleased
 
 ### Added
-- [iOS] EQ Studio (Toolbox → Sound): up to 16 bands of your own on top of LumiEQ — shelves, peaks, low/high pass — each on both ears, one ear, the centre (mid) or the sides. Bands can be dynamic (they only act while that part of the song is loud), with undo/redo, presets and a live curve.
+- [iOS] EQ Studio (Settings → Sound → Advanced Sound Options): a 16-band equalizer that takes over from the basic Equalizer while it's on — shelves, peaks, low/high pass — each on both ears, one ear, the centre (mid) or the sides. Bands can be dynamic (they only act while that part of the song is loud), with undo/redo, presets and a live curve.
 - [iOS] EQ Studio's headroom guard turns the curve's biggest boost down up front, so a boosted band never clips; Compare plays the original at the same loudness so louder never wins by accident.
 - [iOS] EQ Studio reads and writes EqualizerAPO / AutoEQ parametric files and Wavelet GraphicEQ, and can shape the sound toward a target curve (Harman over-ear / in-ear, warm, bright) with a blend slider.
 - [iOS] Measure your speaker or headphones with the mic: a sweep plays, Lumisound draws the response and can correct it toward a target.
-- [iOS] Community EQ: publish your EQ, browse and rate other people's, or send one to a friend (it arrives in their Social inbox).
-- [iOS] Vocal focus and transient restore in EQ Studio: bring voices forward from the centre, and give drum hits back the attack that loud masters and boosting flatten.
-- [iOS] LumiBoost 2.0 (Toolbox → Sound): choose how much of the boost goes to sub, bass, mids, presence and air, with a live meter per band, presets (Even, Clear voices, Bass lift, Car, Quiet night) and settings kept per output (headphones, speaker, Bluetooth, car) and synced to your other devices.
+- [iOS] Community EQ: publish your EQ, browse and rate other people's, or send one to a friend (it arrives in their Friends inbox).
+- [iOS] Vocal focus in EQ Studio brings voices forward from the centre, and LumiBoost 2.0's transient restore gives drum hits back the attack that loud masters and boosting flatten.
+- [iOS] LumiBoost 2.0 (Advanced Sound Options, the same boost as the Now Playing slider): choose how much of the boost goes to sub, bass, mids, presence and air, with a live meter per band, presets (Even, Clear voices, Bass lift, Car, Quiet night) and settings kept per output (headphones, speaker, Bluetooth, car) and synced to your other devices.
 - [iOS] Hearing dose: LumiBoost tracks this week's listening level on headphones against the WHO safe amount, warns when you're close, and holds the boost back once you're over it.
 - [iOS] The iPhone speaker gets a speaker guard while boosted: the lows are pulled back only when they'd rattle the speaker.
 - [iOS] Sound Profiles: save Sound Lab, EQ Studio and LumiBoost together under a name (Gym, Late night…) and switch in one tap, on every device you sign in to.
 - [iOS] Lumisound Engine page: live render load, dropouts, decoder speed, output rate and what the engine is doing to save power; a Low latency mode for playing along; and Self-repair, which re-checks downloaded Lumisound Audio files and downloads damaged ones again.
-- [iOS] Download Settings: a speed limit, pausing on a Personal Hotspot or in Low Data Mode, preferring the official audio over music videos, file-name templates for exports, and overnight downloads of new releases from Release Radar.
+- [iOS] Settings → Downloads: a speed limit, pausing on a Personal Hotspot or in Low Data Mode, preferring the official audio over music videos, file-name templates for exports, and overnight downloads of new releases from Release Radar.
 - [iOS] Every download is played through once to check it, measured (loudness, tempo, key, hook) and, for Lumisound Audio files, keeps its lyrics, chapters and analysis inside the file. Damaged downloads are retried automatically.
 - [iOS] Downloads carry on where they stopped when the connection drops, instead of starting over.
-- [iOS] Download Settings lists the last 30 days of downloads.
-- [iOS] My Profile (Toolbox → Friends & account): a 24-hour status, listening stats for the week, month, year or all time, Rewind for any month or year, who sees each section (everyone, friends, close friends or only you), a QR code to share your profile, and a guestbook you approve before it shows.
-- [iOS] Close friends: choose them, show them more of your profile, and (if you turn it on) get alerted when they drop a song or open a room.
-- [iOS] Social: an inbox for drops and shared EQs (long-press to mute or report), a weekly song challenge with voting, sharing streaks, and people you might know (opt in).
-- [iOS] Sync Center (Toolbox → Friends & account): what's waiting to sync, choose what syncs, see and sign out your devices, settle playlist conflicts (merge both, or keep either side), daily restore points for 30 days, and export or import everything as a zip.
+- [iOS] Settings → Downloads lists the last 30 days of downloads.
+- [iOS] Your profile: listening stats for the week, month, year or all time with Rewind one tap away, who sees each section (everyone, friends, close friends or only you, in Edit Profile → Privacy), a QR code to share your profile, and a guestbook you approve before it shows.
+- [iOS] Close friends (Friends tab): choose them, show them more of your profile, and (if you turn it on) get alerted when they drop a song or open a room.
+- [iOS] Friends tab: the inbox has song drops and shared EQs (long-press to mute or report), plus a weekly song challenge with voting, sharing streaks, and people you might know (opt in).
+- [iOS] Sync Center (Settings → Account → Sync & Devices): what's waiting to sync, choose what syncs, see and sign out your devices, settle playlist conflicts (merge both, or keep either side), daily restore points for 30 days, and export or import everything as a zip.
 - [iOS] Private data can be encrypted on your iPhone with a passphrase before it syncs; Lumisound can't read it.
 - [watchOS] Every iOS release now also has a Lumisound-Watch IPA with the Apple Watch app inside: sideload it instead of the normal IPA, then install Lumisound on your watch from the Watch app on your iPhone (experimental).
 - [RPC] Linux: installs as an OpenRC user service on OpenRC systems (Gentoo, Alpine, Artix), so it starts when you sign in and is restarted if it ever stops. systemd systems keep the systemd service.
@@ -46,7 +46,7 @@ back to the commit titles, so write them here.
 - [iOS] The Tag Editor can update the Cloud Library copy too, so your other devices and the web player show the new tags.
 - [iOS] Lumisound Audio conversion keeps the original file for 7 days (or 3, 14, 30 days, or not at all), and you can restore any song to its original (Toolbox → Lumisound Audio Conversion).
 - [iOS] Instant search: library results update with every letter you type, and a search you made in the last few minutes shows its YouTube results straight away.
-- [iOS] Toolbox (Settings, Lumen's You tab and Strata's settings): one place for Explore, Release Radar, the Download Center, saved queues, parties, the tag editor and the rest of what's new below.
+- [iOS] Toolbox (Settings, Lumen's You tab and Strata's settings): one place for Explore, Release Radar, the Download Center, saved queues, parties, the tag editor and the other new tools. Upgrades to things Lumisound already had live where those things are, not in the Toolbox.
 - [iOS] Explore: YouTube Music charts for 22 countries, moods & genres, new releases, and artist, album and playlist pages. Play anything, or download a whole album, playlist or an artist's top songs in one tap.
 - [iOS] Search for artists, albums and playlists, not only songs (Explore → Search).
 - [iOS] Release Radar: new albums and singles from the artists you play most, with a "New" badge for the past week.
@@ -87,6 +87,13 @@ back to the commit titles, so write them here.
 - [RPC] Works with Serein and other third-party Discord apps, including Flatpak installs.
 
 ### Changed
+- [iOS] Home is redone: one card at the top with the greeting, today's count and what's playing (with play/pause), a 2×2 grid of Shuffle All, Surprise Me, Hum to Search and Name That Tune, Quick Access as a compact grid that shows 8 shortcuts with Show all, and new section headers and filter bar.
+- [iOS] Songs is redone: a header card with your song count, total time, Shuffle and Play, a sort chip and a List / 2 / 3 column switch, and cleaner letter headings.
+- [iOS] Artists is redone: a header card with a random-artist button, sort and layout, a spotlight for your #1 artist with the rest of your top 10 beside it, and flat rows.
+- [iOS] Your profile is redone: a full-width cover with your picture, name and buttons over it, stat tiles, and Showcase, Listening and Wall as sections of one page with a bar to jump between them. Your own profile shows your listening stats and guestbook approvals right there.
+- [iOS] The buttons at the top of Library, Folders and playlists sit together in the middle of the top bar. Duplicate buttons (a second + and sort) are gone, and the Folders layout switch is in that menu.
+- [iOS] Customize Home moved from the top bar into Home's top card.
+- [iOS] Upgrades moved out of the Toolbox to the features they upgrade: EQ Studio, LumiBoost 2.0 and the Lumisound Engine are in Advanced Sound Options, Download Settings in Settings → Downloads, profile extras on your profile and in Edit Profile, the challenge, streaks and close friends on the Friends tab, and Sync Center under Account (it replaces Backup History and Active Sessions there). Strata's settings link to them too.
 - [iOS] Album artwork slides again everywhere it's shown — song rows, collages, the library hub and folder covers — tuned per iPhone so scrolling stays smooth at 60 Hz (fewer slides at once on older models, in Low Power Mode, when hot or low on battery).
 - [iOS] Lumisound tunes itself to your iPhone model: image memory, how far ahead songs are decoded, resampler quality, parallel downloads and conversions, and how often it syncs now follow the chip, RAM, heat and battery.
 - [iOS] Your listening status for friends is now built by the app's core: songs in the Private Vault never leave the phone.
@@ -106,6 +113,11 @@ back to the commit titles, so write them here.
 - [RPC] "Update available" notices now link to the download on the Xenus apps site, and keep working when the GitHub repository is private.
 
 ### Fixed
+- [iOS] EQ Studio and the basic Equalizer no longer play at the same time (they stacked). Turning EQ Studio off brings the basic one back.
+- [iOS] LumiBoost 2.0 and the Now Playing LumiBoost slider are one setting: they no longer keep two different amounts, and the hearing-dose limit holds back both.
+- [iOS] Transient restore and the speaker guard are set in one place (LumiBoost 2.0) instead of two that could disagree.
+- [iOS] Your profile's Share now playing and guestbook switches and the new per-section privacy levels stay in step.
+- [iOS] Artists' A–Z index lists letters in order, groups accented names under their letter (É under E) and files "The Beatles" under B.
 - [iOS] Scrolling and opening pages no longer freeze or stutter while song artwork is still loading: covers waiting their turn to slide no longer redraw every frame.
 - [iOS] Artwork appears faster in long lists: song rows load before the sliding album and folder collages, and new covers no longer cost a colour-profile copy each as they reach the screen.
 - [iOS] Fixed brief freezes when Lumisound checked free storage space.

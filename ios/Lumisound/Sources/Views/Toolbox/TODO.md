@@ -1,5 +1,17 @@
 # Views/Toolbox — to do
 
+## 2026-12-21 — no duplicates of baseline features (branch `revamp-library-profile-2026-12-21`)
+- [x] Removed the Sound and Friends & account cards and the Download Settings link from ToolboxView
+- [x] EQ Studio / LumiBoost 2.0 / Lumisound Engine → Advanced Sound Options (SoundLabView). EQ Studio holds the basic
+      Equalizer off (core sound_rules "studio" row); LumiBoost 2.0's amount IS the Now Playing slider (one store)
+- [x] Transient restore + speaker guard only in LumiBoost 2.0 (core `effective_with`)
+- [x] ProfilePlusView / ProfileRewindView / SocialPlusView deleted; their parts now: ProfileListeningCard,
+      GuestbookApprovalList, ProfilePrivacyExtras (profile + Edit Profile), FriendsExtrasSections + Close Friends (Friends tab),
+      EQSharesInbox + SenderSafetyMenu (Song Drops inbox)
+- [x] Download Settings → DownloadsPlusCards inline in Settings → Downloads (+ link in streaming downloads section)
+- [x] Sync Center replaces Backup History / Active Sessions links in Account (classic + full)
+- [ ] Remaining Toolbox items are new tools with no baseline twin; re-check if a new one is added
+
 ## 2026-12-18
 - [x] SoundStudioViews.swift: EQStudioView, StudioCurve, StudioBandRow, SweepMeasureView, LumiBoost2View, LumiEngineView, SoundPlus glue
 - [x] SocialSyncViews.swift: EQGalleryView, ProfilePlusView, RewindView, ProfileQRView, CloseFriendsView, SocialPlusView, SyncCenterView, DownloadsPlusView

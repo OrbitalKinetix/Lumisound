@@ -996,9 +996,48 @@ pub(crate) fn duo_shuffle<T>(v: &mut [T], seed: &str) {
     }
 }
 
+/// The profile's on/off privacy switches (Share now playing, Allow guestbook
+/// messages) and the per-section levels are one setting: flipping a switch
+/// moves its section with it, so the two can never disagree. Off is "Only
+/// me"; on keeps a level the listener chose, or "Friends" when it was off.
+#[uniffi::export]
+pub fn privacy_follow_switch(current: Vec<PrivacyEntry>, section: String, on: bool) -> Vec<PrivacyEntry> {
+    let prev = current.iter().find(|e| e.section == section).map(|e| e.level.clone());
+    let level = match (on, prev.as_deref()) {
+        (false, _) => "me".to_string(),
+        (true, Some(l)) if l != "me" && ["everyone", "friends", "close"].contains(&l) => l.to_string(),
+        (true, _) => "friends".to_string(),
+    };
+    let mut out: Vec<PrivacyEntry> = current.into_iter().filter(|e| e.section != section).collect();
+    out.push(PrivacyEntry { section, level });
+    out
+}
+
+/// Sections whose level the profile editor shows as a menu. The two that
+/// have their own switch (now playing, guestbook) are left out so each
+/// setting has one control.
+#[uniffi::export]
+pub fn privacy_menu_sections() -> Vec<String> {
+    ["stats", "activity", "playlists", "badges", "showcase"].iter().map(|s| s.to_string()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn privacy_switch_and_levels_stay_in_step() {
+        let cur = vec![PrivacyEntry { section: "now_playing".into(), level: "close".into() }, PrivacyEntry { section: "stats".into(), level: "everyone".into() }];
+        let off = privacy_follow_switch(cur.clone(), "now_playing".into(), false);
+        assert_eq!(off.iter().find(|e| e.section == "now_playing").unwrap().level, "me");
+        assert_eq!(off.iter().filter(|e| e.section == "now_playing").count(), 1);
+        assert_eq!(off.iter().find(|e| e.section == "stats").unwrap().level, "everyone");
+        // Back on: a level that was chosen stays; from "me" it becomes Friends.
+        assert_eq!(privacy_follow_switch(cur, "now_playing".into(), true).iter().find(|e| e.section == "now_playing").unwrap().level, "close");
+        assert_eq!(privacy_follow_switch(off, "now_playing".into(), true).iter().find(|e| e.section == "now_playing").unwrap().level, "friends");
+        assert_eq!(privacy_follow_switch(vec![], "guestbook".into(), true)[0].level, "friends");
+        assert!(!privacy_menu_sections().iter().any(|s| s == "now_playing" || s == "guestbook"));
+    }
 
     #[test]
     fn listen_along_decisions() {

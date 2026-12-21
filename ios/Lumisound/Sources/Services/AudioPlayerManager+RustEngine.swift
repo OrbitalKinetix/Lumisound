@@ -306,7 +306,9 @@ extension AudioPlayerManager {
         let setting: Float = v > 1 ? min(20 * log10(v), AudioSettings.maxBoostDB) : 0
         // LumiBoost 2.0: evened out by the track's loudness; remembered per output.
         let lab = SoundLabService.shared
-        let boostDB = lab.trackBoost(settingDB: setting, replayGainLinear: audioSettings.replayGainEnabled ? replayGainLinearGain : nil)
+        // The hearing-dose cap applies to every way the boost is set (the Now
+        // Playing slider and LumiBoost 2.0 share this one path).
+        let boostDB = min(lab.trackBoost(settingDB: setting, replayGainLinear: audioSettings.replayGainEnabled ? replayGainLinearGain : nil), doseBoostCap())
         lab.rememberBoost(setting)
         Self.rust.setBoost(db: boostDB, route: Self.boostRoute())
         if boostDB > 0 { HearingHealthService.markBoostActiveToday() }

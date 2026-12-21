@@ -173,29 +173,17 @@ struct AlphabetIndexRail: View {
 /// `SongsTab`'s list-mode sections and its index rail so both are always
 /// built from the exact same grouping.
 func alphabeticalSections(of songs: [Song], key: (Song) -> String) -> [(letter: String, songs: [Song])] {
-    // A–Z, then one "#" section for everything else (digits, symbols, every
-    // non-Latin script), like Apple Music. Each distinct first character used
-    // to become its own section, so a library with styled Unicode letters
-    // (𝐁, Ｂ) and Japanese/Chinese titles grew a 60-entry index rail that ran
-    // off the bottom of the screen behind the mini player.
-    var buckets: [String: [Song]] = [:]
-    for song in songs {
-        buckets[indexLetter(for: key(song)), default: []].append(song)
+    // A–Z, then one "#" section for everything else, like Apple Music. The
+    // filing rule (folded styled/full-width letters, skipped leading symbols
+    // and "The ") is the core's `index_sections`, shared with Artists.
+    indexSections(titles: songs.map(key)).map { section in
+        (letter: section.letter, songs: section.indices.map { songs[Int($0)] })
     }
-    var letters = buckets.keys.filter { $0 != "#" }.sorted()
-    if buckets["#"] != nil { letters.append("#") }
-    return letters.map { (letter: $0, songs: buckets[$0] ?? []) }
 }
 
-/// The index-rail letter for a title: its first character with compatibility
-/// forms, case, accents and width folded away ("𝐁" → "B", "é" → "E"), or "#".
+/// The index-rail letter for a title (core `index_letter`).
 func indexLetter(for title: String) -> String {
-    guard let first = title.trimmingCharacters(in: .whitespacesAndNewlines).first else { return "#" }
-    let folded = String(first).precomposedStringWithCompatibilityMapping
-        .folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
-        .uppercased()
-    if folded.count == 1, let c = folded.first, c.isASCII, c.isLetter { return String(c) }
-    return "#"
+    indexLetter(title: title)
 }
 
 // MARK: - BreadcrumbTrail

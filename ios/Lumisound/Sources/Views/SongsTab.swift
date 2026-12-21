@@ -246,74 +246,112 @@ struct SongsTab: View {
         songColumns == 1 ? 192 : 768
     }
 
-    /// Hero-forward header: a big blurred-artwork backdrop (drawn from
-    /// whatever's currently sitting at the top of the sorted list — the
-    /// screen's own visual identity shifts with sort order/library changes
-    /// instead of being a fixed banner) behind the title stats, Play/Shuffle,
-    /// and the sort-chip row — replaces the old plain-caption stats line +
-    /// flat action bar with one unified panel.
-    private var songsHeroHeader: some View {
-        ZStack(alignment: .bottom) {
-            HeroArtworkBackdrop(song: sortedSongs.first, height: 200)
-
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 8) {
-                    ScreenStatChip(icon: "music.note", text: "\(songs.count) song\(songs.count == 1 ? "" : "s")")
-                    ScreenStatChip(icon: "clock", text: libraryDurationText)
+    /// The Songs header (2026-12-21 revamp). It scrolls away with the list
+    /// instead of staying pinned over a third of the screen, and holds every
+    /// control the tab has: Play and Shuffle, one Sort menu (the chip row
+    /// and the toolbar's sort menu were the same setting twice) and the
+    /// list/grid layout switch (it used to crowd the top bar).
+    private var songsHeader: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(songs.count.formatted()) song\(songs.count == 1 ? "" : "s")")
+                        .font(.system(size: 28, weight: .heavy, design: .rounded))
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text("\(libraryDurationText) of music")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(AppTheme.textSecondary)
                 }
-
-                HStack(spacing: 12) {
-                    Button {
-                        player.setQueue(sortedSongs, startIndex: 0, autoplay: true)
-                    } label: {
-                        Label("Play", systemImage: "play.fill")
-                            .font(.subheadline.weight(.bold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(AppTheme.dynamicAccent, in: Capsule())
-                            .foregroundStyle(.white)
-                    }
-                    Button {
-                        player.setQueue(sortedSongs.smartShuffled(), startIndex: 0, autoplay: true)
-                    } label: {
-                        Label("Shuffle", systemImage: "shuffle")
-                            .font(.subheadline.weight(.bold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .styleAwareMaterial(.ultraThinMaterial, in: Capsule())
-                            .foregroundStyle(AppTheme.textPrimary)
-                            .overlay(Capsule().stroke(.white.opacity(0.15), lineWidth: 1))
-                    }
+                Spacer(minLength: 8)
+                Button {
+                    player.setQueue(sortedSongs.smartShuffled(), startIndex: 0, autoplay: true)
+                } label: {
+                    Image(systemName: "shuffle")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(AppTheme.textPrimary)
+                        .frame(width: 50, height: 50)
+                        .styleAwareMaterial(.ultraThinMaterial, in: Circle())
+                        .overlay(Circle().stroke(.white.opacity(0.15), lineWidth: 1))
                 }
-                .buttonStyle(PressableButtonStyle())
+                .accessibilityLabel("Shuffle all songs")
+                .accessibilityIdentifier("songs.shuffle")
+                Button {
+                    player.setQueue(sortedSongs, startIndex: 0, autoplay: true)
+                } label: {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 58, height: 58)
+                        .background(AppTheme.dynamicAccentGradient, in: Circle())
+                        .shadowBehind(Circle(), opacity: 0.35, radius: 10, y: 5)
+                }
+                .accessibilityLabel("Play all songs")
+                .accessibilityIdentifier("songs.play")
+            }
+            .buttonStyle(PressableButtonStyle())
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(SongSortOrder.allCases, id: \.self) { order in
-                            Button {
-                                withAnimation(LumiMotion.fade(0.2)) { sortOrderRaw = order.rawValue }
-                            } label: {
-                                Label(order.label, systemImage: order.icon)
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(sortOrder == order ? .white : AppTheme.textPrimary)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
-                                    .background(
-                                        sortOrder == order ? AppTheme.dynamicAccent : Color.white.opacity(0.1),
-                                        in: Capsule()
-                                    )
-                                    .overlay(
-                                        Capsule().stroke(.white.opacity(sortOrder == order ? 0 : 0.1), lineWidth: 1)
-                                    )
-                            }
-                            .buttonStyle(.plain)
+            HStack(spacing: 10) {
+                LumiMenu {
+                    ForEach(SongSortOrder.allCases, id: \.self) { order in
+                        Button {
+                            withAnimation(LumiMotion.fade(0.2)) { sortOrderRaw = order.rawValue }
+                        } label: {
+                            Label(order.label, systemImage: order.icon)
+                            if sortOrder == order { Image(systemName: "checkmark") }
                         }
                     }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: sortOrder.icon).font(.caption.weight(.bold))
+                        Text(sortOrder.label).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.caption2.weight(.bold))
+                    }
+                    .foregroundStyle(AppTheme.textPrimary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                    .overlay(Capsule().stroke(AppTheme.dynamicAccent.opacity(0.35), lineWidth: 1))
                 }
+                .accessibilityLabel("Sort: \(sortOrder.label)")
+                .accessibilityIdentifier("songs.sort")
+                Spacer(minLength: 0)
+                layoutSwitch
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
         }
+        .padding(18)
+        .background {
+            HeroArtworkBackdrop(song: sortedSongs.first, height: 220)
+                .opacity(0.9)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Color.white.opacity(0.07), lineWidth: 1))
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 6)
+    }
+
+    /// List / 2 / 3 columns, as one capsule.
+    private var layoutSwitch: some View {
+        HStack(spacing: 2) {
+            ForEach([(1, "list.bullet", "List"), (2, "square.grid.2x2", "Two columns"), (3, "square.grid.3x3", "Three columns")], id: \.0) { cols, icon, label in
+                Button {
+                    withAnimation(LumiMotion.fade(0.18)) { songColumns = cols }
+                } label: {
+                    Image(systemName: icon)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(songColumns == cols ? .white : AppTheme.textSecondary)
+                        .frame(width: 38, height: 32)
+                        .background(Capsule().fill(songColumns == cols ? AppTheme.dynamicAccent : .clear))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(label)
+                .accessibilityAddTraits(songColumns == cols ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(Capsule().fill(Color.white.opacity(0.08)))
     }
 
     /// "18h 32m" alone — split out of the old combined stats string now that
@@ -378,10 +416,12 @@ struct SongsTab: View {
                 }
                 SongRow(song: song, isCurrent: player.currentSong?.id == song.id)
             }
+            // Room for the A–Z rail, so it never sits on the durations.
+            .padding(.trailing, showsIndexRail ? 18 : 0)
             .animation(LumiMotion.fade(0.15), value: isSelecting)
         }
         .buttonStyle(.plain)
-        .listRowBackground(AppTheme.surface.opacity(0.5))
+        .listRowBackground(Color.clear)
         // Fast one-handed actions alongside the existing long-press
         // context menu (SongContextMenuContent, via SongRow) — 2026's
         // expected pattern per current gesture-UX research is swipe
@@ -434,14 +474,17 @@ struct SongsTab: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !songs.isEmpty {
-                songsHeroHeader
-            }
-            // Content — list or grid
+            // Content — list or grid (the header scrolls with it)
             Group {
                 if songColumns == 1 {
                     ScrollViewReader { proxy in
                         List {
+                                if !songs.isEmpty {
+                                    songsHeader
+                                        .listRowInsets(EdgeInsets())
+                                        .listRowBackground(Color.clear)
+                                        .listRowSeparator(.hidden)
+                                }
                                 if songs.isEmpty {
                                     EmptyLibraryView(
                                         isScanning: library.isScanning,
@@ -458,10 +501,17 @@ struct SongsTab: View {
                                                 songRowContent(song, flatIndex: songIndexCache[song.id] ?? 0)
                                             }
                                         } header: {
-                                            Text(section.letter)
-                                                .font(.footnote.weight(.heavy))
-                                                .foregroundStyle(AppTheme.dynamicAccent)
-                                                .id(section.letter)
+                                            HStack(spacing: 10) {
+                                                Text(section.letter)
+                                                    .font(.system(.title3, design: .rounded).weight(.heavy))
+                                                    .foregroundStyle(AppTheme.dynamicAccent)
+                                                Text("\(section.songs.count)")
+                                                    .font(.caption.weight(.bold).monospacedDigit())
+                                                    .foregroundStyle(AppTheme.textSecondary)
+                                                Rectangle().fill(AppTheme.textSecondary.opacity(0.15)).frame(height: 1)
+                                            }
+                                            .padding(.trailing, 22)
+                                            .id(section.letter)
                                         }
                                     }
                                 } else {
@@ -506,6 +556,7 @@ struct SongsTab: View {
                             )
                             .padding(.top, 60)
                         } else {
+                            songsHeader
                             // More breathing room and a heavier per-tile shadow
                             // than the old grid (column count is still the
                             // user's own 1/2/3 toggle, unchanged) so this reads
@@ -523,7 +574,7 @@ struct SongsTab: View {
                                 }
                             }
                             .padding(.horizontal, 16)
-                            .padding(.top, 16)
+                            .padding(.top, 10)
                             // Extra clearance below the last row — a plain
                             // ScrollView's grid content was settling close
                             // enough to the MiniPlayerBar + tab bar that the
@@ -578,34 +629,6 @@ struct SongsTab: View {
         // torn down) so the search controller is created once and just
         // toggles visibility per sub-tab instead of remounting. See
         // LibraryView.swift's `.searchable` call.
-        .toolbar {
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                // Layout toggles
-                Button {
-                    UserDefaults.standard.set(1, forKey: "library_songs_columns")
-                } label: {
-                    Image(systemName: "list.bullet")
-                        .foregroundStyle(songColumns == 1 ? AppTheme.dynamicAccent : AppTheme.textSecondary)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    UserDefaults.standard.set(2, forKey: "library_songs_columns")
-                } label: {
-                    Image(systemName: "square.grid.2x2")
-                        .foregroundStyle(songColumns == 2 ? AppTheme.dynamicAccent : AppTheme.textSecondary)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    UserDefaults.standard.set(3, forKey: "library_songs_columns")
-                } label: {
-                    Image(systemName: "square.grid.3x3")
-                        .foregroundStyle(songColumns == 3 ? AppTheme.dynamicAccent : AppTheme.textSecondary)
-                }
-                .buttonStyle(.plain)
-            }
-        }
     }
 }
 // MARK: - Empty Library State (Songs tab)

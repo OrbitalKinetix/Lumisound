@@ -89,6 +89,8 @@ struct FriendsListView: View {
                     friendsSection
                 }
                 if social.leaderboard.count >= 2 { leaderboardSection }
+                // Weekly challenge, sharing streaks, people you might know.
+                FriendsExtrasSections(tint: AppTheme.dynamicAccent)
             }
             .padding(.top, 8)
             .padding(.bottom, 150)
@@ -211,7 +213,7 @@ struct FriendsListView: View {
     private var quickActions: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
-                quickAction("Song Drops", icon: "paperplane.fill", badge: drops.unseenCount) {
+                quickAction("Inbox", icon: "paperplane.fill", badge: drops.unseenCount) {
                     SongDropsInboxView()
                 }
                 // The weekly recap (and Ghost session) live with your friends.
@@ -220,6 +222,9 @@ struct FriendsListView: View {
                 }
                 quickAction("Activity", icon: "chart.bar.xaxis", badge: 0) {
                     ActivitySegmentView().navigationTitle("Activity")
+                }
+                quickAction("Close Friends", icon: "star.circle.fill", badge: 0) {
+                    CloseFriendsView()
                 }
                 quickAction("All Friends", icon: "person.2.fill", badge: 0) {
                     FriendsSegmentView(presenceService: presenceService).navigationTitle("All Friends")

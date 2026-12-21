@@ -80,6 +80,7 @@ pub mod signin;
 pub mod sing;
 pub mod sponsorblock;
 pub mod strata;
+pub mod libindex;
 pub mod search;
 pub mod smart;
 pub mod social_plus;

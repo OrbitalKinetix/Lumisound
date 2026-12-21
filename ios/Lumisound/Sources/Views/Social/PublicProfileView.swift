@@ -30,8 +30,9 @@ struct PublicProfileView: View {
     @EnvironmentObject private var library: LibraryManager
     @EnvironmentObject private var streaming: StreamingService
     @StateObject private var presenceService = PresenceService.shared
-    @State private var stageTab: ProfileStageTab = .showcase
+    @State private var section: ProfileSection = .showcase
     @State private var showSendSong = false
+    @State private var showShareCard = false
 
     @State private var profile: PublicSocialProfile? = nil
     @State private var presence: SocialPresence? = nil
@@ -125,27 +126,31 @@ struct PublicProfileView: View {
             if isLoading {
                 ProgressView().tint(AppTheme.dynamicAccent)
             } else if let profile {
-                ScrollView {
-                    LazyVStack(spacing: 16, pinnedViews: [.sectionHeaders]) {
-                        stageHeader(profile)
-                        Section {
-                            stageContent(profile)
-                                .transition(.opacity)
-                                .id(stageTab)
-                        } header: {
-                            ProfileStageTabPicker(selection: $stageTab, tint: mainAccentColor)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 16) {
+                            coverHeader(profile)
+                            ProfileSectionJumpBar(current: section, tint: mainAccentColor) { target in
+                                section = target
+                                withAnimation(LumiMotion.fade(0.3)) { proxy.scrollTo(target, anchor: .top) }
+                            }
+                            profileSections(profile)
                         }
+                        .padding(.bottom, 140)
                     }
-                    .padding(.bottom, 140)
+                    .scrollIndicators(.hidden)
                 }
-                .scrollIndicators(.hidden)
+                .ignoresSafeArea(edges: .top)
             } else {
                 Text("This profile isn't available.")
                     .foregroundStyle(AppTheme.textSecondary)
             }
         }
-        .navigationTitle(profile?.displayName ?? profile?.username ?? "Profile")
+        // The banner runs up behind a transparent, untitled bar (the name is
+        // right there on the page; the title used to sit on the avatar).
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .task {
             await loadProfile()
             // Friend-request state only feeds `friendActionControl`, which is
@@ -210,6 +215,9 @@ struct PublicProfileView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+        .lumiSheet(isPresented: $showShareCard) {
+            NavigationStack { ProfileQRView(userId: userId, username: profile?.username) }
+        }
         .lumiSheet(isPresented: $showSendSong) {
             SendSongSheet(friendID: userId, friendName: profile?.displayName ?? profile?.username ?? "your friend")
         }
@@ -220,27 +228,32 @@ struct PublicProfileView: View {
         }
     }
 
-    // MARK: - Stage (2026-11-15 redesign; see ProfileStage.swift)
+    // MARK: - Cover (2026-12-21 redo; see ProfileCover.swift)
 
     @ViewBuilder
-    private func stageHeader(_ profile: PublicSocialProfile) -> some View {
-        VStack(spacing: 14) {
-            ProfileStageHero(
+    private func coverHeader(_ profile: PublicSocialProfile) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ProfileCover(
                 mainAccent: mainAccentColor, subAccent: subAccentColor,
                 bannerImage: bannerImage,
                 avatarFrame: profile.avatarFrame, avatarDecoration: profile.avatarDecoration,
                 profileEffect: profile.profileEffect, isOnline: isOnline
             ) {
-                SocialAvatarView(userId: userId, size: 108, fallbackFill: .clear)
+                SocialAvatarView(userId: userId, size: 96, fallbackFill: .clear)
+            } actions: {
+                coverActions(profile)
             }
-            ProfileIdentityBlock(
+            ProfileIdentityHeader(
                 displayName: profile.displayName ?? profile.username, username: profile.username,
                 pronouns: profile.pronouns, statusEmoji: profile.statusEmoji, statusText: profile.statusText,
                 discordVerified: profile.discordVerified, discordUsername: profile.discordUsername,
+                bio: profile.bio.flatMap { $0.isEmpty ? nil : bioText($0) },
                 tint: mainAccentColor
             )
-            actionRow(profile)
-            ProfileStatStrip(stats: stats(for: profile), tint: mainAccentColor)
+            if !isSelfPreview {
+                friendRow(profile)
+            }
+            ProfileStatTiles(stats: stats(for: profile), tint: mainAccentColor)
             if let nowPlaying = displayedNowPlaying {
                 onAirCard(nowPlaying, profile: profile)
             }
@@ -265,53 +278,55 @@ struct PublicProfileView: View {
         return Array(out.prefix(4))
     }
 
+    /// Beside the avatar: Edit (your own profile) or Send a Song (a friend),
+    /// and Share, which opens the QR card.
     @ViewBuilder
-    private func actionRow(_ profile: PublicSocialProfile) -> some View {
-        HStack(spacing: 10) {
-            if isSelfPreview {
-                if let onEditProfile {
-                    Button(action: onEditProfile) {
-                        Label("Edit Profile", systemImage: "pencil")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(Capsule().fill(mainAccentColor.gradient))
-                    }
-                    .buttonStyle(PressableButtonStyle())
-                } else {
-                    Label("This is how your profile looks to others", systemImage: "eye")
-                        .font(.caption)
-                        .foregroundStyle(AppTheme.textSecondary)
-                        .frame(maxWidth: .infinity)
+    private func coverActions(_ profile: PublicSocialProfile) -> some View {
+        HStack(spacing: 8) {
+            if isSelfPreview, let onEditProfile {
+                Button(action: onEditProfile) {
+                    Label("Edit", systemImage: "pencil")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 11)
+                        .background(Capsule().fill(mainAccentColor.gradient))
                 }
-            } else {
-                friendActionControl
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(Capsule().fill(Color.white.opacity(0.08)))
-                if profile.isFriend {
-                    Button { showSendSong = true } label: {
-                        Label("Send a Song", systemImage: "paperplane.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(Capsule().fill(mainAccentColor.gradient))
-                    }
-                    .buttonStyle(PressableButtonStyle())
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("profile.edit")
+            } else if !isSelfPreview, profile.isFriend {
+                Button { showSendSong = true } label: {
+                    Label("Send a Song", systemImage: "paperplane.fill")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 11)
+                        .background(Capsule().fill(mainAccentColor.gradient))
                 }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("profile.sendSong")
             }
-            ShareLink(item: "Find me on Lumisound — @\(profile.username)") {
-                Image(systemName: "square.and.arrow.up")
+            Button { showShareCard = true } label: {
+                Image(systemName: "qrcode")
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(AppTheme.textPrimary)
-                    .frame(width: 46, height: 46)
-                    .background(Circle().fill(Color.white.opacity(0.08)))
+                    .frame(width: 42, height: 42)
+                    .background(Circle().fill(Color.white.opacity(0.10)))
             }
+            .buttonStyle(PressableButtonStyle())
+            .accessibilityLabel("Share profile")
+            .accessibilityIdentifier("profile.share")
         }
-        .padding(.horizontal, 16)
+    }
+
+    /// A visitor's friendship controls, full width under the identity.
+    private func friendRow(_ profile: PublicSocialProfile) -> some View {
+        friendActionControl
+            .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(Capsule().fill(Color.white.opacity(0.08)))
+            .padding(.horizontal, 16)
     }
 
     private func onAirCard(_ nowPlaying: (title: String, artist: String?, song: Song?, artworkURL: URL?), profile: PublicSocialProfile) -> some View {
@@ -334,32 +349,24 @@ struct PublicProfileView: View {
         .padding(.horizontal, 16)
     }
 
+    /// All three sections on one page (the jump bar scrolls to each).
     @ViewBuilder
-    private func stageContent(_ profile: PublicSocialProfile) -> some View {
-        VStack(spacing: 16) {
-            switch stageTab {
-            case .showcase: showcaseTab(profile)
-            case .music: musicTab(profile)
-            case .wall: wallTab(profile)
+    private func profileSections(_ profile: PublicSocialProfile) -> some View {
+        ForEach(ProfileSection.allCases) { sec in
+            VStack(alignment: .leading, spacing: 14) {
+                ProfileSectionTitle(section: sec, tint: mainAccentColor)
+                switch sec {
+                case .showcase: showcaseTab(profile)
+                case .listening: musicTab(profile)
+                case .wall: wallTab(profile)
+                }
             }
+            .id(sec)
         }
-        .padding(.top, 4)
     }
 
     @ViewBuilder
     private func showcaseTab(_ profile: PublicSocialProfile) -> some View {
-        if let bio = profile.bio, !bio.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: "quote.opening")
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(mainAccentColor)
-                bioText(bio)
-                    .font(.system(.title3, design: .serif))
-                    .foregroundStyle(AppTheme.textPrimary)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 24)
-        }
         if !profile.pinnedTracks.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 Text("On repeat")
@@ -382,13 +389,18 @@ struct PublicProfileView: View {
                 ProfileBadgeWall(badges: profile.badges, tint: mainAccentColor)
             }
         }
-        if (profile.bio ?? "").isEmpty, profile.pinnedTracks.isEmpty, profile.featuredPlaylist == nil, profile.badges.isEmpty {
-            stageEmpty(isSelfPreview ? "Pin tracks, feature a playlist and write a bio in Edit Profile — they show up here." : "Nothing showcased yet.")
+        if profile.pinnedTracks.isEmpty, profile.featuredPlaylist == nil, profile.badges.isEmpty {
+            stageEmpty(isSelfPreview ? "Pin tracks and feature a playlist in Edit Profile — they show up here." : "Nothing showcased yet.")
         }
     }
 
     @ViewBuilder
     private func musicTab(_ profile: PublicSocialProfile) -> some View {
+        if isSelfPreview {
+            ProfilePanel(title: "Your listening", icon: "chart.bar.fill", tint: mainAccentColor) {
+                ProfileListeningCard(tint: mainAccentColor)
+            }
+        }
         if let compatibility, profile.isFriend, !isSelfPreview {
             ProfilePanel(title: "Music Match", icon: "waveform.path.ecg", tint: mainAccentColor, trailing: "\(compatibility.score)%") {
                 VStack(alignment: .leading, spacing: 12) {
@@ -431,13 +443,19 @@ struct PublicProfileView: View {
                 SharedRecentTracksRow(tracks: recentlyPlayedTogether, tint: subAccentColor)
             }
         }
-        if profile.topArtists.isEmpty, profile.topGenres.isEmpty, fingerprint?.available != true, profile.listeningStreak == nil {
+        if !isSelfPreview, profile.topArtists.isEmpty, profile.topGenres.isEmpty, fingerprint?.available != true, profile.listeningStreak == nil {
             stageEmpty("Listening stats show up here once there's some history (and Show Listening Stats is on).")
         }
     }
 
     @ViewBuilder
     private func wallTab(_ profile: PublicSocialProfile) -> some View {
+        if isSelfPreview {
+            GuestbookApprovalList(tint: subAccentColor) {
+                Task { comments = await social.fetchProfileComments(userId: userId) }
+            }
+            .padding(.horizontal, 16)
+        }
         if profile.showGuestbook || isSelfPreview {
             ProfilePanel(title: "Guestbook", icon: "bubble.left.and.bubble.right.fill", tint: subAccentColor, trailing: comments.isEmpty ? nil : "\(comments.count)") {
                 guestbookContent

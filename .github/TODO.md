@@ -1,5 +1,15 @@
 # .github — to do
 
+## 2026-12-21 — review gate (branch `revamp-library-profile-2026-12-21`)
+- [x] auto-release.yml is dispatch-only (input `what`: ports / rpc / both). It no longer runs after every green
+      "Build Platform Ports" on main or on rpc version pushes
+- [x] build-ios.yml: a push to main still builds, but tagging + releasing only on dispatch with `release: true`
+- [x] screenshots-ios.yml: `tests: revamp` and the interaction simulator (`sweep-library`, `sweep-tabs`, `sweep-all`;
+      first device only, 180 min, findings in the job summary, published to `screenshots-<ref>-sweep`)
+- Order before anything ships: branch → screenshots + sweep → reviewed in a Claude session → fixed + rerun →
+  user OK → merge → dispatch build-ios (release=true) / auto-release
+- [ ] Secrets LUMI_TEST_USER / LUMI_TEST_PASSWORD (dedicated admin test account) — not set yet
+
 ## Done (2026-12-07) — Mac runner fallback across three pools
 - Every macOS job (`build-ios`, `build-platforms`, `release-ios`, `release-tvos`,
   `release-watchos`, `screenshots-ios`) picks its runner by attempt:

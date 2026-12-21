@@ -1,0 +1,514 @@
+import XCTest
+
+/// Presses through every iPhone screen the way a person would: every button, row,
+/// toggle and menu item that's on screen, page by page down the screen, then back.
+/// Records, per screen:
+///   crash    the app closed after a press or Back
+///   error    a press led to an error message ("Couldn't load", "Something went wrong")
+///   back     nothing brought the screen back (Back, Done/Cancel/Close, swipe down)
+///   dead     a button press that changed nothing at all (no new screen, text or state)
+///   toggle   a switch that didn't flip, or didn't flip back when pressed again
+///   overlap  two pieces of text / buttons drawn over each other
+///   cutoff   text that runs off the side of the screen (not inside a sideways shelf)
+/// Every finding has a screenshot; every screen also gets one per page and one of
+/// each new screen a press opened. Findings and what each press did are attached as
+/// "<screen> sweep.json" and written to SWEEP_DIR when set.
+///
+/// Account: signed in as the dedicated admin test account (LUMI_TEST_USER /
+/// LUMI_TEST_PASSWORD, signed in fresh on every launch by ScreenshotMode), when the
+/// secrets are set; otherwise the sweep runs signed out and says so in each report.
+/// Toggles are pressed on and back off. Destructive buttons (Delete, Remove, Clear…) are
+/// pressed; a confirmation they open is checked and then cancelled, so the demo library
+/// survives the run. Delete Account is never pressed (it would end the test account) and
+/// Log Out is the last test (testZzSignOutLast).
+///
+/// Run by .github/workflows/ui-sweep-ios.yml (dispatch only).
+class SweepCase: XCTestCase {
+    var app = XCUIApplication()
+
+    private var screen = ""
+    private var launchArgs: [String] = []
+    private var findings: [[String: Any]] = []
+    private var presses: [[String: Any]] = []
+    private var seen = Set<String>()
+    private var pressed = Set<String>()
+    private var shapeCount: [String: Int] = [:]
+    private var shotCount = 0
+
+    private static let destructive = ["delete", "remove", "log out", "sign out", "erase", "reset", "clear", "unfollow", "block", "report"]
+    private static let errorWords = ["couldn't load", "could not load", "something went wrong", "failed to", "error:"]
+    private static let dismissLabels = ["Done", "Cancel", "Close", "Back", "Not Now", "OK", "Dismiss"]
+    /// Never pressed in the walk: Log Out has its own last test, and deleting the test
+    /// account would break every later run.
+    private static let neverPress = ["delete account", "delete my account", "log out", "sign out"]
+    private static let pressTypes: Set<XCUIElement.ElementType> = [.button, .cell, .link, .switch]
+
+    override func setUp() {
+        continueAfterFailure = true
+    }
+
+    // MARK: - Launching
+
+    private var signedIn: Bool {
+        let env = ProcessInfo.processInfo.environment
+        return !(env["LUMI_TEST_USER"] ?? "").isEmpty && !(env["LUMI_TEST_PASSWORD"] ?? "").isEmpty
+    }
+
+    private func start() {
+        app = XCUIApplication()
+        app.launchArguments = ["-LumisoundScreenshotMode"] + launchArgs
+        let env = ProcessInfo.processInfo.environment
+        for key in ["LUMI_TEST_USER", "LUMI_TEST_PASSWORD"] {
+            if let v = env[key], !v.isEmpty { app.launchEnvironment[key] = v }
+        }
+        app.launch()
+        let skip = app.buttons["Continue without account"]
+        if skip.waitForExistence(timeout: 30) { skip.tap() }
+        sleep(4)
+    }
+
+    private func relaunch() {
+        app.terminate()
+        sleep(1)
+        start()
+    }
+
+    // MARK: - The tree
+
+    struct Node {
+        let type: XCUIElement.ElementType
+        let label: String
+        let identifier: String
+        let value: String
+        let frame: CGRect
+        let enabled: Bool
+        /// Scroll views above this one (2+ = a sideways shelf inside the page).
+        let scrollDepth: Int
+        var name: String { !identifier.isEmpty ? identifier : (!label.isEmpty ? label : "(\(type.rawValue))") }
+        var json: [String: Any] {
+            ["type": Int(type.rawValue), "label": String(label.prefix(80)), "id": identifier,
+             "frame": [Int(frame.minX), Int(frame.minY), Int(frame.width), Int(frame.height)]]
+        }
+    }
+
+    func nodes() -> [Node] {
+        guard app.state == .runningForeground, let snap = try? app.snapshot() else { return [] }
+        var out: [Node] = []
+        func walk(_ s: XCUIElementSnapshot, _ depth: Int) {
+            let d = depth + ((s.elementType == .scrollView || s.elementType == .collectionView || s.elementType == .table) ? 1 : 0)
+            out.append(Node(type: s.elementType, label: s.label, identifier: s.identifier,
+                            value: (s.value as? String) ?? "\(s.value ?? "")", frame: s.frame,
+                            enabled: s.isEnabled, scrollDepth: d))
+            for c in s.children { walk(c, d) }
+        }
+        walk(snap, 0)
+        return out
+    }
+
+    private var screenRect: CGRect { app.frame }
+
+    /// Where the page's own content is: below the status bar, above the tab bar and
+    /// mini player.
+    private func contentArea(_ ns: [Node]) -> CGRect {
+        let r = screenRect
+        let tabTop = ns.filter { $0.identifier.hasPrefix("tab.") }.map(\.frame.minY).min() ?? (r.maxY - 90)
+        let bottom = tabTop - 72
+        return CGRect(x: 0, y: 54, width: r.width, height: max(0, bottom - 54))
+    }
+
+    private func labels(_ ns: [Node]) -> Set<String> {
+        Set(ns.filter { ($0.type == .staticText || $0.type == .button || $0.type == .switch) && !$0.label.isEmpty && !$0.identifier.hasPrefix("tab.") }
+            .map { "\($0.label)|\($0.value)" })
+    }
+
+    private func jaccard(_ a: Set<String>, _ b: Set<String>) -> Double {
+        let u = a.union(b).count
+        return u == 0 ? 1 : Double(a.intersection(b).count) / Double(u)
+    }
+
+    // MARK: - Recording
+
+    func shot(_ name: String) {
+        let s = XCUIScreen.main.screenshot()
+        let a = XCTAttachment(screenshot: s)
+        a.name = String(format: "%@ %03d %@", screen, shotCount, name)
+        a.lifetime = .keepAlways
+        add(a)
+        if let dir = ProcessInfo.processInfo.environment["SWEEP_DIR"], !dir.isEmpty {
+            let folder = URL(fileURLWithPath: dir, isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = a.name!.replacingOccurrences(of: "/", with: "-")
+            try? s.pngRepresentation.write(to: folder.appendingPathComponent("\(file).png"))
+        }
+        shotCount += 1
+    }
+
+    private func record(_ kind: String, _ message: String, at step: String, nodes extra: [Node] = [], dedupe: String? = nil) {
+        let key = "\(kind)|\(dedupe ?? message)"
+        guard !seen.contains(key) else { return }
+        seen.insert(key)
+        let shotName = "\(kind) \(findings.count + 1)"
+        if app.state == .runningForeground { shot(shotName) }
+        findings.append(["kind": kind, "message": message, "step": step,
+                         "shot": String(format: "%@ %03d %@", screen, shotCount - 1, shotName),
+                         "nodes": extra.map(\.json)])
+        if kind == "crash" || kind == "back" || kind == "error" {
+            XCTFail("\(screen): \(message) (\(step))")
+        }
+    }
+
+    // MARK: - Checks
+
+    private func check(_ ns: [Node], at step: String) {
+        let area = contentArea(ns)
+        let kinds: Set<XCUIElement.ElementType> = [.button, .staticText, .cell, .link, .switch, .textField, .searchField]
+        let cands = ns.filter { n in
+            guard kinds.contains(n.type), n.frame.width > 4, n.frame.height > 4, !n.identifier.hasPrefix("tab.") else { return false }
+            guard n.type == .button || !n.label.isEmpty else { return false }
+            return area.contains(CGPoint(x: n.frame.midX, y: n.frame.midY))
+        }
+        for i in 0..<cands.count {
+            for j in (i + 1)..<cands.count {
+                let a = cands[i], b = cands[j]
+                // A button around its own label, a row around its texts.
+                if a.frame.insetBy(dx: -3, dy: -3).contains(b.frame) || b.frame.insetBy(dx: -3, dy: -3).contains(a.frame) { continue }
+                let inter = a.frame.intersection(b.frame)
+                guard !inter.isNull, inter.width > 6, inter.height > 6 else { continue }
+                let ratio = inter.width * inter.height / min(a.frame.width * a.frame.height, b.frame.width * b.frame.height)
+                guard ratio > 0.15 else { continue }
+                record("overlap", "“\(a.name.prefix(60))” overlaps “\(b.name.prefix(60))” (\(Int(ratio * 100))%)",
+                       at: step, nodes: [a, b], dedupe: "\(a.name.prefix(40))|\(b.name.prefix(40))")
+            }
+        }
+        for n in cands where n.type == .staticText && n.scrollDepth < 2 {
+            if n.frame.minX < -2 || n.frame.maxX > screenRect.maxX + 2 {
+                record("cutoff", "“\(n.label.prefix(60))” runs off the side of the screen", at: step, nodes: [n], dedupe: n.label)
+            }
+        }
+        for n in ns where n.type == .staticText {
+            let l = n.label.lowercased()
+            if Self.errorWords.contains(where: { l.contains($0) }) && l.count < 140 {
+                record("error", "“\(n.label)” on screen", at: step, nodes: [n], dedupe: n.label)
+            }
+        }
+    }
+
+    // MARK: - Pressing
+
+    private func tap(_ n: Node) {
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: n.frame.midX, dy: n.frame.midY)).tap()
+    }
+
+    private func tap(_ p: CGPoint) {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p.x, dy: p.y)).tap()
+    }
+
+    private func isDestructive(_ label: String) -> Bool {
+        let l = label.lowercased()
+        return l.split(separator: " ").count <= 5 && Self.destructive.contains { l.contains($0) }
+    }
+
+    /// Tries everything that should bring the screen back, best first, until it looks like
+    /// `before` again. Returns what worked, or nil.
+    private func comeBack(to before: Set<String>) -> String? {
+        func home() -> Bool { app.state == .runningForeground && jaccard(before, labels(nodes())) >= 0.5 }
+        if home() { return "already" }
+        for _ in 0..<3 {
+            // A confirmation (action sheet, alert, dialog): its Cancel, wherever it is.
+            let cancel = app.buttons.matching(NSPredicate(format: "label == 'Cancel'")).firstMatch
+            if cancel.exists, cancel.isHittable { cancel.tap(); sleep(1); if home() { return "cancel" } }
+            let alertCancel = app.alerts.buttons["Cancel"].exists ? app.alerts.buttons["Cancel"] : app.sheets.buttons["Cancel"]
+            if alertCancel.exists { alertCancel.tap(); sleep(1); if home() { return "cancel" } }
+            // A pushed screen: the navigation bar's Back.
+            let bar = app.navigationBars.firstMatch
+            if bar.exists {
+                let back = bar.buttons.element(boundBy: 0)
+                if back.exists, back.frame.minX < 80, back.isHittable { back.tap(); sleep(2); if home() { return "back" } }
+            }
+            // A sheet: Done / Cancel / Close at the top.
+            for l in Self.dismissLabels {
+                let b = app.buttons.matching(NSPredicate(format: "label == %@", l)).firstMatch
+                if b.exists, b.isHittable, b.frame.minY < 160 { b.tap(); sleep(2); if home() { return l } }
+            }
+            // A sheet without buttons: swipe it down.
+            let r = screenRect
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: r.midX, dy: 90))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: r.midX, dy: r.maxY - 80)))
+            sleep(2)
+            if home() { return "swipe down" }
+            // A menu or popover: tap the very top of the screen, off its items.
+            tap(CGPoint(x: r.midX, y: 30))
+            sleep(1)
+            if home() { return "tap outside" }
+            // Back by the edge swipe.
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 2, dy: r.midY))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: r.maxX * 0.8, dy: r.midY)))
+            sleep(2)
+            if home() { return "edge swipe" }
+        }
+        return nil
+    }
+
+    private func pressAndReturn(_ n: Node, at step: String) {
+        let beforeNodes = nodes()
+        let before = labels(beforeNodes)
+        tap(n)
+        sleep(2)
+        guard app.state == .runningForeground else {
+            presses.append(["label": n.name, "step": step, "result": "crash"])
+            record("crash", "pressing “\(n.name)” closed the app", at: step, nodes: [n])
+            relaunch()
+            return
+        }
+        let afterNodes = nodes()
+        let after = labels(afterNodes)
+
+        if n.type == .switch {
+            let now = afterNodes.first { $0.type == .switch && abs($0.frame.midY - n.frame.midY) < 8 && $0.label == n.label }
+            guard let now, now.value != n.value else {
+                record("toggle", "the switch “\(n.name)” didn't change", at: step, nodes: [n])
+                return
+            }
+            tap(n)
+            sleep(2)
+            let back = nodes().first { $0.type == .switch && abs($0.frame.midY - n.frame.midY) < 8 && $0.label == n.label }
+            let ok = back?.value == n.value
+            presses.append(["label": n.name, "step": step, "result": ok ? "switched and back" : "switched, not back"])
+            if !ok { record("toggle", "the switch “\(n.name)” didn't switch back", at: step, nodes: [n]) }
+            return
+        }
+
+        if before == after {
+            presses.append(["label": n.name, "step": step, "result": "nothing"])
+            if n.type == .button || n.type == .cell || n.type == .link {
+                record("dead", "pressing “\(n.name)” changed nothing", at: step, nodes: [n], dedupe: n.name)
+            }
+            return
+        }
+
+        let fresh = after.subtracting(before)
+        let overlay = jaccard(before, after) >= 0.35
+        shot("\(overlay ? "menu" : "opened") \(n.name.prefix(40))")
+        check(afterNodes, at: "\(step), after pressing \(n.name)")
+
+        if overlay, (1...14).contains(fresh.count) {
+            let items = afterNodes.filter { ($0.type == .button || $0.type == .menuItem) && fresh.contains("\($0.label)|\($0.value)") && $0.enabled }
+            if !items.isEmpty, items.count == fresh.count || items.count >= 2 {
+                walkMenu(of: n, items: items.map(\.label), before: before, at: step)
+                return
+            }
+            // Changed in place (a label, a chip, a counter): press again to undo when it reads like a toggle.
+            presses.append(["label": n.name, "step": step, "result": "changed in place"])
+            if comeBack(to: before) == nil { tap(n); sleep(1) }
+            return
+        }
+
+        let how = comeBack(to: before)
+        presses.append(["label": n.name, "step": step, "result": how.map { "opened, back by \($0)" } ?? "opened, no way back"])
+        if how == nil {
+            record("back", "nothing brought \(screen) back after “\(n.name)”", at: step, nodes: [n], dedupe: n.name)
+            relaunch()
+        }
+    }
+
+    /// A menu or dialog: each item pressed once (the menu reopened for each), the result
+    /// checked, then back. A confirmation a destructive item opens is cancelled.
+    private func walkMenu(of n: Node, items: [String], before: Set<String>, at step: String) {
+        _ = comeBack(to: before)
+        presses.append(["label": n.name, "step": step, "result": "menu: \(items.joined(separator: " | "))"])
+        for item in items.prefix(12) {
+            let what = "\(n.name) › \(item)"
+            if Self.neverPress.contains(where: { item.lowercased().contains($0) }) {
+                presses.append(["label": what, "step": step, "result": "left for its own test"])
+                continue
+            }
+            tap(n)
+            sleep(1)
+            let target = app.buttons.matching(NSPredicate(format: "label == %@", item)).firstMatch
+            guard target.waitForExistence(timeout: 3), target.isHittable else {
+                record("dead", "couldn't reach “\(item)” in the menu of “\(n.name)”", at: step, dedupe: what)
+                _ = comeBack(to: before)
+                continue
+            }
+            target.tap()
+            sleep(2)
+            guard app.state == .runningForeground else {
+                presses.append(["label": what, "step": step, "result": "crash"])
+                record("crash", "pressing “\(what)” closed the app", at: step)
+                relaunch()
+                continue
+            }
+            let ns = nodes()
+            shot("after \(what.prefix(50))")
+            check(ns, at: "\(step), after \(what)")
+            if isDestructive(item) {
+                // Any confirmation it opened was checked above and is cancelled below.
+                presses.append(["label": what, "step": step, "result": "destructive: pressed, any confirmation cancelled"])
+            } else {
+                presses.append(["label": what, "step": step, "result": jaccard(before, labels(ns)) >= 0.5 ? "applied" : "opened"])
+            }
+            if comeBack(to: before) == nil {
+                record("back", "nothing brought \(screen) back after “\(what)”", at: step, dedupe: what)
+                relaunch()
+            }
+        }
+    }
+
+    private func pressable(_ n: Node, in area: CGRect) -> Bool {
+        guard n.enabled, Self.pressTypes.contains(n.type) else { return false }
+        let l = n.label.lowercased()
+        if Self.neverPress.contains(where: { l.contains($0) }) { return false }
+        guard !n.identifier.hasPrefix("tab."), area.contains(n.frame.insetBy(dx: 2, dy: 2)) || (n.frame.height > area.height * 0.5 && area.intersects(n.frame)) else { return false }
+        guard n.frame.width >= 12, n.frame.height >= 12 else { return false }
+        return true
+    }
+
+    // MARK: - The sweep
+
+    /// Walks a screen page by page: every pressable thing on the page, then a swipe up.
+    /// Rows and cards that repeat (same kind and size) are pressed three times, not all.
+    func sweep(_ name: String, args: [String], pages: Int = 6, open: [String] = []) {
+        screen = name
+        launchArgs = args
+        findings = []; presses = []; seen = []; pressed = []; shapeCount = [:]; shotCount = 0
+        start()
+        // A path from the launch screen to the one to sweep (labels or identifiers to press).
+        for step in open { openStep(step) }
+
+        var page = 0
+        var lastPage = Set<String>()
+        while page < pages {
+            let ns = nodes()
+            let area = contentArea(ns)
+            shot("page \(page + 1)")
+            check(ns, at: "page \(page + 1)")
+            let pageLabels = labels(ns)
+            if page > 0 && pageLabels == lastPage { break }
+            lastPage = pageLabels
+
+            let todo = ns.filter { pressable($0, in: area) }.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+            for n in todo {
+                let key = "\(n.type.rawValue)|\(n.identifier)|\(n.label)"
+                guard !pressed.contains(key) else { continue }
+                if n.frame.height >= 50 && n.identifier.isEmpty {
+                    let shape = "\(n.type.rawValue)|\(Int(n.frame.width / 10))|\(Int(n.frame.height / 10))"
+                    if shapeCount[shape, default: 0] >= 3 { continue }
+                    shapeCount[shape, default: 0] += 1
+                }
+                pressed.insert(key)
+                if isDestructive(n.label) && n.type != .switch {
+                    // Opens its confirmation: checked and cancelled by pressAndReturn's way back.
+                    presses.append(["label": n.name, "step": "page \(page + 1)", "result": "destructive: pressed, any confirmation cancelled"])
+                }
+                pressAndReturn(n, at: "page \(page + 1)")
+                if app.state != .runningForeground { relaunch() }
+            }
+            // Next page.
+            let r = contentArea(nodes())
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: r.midX, dy: r.maxY - 40))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: r.midX, dy: r.minY + 60)))
+            sleep(2)
+            page += 1
+        }
+        finish()
+    }
+
+    private func openStep(_ step: String) {
+        let byID = app.descendants(matching: .any).matching(identifier: step).firstMatch
+        let byLabel = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", step)).firstMatch
+        for _ in 0..<6 {
+            if byID.exists, byID.isHittable { byID.tap(); sleep(3); return }
+            if byLabel.exists, byLabel.isHittable { byLabel.tap(); sleep(3); return }
+            app.swipeUp()
+            sleep(1)
+        }
+        record("back", "couldn't find “\(step)” on the way to \(screen)", at: "open")
+    }
+
+    private func finish() {
+        let report: [String: Any] = ["screen": screen, "signedIn": signedIn, "findings": findings, "presses": presses]
+        if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
+            let a = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+            a.name = "\(screen) sweep.json"
+            a.lifetime = .keepAlways
+            add(a)
+            if let dir = ProcessInfo.processInfo.environment["SWEEP_DIR"], !dir.isEmpty {
+                let folder = URL(fileURLWithPath: dir, isDirectory: true)
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try? data.write(to: folder.appendingPathComponent("\(screen) sweep.json"))
+            }
+        }
+        app.terminate()
+    }
+
+    /// Log Out, for real, last: Settings → Account → Log Out → its confirmation; then the
+    /// app must offer signing in again. Skipped (and reported) when no test account is set.
+    func sweepSignOut() {
+        screen = "sign out"
+        launchArgs = ["-selected_tab", "6"]
+        findings = []; presses = []; seen = []; shotCount = 0
+        guard signedIn else {
+            presses.append(["label": "Log Out", "step": "start", "result": "skipped: no test account secrets"])
+            finish()
+            return
+        }
+        start()
+        openStep("Account")
+        let logOut = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Log Out'")).firstMatch
+        for _ in 0..<8 where !(logOut.exists && logOut.isHittable) { app.swipeUp(); sleep(1) }
+        guard logOut.exists, logOut.isHittable else {
+            record("back", "couldn't reach Log Out", at: "start")
+            finish()
+            return
+        }
+        logOut.tap()
+        sleep(2)
+        shot("log out dialog")
+        check(nodes(), at: "log out dialog")
+        let confirm = app.buttons.matching(NSPredicate(format: "label == 'Log Out'")).allElementsBoundByIndex
+            .last { $0.isHittable && abs($0.frame.midY - logOut.frame.midY) > 20 }
+        guard let confirm else {
+            record("back", "the Log Out confirmation has no Log Out", at: "confirm")
+            finish()
+            return
+        }
+        confirm.tap()
+        sleep(4)
+        guard app.state == .runningForeground else {
+            record("crash", "logging out closed the app", at: "confirm")
+            finish()
+            return
+        }
+        shot("logged out")
+        check(nodes(), at: "logged out")
+        let offersSignIn = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Log In' OR label CONTAINS[c] 'Sign In' OR label CONTAINS[c] 'Create'")).firstMatch.waitForExistence(timeout: 8)
+        presses.append(["label": "Log Out › Log Out", "step": "confirm", "result": offersSignIn ? "logged out" : "no Log In after"])
+        if !offersSignIn { record("back", "after logging out the app doesn't offer Log In", at: "confirm") }
+        finish()
+    }
+}
+
+/// Home and the library's main lists (the revamped screens first).
+final class SweepLibraryTests: SweepCase {
+    func testHome() { sweep("home", args: ["-selected_tab", "0", "-LumisoundScreenshotLibraryTab", "Home"], pages: 8) }
+    func testSongs() { sweep("songs", args: ["-selected_tab", "0", "-LumisoundScreenshotLibraryTab", "Songs"], pages: 4) }
+    func testArtists() { sweep("artists", args: ["-selected_tab", "0", "-LumisoundScreenshotLibraryTab", "Artists"], pages: 4) }
+    func testAlbums() { sweep("albums", args: ["-selected_tab", "0", "-LumisoundScreenshotLibraryTab", "Albums"], pages: 3) }
+    func testFolders() { sweep("folders", args: ["-selected_tab", "0", "-LumisoundScreenshotLibraryTab", "Folders"], pages: 3) }
+    func testPlaylists() { sweep("playlists", args: ["-selected_tab", "0", "-LumisoundScreenshotLibraryTab", "Playlists"], pages: 3) }
+}
+
+/// The other tabs: Playing, Queue, Cloud, Friends, Profile, Settings; Log Out last.
+final class SweepTabsTests: SweepCase {
+    func testPlaying() { sweep("playing", args: ["-selected_tab", "1"], pages: 3) }
+    func testQueue() { sweep("queue", args: ["-selected_tab", "2"], pages: 3) }
+    func testCloud() { sweep("cloud", args: ["-selected_tab", "3"], pages: 4) }
+    func testFriends() { sweep("friends", args: ["-selected_tab", "4"], pages: 5) }
+    func testProfile() { sweep("profile", args: ["-selected_tab", "5"], pages: 6) }
+    func testSettings() { sweep("settings", args: ["-selected_tab", "6"], pages: 6) }
+    func testSoundOptions() { sweep("advanced sound", args: ["-selected_tab", "0", "-LumisoundScreenshotTool", "soundoptions"], pages: 6) }
+    func testToolbox() { sweep("toolbox", args: ["-selected_tab", "6"], pages: 6, open: ["Toolbox"]) }
+    /// Tests run in name order: this one is last on purpose.
+    func testZzSignOutLast() { sweepSignOut() }
+}

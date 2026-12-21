@@ -60,16 +60,23 @@ pub fn studio_current() -> StudioSettings {
 /// What the engine plays for this output: the listener's Studio, plus
 /// LumiBoost 2.0's parts that live in the same stage (transient restore,
 /// the speaker guard on the built-in speaker) even when the Studio is off.
+/// Those two come only from the boost (see `effective_with`).
 #[uniffi::export]
 pub fn studio_effective(route: crate::engine::boost::BoostRoute) -> StudioSettings {
-    let mut s = studio_current();
-    let b = crate::boostplus::boost_route_settings(route);
-    let speaker = route == crate::engine::boost::BoostRoute::Speaker;
-    if !s.enabled {
+    let pure = crate::soundplus::sound_lab_settings().pure;
+    effective_with(studio_current(), &crate::boostplus::boost_route_settings(route), route == crate::engine::boost::BoostRoute::Speaker, pure)
+}
+
+/// One owner per control: transient restore and the speaker guard belong to
+/// LumiBoost 2.0 (per output), so a value left in an older Studio save can't
+/// run beside the boost's own. Lumi Pure (no effects) keeps the Studio's
+/// bands off; the boost's parts still follow the boost.
+fn effective_with(mut s: StudioSettings, b: &crate::boostplus::RouteBoost, speaker: bool, pure: bool) -> StudioSettings {
+    if !s.enabled || pure {
         s = StudioSettings { enabled: false, ..Default::default() };
     }
-    s.transient = s.transient.max(b.transient);
-    s.speaker_guard = s.speaker_guard || (speaker && b.amount_db > 0.0);
+    s.transient = if b.transient.is_finite() { b.transient.clamp(0.0, 1.0) } else { 0.0 };
+    s.speaker_guard = speaker && b.amount_db > 0.0;
     s.enabled = s.enabled || s.transient > 0.0 || s.speaker_guard;
     s
 }
@@ -696,6 +703,28 @@ pub fn studio_rule_pick(ctx: StudioContext) -> Option<StudioPreset> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boost_owns_transient_and_speaker_guard() {
+        use crate::boostplus::RouteBoost;
+        let own = StudioSettings { enabled: true, transient: 0.9, speaker_guard: true, bands: vec![], ..Default::default() };
+        // No boost: an old Studio value doesn't switch them on.
+        let e = effective_with(own.clone(), &RouteBoost::default(), true, false);
+        assert_eq!(e.transient, 0.0);
+        assert!(!e.speaker_guard);
+        assert!(e.enabled, "the Studio itself is still on");
+        // The boost's own values are used as they are (never the larger of two).
+        let b = RouteBoost { amount_db: 4.0, transient: 0.3, ..Default::default() };
+        let e = effective_with(own.clone(), &b, true, false);
+        assert!((e.transient - 0.3).abs() < 1e-6);
+        assert!(e.speaker_guard);
+        assert!(!effective_with(own.clone(), &b, false, false).speaker_guard, "guard only on the built-in speaker");
+        // Lumi Pure: the Studio's bands are off, the boost's parts stay.
+        let banded = StudioSettings { enabled: true, bands: vec![StudioBand { enabled: true, kind: StudioFilter::Peak, freq: 1000.0, gain_db: 6.0, q: 1.0, placement: Placement::Stereo, dynamic: false, threshold_db: -24.0 }], ..Default::default() };
+        let e = effective_with(banded, &b, true, true);
+        assert!(e.bands.is_empty());
+        assert!(e.enabled && e.speaker_guard);
+    }
 
     #[test]
     fn imports_apo_and_graphic_eq() {

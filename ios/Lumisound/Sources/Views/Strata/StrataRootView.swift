@@ -374,6 +374,9 @@ struct StrataClassicSheet: View {
             case "account": NavigationStack { AccountView() }
             case "help": NavigationStack { SettingsHelpView() }
             case "toolbox": NavigationStack { ToolboxView() }
+            // EQ Studio, LumiBoost 2.0 and the Lumisound Engine live here.
+            case "soundoptions": NavigationStack { ScrollView { AdvancedSoundOptions().padding() }.navigationTitle("Advanced Sound") }
+            case "synccenter": NavigationStack { SyncCenterView() }
             case "downloads": NavigationStack { DownloadCenterView() }
             case "explore": NavigationStack { ExploreView() }
             default: SettingsView()

@@ -1,5 +1,10 @@
 # ios/Lumisound/Sources/Views/Components — to do
 
+## 2026-12-21 (branch `revamp-library-profile-2026-12-21`)
+- [x] QuickMenuBar.swift: the centred top-bar quick menu (`ToolbarItem(placement: .principal)`), id `quickMenu`
+- [x] LibraryScreenKit: `alphabeticalSections` / `indexLetter` call the core (`libindex.rs`)
+- [ ] Use QuickMenuBar on any new screen with 3+ top-bar buttons
+
 ## 2026-12-18
 - [x] PanningArtwork: slide slots from the core budget, phase from media time, frame-rate range per grant
 - [x] ArtworkThumbnail: rows ≥ 28 pt slide again; SlidingCollage (2×2 sliding collage)

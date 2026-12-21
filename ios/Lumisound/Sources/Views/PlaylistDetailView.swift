@@ -152,7 +152,9 @@ struct PlaylistDetailView: View {
                     .tint(AppTheme.dynamicAccent)
                 }
             }
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
+            // The quick menu, centred at the top (the large title sits below it).
+            ToolbarItem(placement: .principal) {
+              QuickMenuBar {
                 if !isEditing {
                     LumiMenu {
                         Button {
@@ -197,6 +199,7 @@ struct PlaylistDetailView: View {
                         .fontWeight(isEditing ? .semibold : .regular)
                 }
                 .tint(AppTheme.dynamicAccent)
+              }
             }
         }
         .lumiSheet(isPresented: $showingAddSongs) {

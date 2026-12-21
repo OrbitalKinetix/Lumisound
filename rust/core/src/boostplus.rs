@@ -235,10 +235,21 @@ fn route_key(r: BoostRoute) -> String {
     format!("{r:?}").to_lowercase()
 }
 
+/// One output's boost. The amount has one home, the per-output level the
+/// LumiBoost slider remembers (`boost_routes`), so the Now Playing slider
+/// and the LumiBoost 2.0 screen can never hold two different amounts.
 #[uniffi::export]
 pub fn boost_route_settings(route: BoostRoute) -> RouteBoost {
     let m: std::collections::HashMap<String, RouteBoost> = crate::store::load("boost_route_settings");
-    m.get(&route_key(route)).cloned().unwrap_or_else(|| RouteBoost { amount_db: crate::engine::boost::boost_route_amount(route).unwrap_or(0.0), ..Default::default() })
+    merged_amount(m.get(&route_key(route)).cloned(), crate::engine::boost::boost_route_amount(route))
+}
+
+fn merged_amount(stored: Option<RouteBoost>, remembered: Option<f32>) -> RouteBoost {
+    let mut s = stored.unwrap_or_default();
+    if let Some(a) = remembered.filter(|a| a.is_finite()) {
+        s.amount_db = a.clamp(0.0, 12.0);
+    }
+    s
 }
 
 #[uniffi::export]
@@ -264,9 +275,18 @@ pub(crate) fn apply_remote(route_key: &str, body: &str) {
         return;
     }
     let s = RouteBoost { amount_db: s.amount_db.clamp(0.0, 12.0), shares: clean_shares(s.shares), transient: s.transient.clamp(0.0, 1.0), ambient: s.ambient };
+    let amount = s.amount_db;
     let mut m: std::collections::HashMap<String, RouteBoost> = crate::store::load("boost_route_settings");
     m.insert(route_key.to_string(), s);
     crate::store::save("boost_route_settings", &m);
+    // Keep the one amount in step (see `boost_route_settings`).
+    let route = match route_key {
+        "headphones" => BoostRoute::Headphones,
+        "speaker" => BoostRoute::Speaker,
+        "wireless" => BoostRoute::Wireless,
+        _ => BoostRoute::External,
+    };
+    crate::engine::boost::boost_remember_route_amount(route, amount);
 }
 
 /// B9: shares for spoken content (podcasts, audiobooks): mids up, lows down.
@@ -366,6 +386,18 @@ pub fn boost_rule_pick(output: String, hour: u32, is_speech: bool) -> Option<Boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_boost_amount_per_output() {
+        let stored = RouteBoost { amount_db: 9.0, transient: 0.4, ..Default::default() };
+        // The slider's remembered level wins over an older stored amount.
+        let s = merged_amount(Some(stored.clone()), Some(3.0));
+        assert_eq!(s.amount_db, 3.0);
+        assert!((s.transient - 0.4).abs() < 1e-6, "the rest of the settings stay");
+        assert_eq!(merged_amount(Some(stored), None).amount_db, 9.0);
+        assert_eq!(merged_amount(None, Some(f32::NAN)).amount_db, 0.0);
+        assert_eq!(merged_amount(None, Some(40.0)).amount_db, 12.0);
+    }
 
     #[test]
     fn dose_accumulates_and_caps_boost() {

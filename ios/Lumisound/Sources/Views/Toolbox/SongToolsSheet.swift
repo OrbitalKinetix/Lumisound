@@ -47,8 +47,8 @@ private struct ToolboxPage: View {
         case "boost2": LumiBoost2View()
         case "engine": LumiEngineView()
         case "dlsettings": DownloadsPlusView()
-        case "profile2": ProfilePlusView()
-        case "social2": SocialPlusView()
+        case "closefriends": CloseFriendsView()
+        case "soundoptions": ScrollView { AdvancedSoundOptions().padding() }
         case "synccenter": SyncCenterView()
         default: ToolboxView()
         }

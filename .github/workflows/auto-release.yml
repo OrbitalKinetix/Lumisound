@@ -1,17 +1,20 @@
 name: Auto release
 
-# Releases the Apple TV and Apple Watch apps after a green "Build Platform
-# Ports" run on main, and the desktop Discord companion when its version in
-# rust/rpc/Cargo.toml changes. (The iPhone app tags itself in build-ios.yml.)
+# Releases the Apple TV and Apple Watch apps (job "ports") and the desktop
+# Discord companion (job "rpc", when its version in rust/rpc/Cargo.toml is new).
+# Review gate (2026-12-21): dispatch only. Nothing tags or releases on its own
+# any more (it used to run after every green "Build Platform Ports" on main and
+# on every rpc version push); start it by hand once the simulator and
+# screenshot results have been reviewed and the release is OK'd.
 on:
-  workflow_run:
-    workflows: [ "Build Platform Ports" ]
-    types: [ completed ]
-    branches: [ main ]
-  push:
-    branches: [ main ]
-    paths: [ 'rust/rpc/Cargo.toml' ]
   workflow_dispatch:
+    inputs:
+      what:
+        description: 'What to release'
+        required: true
+        default: 'ports'
+        type: choice
+        options: [ ports, rpc, both ]
 
 permissions:
   contents: write
@@ -23,7 +26,7 @@ concurrency:
 
 jobs:
   ports:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
+    if: github.event.inputs.what != 'rpc'
     runs-on: ubuntu-latest
     env:
       # A tag pushed with RELEASE_TOKEN starts the release by itself.
@@ -67,7 +70,7 @@ jobs:
         run: gh workflow run "${{ matrix.release }}" --repo "$GITHUB_REPOSITORY" --ref "${{ steps.tag.outputs.tag }}"
 
   rpc:
-    if: github.event_name == 'push'
+    if: github.event.inputs.what != 'ports'
     runs-on: ubuntu-latest
     env:
       # A tag pushed with RELEASE_TOKEN starts the release by itself.

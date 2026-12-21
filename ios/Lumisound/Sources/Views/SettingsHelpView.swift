@@ -65,7 +65,7 @@ struct SettingsHelpView: View {
             HelpTopic(
                 icon: "wrench.and.screwdriver",
                 title: "The Toolbox",
-                body: "The Toolbox gathers the newer tools in one place. Find it in Settings (Classic), on the You tab (Lumen) or under Settings → Everything else (Strata). Song-level tools are in every song's menu under Song Tools."
+                body: "The Toolbox gathers the newer tools in one place: Explore, Release Radar, the Download Center, Saved Queues, filters, Flow Sort, the tag editor, the Private Vault, Smart Offload and conversion. Find it in Settings (Classic), on the You tab (Lumen) or under Settings → Everything else (Strata). Upgrades to things Lumisound already had live where those things are: EQ Studio, LumiBoost 2.0 and the Lumisound Engine in Advanced Sound Options, Download Settings in Settings → Downloads, profile extras on your profile and in Edit Profile, the weekly challenge and close friends on the Friends tab, and Sync Center in your account. Song-level tools are in every song's menu under Song Tools."
             ),
             HelpTopic(
                 icon: "safari",
@@ -197,7 +197,7 @@ struct SettingsHelpView: View {
             HelpTopic(
                 icon: "slider.vertical.3",
                 title: "EQ Studio",
-                body: "Toolbox → Sound → EQ Studio adds up to 16 bands of your own on top of LumiEQ. Each band is a peak, a low or high shelf, or a low or high pass, and works on both ears, one ear, the centre (Mid: vocals, kick, bass) or the sides (Side: width, reverb). Turn on Only when loud to make a band dynamic: it acts only while that part of the song is loud, which tames harsh notes without dulling quiet parts. Headroom guard turns the curve's biggest boost down first so nothing clips. Compare plays the original at the same loudness. Undo and Redo step back through your changes (one drag is one step)."
+                body: "Settings → Sound → Advanced Sound Options → EQ Studio is a 16-band equalizer. While it's on it takes over from the basic Equalizer (and Auto EQ), so two EQs never stack; turn it off to go back. Each band is a peak, a low or high shelf, or a low or high pass, and works on both ears, one ear, the centre (Mid: vocals, kick, bass) or the sides (Side: width, reverb). Turn on Only when loud to make a band dynamic: it acts only while that part of the song is loud, which tames harsh notes without dulling quiet parts. Headroom guard turns the curve's biggest boost down first so nothing clips. Transient restore and the speaker guard are part of LumiBoost 2.0. Compare plays the original at the same loudness. Undo and Redo step back through your changes (one drag is one step)."
             ),
             HelpTopic(
                 icon: "doc.badge.plus",
@@ -207,12 +207,12 @@ struct SettingsHelpView: View {
             HelpTopic(
                 icon: "globe",
                 title: "Community EQ",
-                body: "Publish my current EQ shares your EQ Studio settings. Top, New and Mine list presets; tap one to use it, long-press to rate it (or delete your own). Presets friends send you arrive in Toolbox → Social → Inbox; tap to use them."
+                body: "Publish my current EQ shares your EQ Studio settings. Top, New and Mine list presets; tap one to use it, long-press to rate it (or delete your own). Presets friends send you arrive in Friends → Inbox; tap one to use it in EQ Studio."
             ),
             HelpTopic(
                 icon: "speaker.wave.3",
                 title: "LumiBoost 2.0",
-                body: "Toolbox → Sound → LumiBoost 2.0 sets the boost for the output you're using now; headphones, the speaker, Bluetooth and the car each remember their own and sync to your other devices. The five sliders choose how much of the boost goes to sub, bass, mids, presence and air; the number beside each shows how hard that band is being held back right now. Transient restore keeps drum hits sharp. On the iPhone speaker, a speaker guard pulls the lows back only when they'd rattle it."
+                body: "Advanced Sound Options → LumiBoost 2.0 sets the boost for the output you're using now (the same amount as the Now Playing LumiBoost slider: one setting, two places to reach it); headphones, the speaker, Bluetooth and the car each remember their own and sync to your other devices. The five sliders choose how much of the boost goes to sub, bass, mids, presence and air; the number beside each shows how hard that band is being held back right now. Transient restore keeps drum hits sharp. On the iPhone speaker, a speaker guard pulls the lows back only when they'd rattle it."
             ),
             HelpTopic(
                 icon: "ear",
@@ -222,7 +222,7 @@ struct SettingsHelpView: View {
             HelpTopic(
                 icon: "person.crop.circle.badge.checkmark",
                 title: "Sound Profiles",
-                body: "Toolbox → Sound → Lumisound Engine → Sound Profiles saves Sound Lab, EQ Studio and this output's LumiBoost under one name. Tap a profile to switch everything at once; it syncs to every device you sign in to."
+                body: "Advanced Sound Options → Lumisound Engine → Sound Profiles saves Sound Lab, EQ Studio and this output's LumiBoost under one name. Tap a profile to switch everything at once; it syncs to every device you sign in to."
             ),
             HelpTopic(
                 icon: "cpu",
@@ -232,22 +232,22 @@ struct SettingsHelpView: View {
             HelpTopic(
                 icon: "arrow.down.circle.dotted",
                 title: "Download Settings",
-                body: "Toolbox → Downloads → Download Settings: a speed limit, pausing on a Personal Hotspot or in Low Data Mode, Prefer the official audio (skips music videos with intros and skits), Check and analyse every download (plays it through once, measures loudness, tempo, key and the hook, and keeps lyrics and chapters inside Lumisound Audio files), overnight downloads of new releases from Release Radar, and file-name templates for exports ({artist} {album} {track} {title} {year}, with / for folders). Last 30 days lists what you downloaded. Downloads that drop carry on where they stopped."
+                body: "Settings → Downloads: a speed limit, pausing on a Personal Hotspot or in Low Data Mode, Prefer the official audio (skips music videos with intros and skits), Check and analyse every download (plays it through once, measures loudness, tempo, key and the hook, and keeps lyrics and chapters inside Lumisound Audio files), overnight downloads of new releases from Release Radar, and file-name templates for exports ({artist} {album} {track} {title} {year}, with / for folders). Last 30 days lists what you downloaded. Downloads that drop carry on where they stopped."
             ),
             HelpTopic(
                 icon: "person.crop.circle",
                 title: "My Profile",
-                body: "Toolbox → Friends & account → My Profile: set a status for 24 hours; see your minutes, plays, artists and streak for the week, month, year or all time; open Rewind for any month or year. Who sees what sets each section to everyone, friends, close friends or only you. Guestbook messages wait for your approval. Share my profile shows a QR code. Close friends see sections set to Close friends, and you can be alerted when they drop a song or open a room."
+                body: "Your profile shows your minutes, plays, artists and days for the week, month, year or all time under Listening, with Your Rewind one tap away. Guestbook messages wait for your approval on the Wall. The QR button shares your profile. Edit Profile → Privacy sets who sees each section (everyone, friends, close friends or only you) next to the Share now playing and guestbook switches, which move their section with them. Friends → Close Friends picks who sees sections set to Close friends, and whether you're alerted when they drop a song or open a room."
             ),
             HelpTopic(
                 icon: "person.2.wave.2",
                 title: "Social",
-                body: "Toolbox → Friends & account → Social: your inbox of drops and shared EQs, this week's song challenge (tap a song to vote), sharing streaks with friends, and people you might know (only if you opt in, under My Profile). Long-press an inbox item to mute or report who sent it."
+                body: "Friends → Inbox has song drops and EQ presets friends shared (long-press one to mute or report who sent it). Further down the Friends tab: this week's song challenge (tap a song to vote), sharing streaks, and people you might know (only if you opt in, under Edit Profile → Privacy)."
             ),
             HelpTopic(
                 icon: "arrow.triangle.2.circlepath",
                 title: "Sync Center",
-                body: "Toolbox → Friends & account → Sync Center shows what's waiting to sync and lets you choose what syncs. Devices lists everywhere you're signed in; long-press one to sign it out. When two devices changed the same playlist, Needs a decision lets you merge both or keep either side. Restore points keep a copy of your playlists and settings for each of the last 30 days. Export everything makes a zip of your account data; Import an export reads one back. Turn on encryption protects private data with a passphrase before it syncs; Lumisound can't read it or recover the passphrase."
+                body: "Settings → Account → Sync & Devices (Sync Center) shows what's waiting to sync and lets you choose what syncs. Devices lists everywhere you're signed in; long-press one to sign it out. When two devices changed the same playlist, Needs a decision lets you merge both or keep either side. Restore points keep a copy of your playlists and settings for each of the last 30 days. Export everything makes a zip of your account data; Import an export reads one back. Turn on encryption protects private data with a passphrase before it syncs; Lumisound can't read it or recover the passphrase."
             ),
         ]),
         HelpCategory(icon: "house.fill", title: "Home", topics: [

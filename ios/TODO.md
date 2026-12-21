@@ -1,5 +1,20 @@
 # ios — to do
 
+## 2026-12-21 — Library/Profile revamp + Toolbox de-duplication (branch `revamp-library-profile-2026-12-21`)
+- [x] Home (LibraryHubView + new LibraryHubHero.swift): one hero card (greeting, now playing/paused with play-pause,
+      Customize), 2×2 quick actions, Quick Access as a compact 2-column grid (8 + Show all), new headers/filter bar/zone headings
+- [x] Songs (SongsTab): header card in the list (count, time, shuffle, play, sort chip, List/2/3 switch), letter headings
+- [x] Artists (ArtistsTab): header card, #1 spotlight + top 10 shelf, flat rows, A–Z from core `libindex`
+- [x] Profile (PublicProfileView + Social/ProfileCover.swift): cover banner, identity, stat tiles, jump bar, one-page sections
+- [x] Quick menu centred (`QuickMenuBar` in `.principal`): Library (incl. Folders layout), Playlist detail; duplicates removed
+- [x] Toolbox duplicates folded into their baseline homes (see Views/Toolbox/TODO.md); help text + Strata links updated
+- [x] Interaction simulator: Lumisound/UITests/InteractionSweepTests.swift (dispatch screenshots-ios.yml, tests: sweep-*)
+- [x] Screenshot set `tests: revamp` (60–73) for Home, Songs, Artists, Folders quick menu, Profile
+- [ ] Review gate: run `revamp` screenshots + `sweep-all` on the branch, review, fix, rerun; user OK before merging
+- [ ] Test account: needs an admin test account on the bridge + secrets LUMI_TEST_USER / LUMI_TEST_PASSWORD (asked the user)
+- [ ] Queue (inline title, Edit + ⋯) and the Lumen/Strata editions keep their trailing buttons (2 items; not a quick menu)
+- [ ] SwiftUI files only parse-checked on Linux (core calls type-checked against generated bindings); CI is the compile
+
 ## 2026-12-18 features
 - [x] New screens (thin, all logic in Rust): Views/Toolbox/SoundStudioViews.swift (EQ Studio, measure, LumiBoost
       2.0, Lumisound Engine), Views/Toolbox/SocialSyncViews.swift (EQ gallery, My Profile, Rewind, QR, close
