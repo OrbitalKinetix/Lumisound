@@ -121,10 +121,13 @@ jobs:
             unzip -oq "$RUNNER_TEMP/ffmpeg.zip" -d "$bin"
             curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
             unzip -oq "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
-            ln -sf "$RUNNER_TEMP/xcodegen/bin/xcodegen" "$bin/xcodegen"
-            chmod +x "$bin"/*
+            # Run XcodeGen from its own folder: it finds its platform presets
+            # (SDKROOT etc.) next to the binary, and through a symlink found
+            # none, so every target came out as a Mac target ("My Mac" only).
+            chmod +x "$bin"/* "$RUNNER_TEMP/xcodegen/bin/xcodegen"
             echo "$bin" >> "$GITHUB_PATH"
-            export PATH="$bin:$PATH"
+            echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+            export PATH="$bin:$RUNNER_TEMP/xcodegen/bin:$PATH"
           else
             brew install xcodegen ffmpeg
           fi

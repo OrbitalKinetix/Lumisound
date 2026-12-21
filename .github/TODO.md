@@ -33,7 +33,9 @@
   `xcodebuild -downloadPlatform iOS`.
 - That wasn't enough (Intel Xcode 26.3 still offered only "My Mac"), so a `Check iOS Simulator
   destination` step after XcodeGen tries each Xcode 26+ against `-showdestinations` and
-  prints the ineligible reasons. Not yet proven on Intel.
+  prints the ineligible reasons.
+- Real cause: XcodeGen was symlinked into another folder, lost its SettingPresets, and
+  generated Mac targets. It now runs from its own folder (2026-12-21).
 
 - Proven on 2.0.0.86 (Intel fallback got Macs at once and built everything) and rolled
   out to Nyxframe, SwarmPanel and PixelBoost on 2026-12-08.
