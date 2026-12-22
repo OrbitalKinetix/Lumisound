@@ -238,3 +238,11 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
 - Explore "Couldn't load": charts come straight from YouTube Music on the device; GitHub's
   data-centre Macs are likely refused. Not a revamp screen. [ ] Check on a device; a
   "Try again" button on that empty state would help.
+
+## Revamp run 51027654984 (2026-12-22, 4686e154) — Home/Artists/Folders/Profile good
+- Home: playlists once each ("Show all 9" after removing the duplicates), Forgotten mix
+  now has a song so it shows. Profile signed in as the test account.
+- Songs test hit the Intel query timeout again (shots from the earlier attempt are fine).
+- Profile "Your listening" showed "–": the server has the numbers (97 plays this month),
+  the card loads when scrolled into view and the shot came 2 s later. Card now shows "…"
+  while loading (so a failure is distinguishable) and the shot waits 10 s. [ ] Recheck.

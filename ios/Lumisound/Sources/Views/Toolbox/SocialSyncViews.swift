@@ -65,6 +65,7 @@ struct ProfileListeningCard: View {
     let tint: Color
     @State private var stats: ListenStats?
     @State private var range = "month"
+    @State private var loading = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -74,10 +75,12 @@ struct ProfileListeningCard: View {
             .pickerStyle(.segmented)
             .accessibilityIdentifier("profile.listening.range")
             HStack(spacing: 10) {
-                tile(stats.map { compact($0.minutes) } ?? "–", "minutes", "clock.fill")
-                tile(stats.map { compact($0.plays) } ?? "–", "plays", "play.fill")
-                tile(stats.map { compact($0.artists) } ?? "–", "artists", "music.mic")
-                tile(stats.map { "\($0.activeDays)" } ?? "–", "days", "calendar")
+                // "…" while loading, "–" when it couldn't be loaded.
+                let none = loading ? "…" : "–"
+                tile(stats.map { compact($0.minutes) } ?? none, "minutes", "clock.fill")
+                tile(stats.map { compact($0.plays) } ?? none, "plays", "play.fill")
+                tile(stats.map { compact($0.artists) } ?? none, "artists", "music.mic")
+                tile(stats.map { "\($0.activeDays)" } ?? none, "days", "calendar")
             }
             if let s = stats, !s.topArtists.isEmpty {
                 VStack(spacing: 8) {
@@ -106,7 +109,11 @@ struct ProfileListeningCard: View {
             .buttonStyle(PressableButtonStyle())
             .accessibilityIdentifier("profile.rewind")
         }
-        .task(id: range) { stats = await profileStats(range: range) }
+        .task(id: range) {
+            loading = true
+            stats = await profileStats(range: range)
+            loading = false
+        }
     }
 
     private func tile(_ value: String, _ label: String, _ icon: String) -> some View {

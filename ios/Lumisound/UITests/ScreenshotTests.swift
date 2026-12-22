@@ -147,7 +147,7 @@ final class ScreenshotTests: XCTestCase {
         sleep(4)
         snap("71-profile")
         app.swipeUp()
-        sleep(2)
+        sleep(10) // the listening card loads its stats when it scrolls into view
         snap("72-profile-scrolled")
         app.swipeUp()
         sleep(2)

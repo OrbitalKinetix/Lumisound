@@ -126,6 +126,7 @@ back to the commit titles, so write them here.
 - [iOS] Home's Mixes For You leaves out mixes that have no songs yet, instead of showing a "0 songs" card.
 - [iOS] The Account page no longer says "Session expired" while you're signed in, when a request started just before signing in again; it's retried with the new sign-in.
 - [iOS] VoiceOver reads Now Playing's Artwork / Lyrics switch by name and says which one is selected.
+- [iOS] Your listening on your profile shows "…" while its numbers load, and "–" only when they couldn't be loaded.
 - [iOS] Songs no longer opens empty when Lumisound starts on it while your library is still loading.
 - [iOS] EQ Studio and the basic Equalizer no longer play at the same time (they stacked). Turning EQ Studio off brings the basic one back.
 - [iOS] LumiBoost 2.0 and the Now Playing LumiBoost slider are one setting: they no longer keep two different amounts, and the hearing-dose limit holds back both.
