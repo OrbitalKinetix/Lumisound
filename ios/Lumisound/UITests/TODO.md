@@ -115,3 +115,28 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   16% overlap).
 - Noise, sweep taught: refresh (arrow.clockwise) changing nothing; Library tab chips
   (libraryTab.*) switch pages without Back, the sweep now returns via its own chip.
+
+## Revamp run 50980162580 (2026-12-22, 8a6c9a29)
+- Verified: Neon Harbor shows its initial "N" (Deezer silhouette skipped); Profile scrolled
+  keeps "Listening" below the bar (bar background back after the banner).
+- Artists, Folders, Profile passed; Home (seed wait) and Songs (Two columns query) timed
+  out again on Intel. Home's revamp was captured in run 50917840540 and the sweeps' shots.
+- Holding new Intel jobs until Nyxframe's release build is done (agreed with that session).
+
+## Tabs sweep 50962857961 (2026-12-22, e57500bb) — triage
+- Profile: "Showcase" heading under the clock when scrolled: already fixed in 8a6c9a29
+  (bar background after the banner), seen fixed in revamp run 50980162580.
+- Noise, sweep taught (selection now part of what it compares; "Synced/Syncing" text
+  ignored; profile.jump.* are scroll-only; pressing the already-chosen option isn't dead):
+  Profile Week/Month/Year/All and jump bar, Playing photo.fill (already on), Settings
+  menus that "couldn't reach U, UI Test…, Synced 0 sec ago".
+- Cloud quick-menu pages "nothing brought cloud back": the pages have the system Back;
+  likely Intel slowness (Back animation longer than the 2 s wait). Recheck on a faster pool.
+- [ ] Lumi Pure switch "didn't change": code path looks right (binding writes the core
+      setting); the advanced-sound sweep stopped after 3 presses on Intel. Recheck.
+- [ ] Playing "Artwork style: Prism Bloom" chip "changed nothing": recheck (should open
+      the style menu).
+- Sign out "couldn't reach Log Out": the sign-out test ran after the Settings test timed
+  out; recheck.
+- macos-26 (arm) also not acquired: all arm pools full. Holding Intel dispatches until
+  the Nyxframe session's release build is done (agreed 2026-12-22 ~07:00 UTC).

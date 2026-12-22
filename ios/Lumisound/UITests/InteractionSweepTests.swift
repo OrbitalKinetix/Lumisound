@@ -48,7 +48,7 @@ class SweepCase: XCTestCase {
     /// Playback transport: changes what's playing where it is.
     private static let inPlace = ["forward.fill", "backward.fill", "repeat", "shuffle", "next track", "previous track"]
     /// Refresh/rescan: with nothing new on disk or the server, nothing visible changes.
-    private static let quietWork = ["arrow.clockwise", "refresh"]
+    private static let quietWork = ["arrow.clockwise", "refresh", "profile.jump."]
 
     override func setUp() {
         continueAfterFailure = true
@@ -89,6 +89,8 @@ class SweepCase: XCTestCase {
         let value: String
         let frame: CGRect
         let enabled: Bool
+        /// Selected (the chosen segment, tab or mode).
+        var selected: Bool = false
         /// Scroll views above this one (2+ = a sideways shelf inside the page).
         let scrollDepth: Int
         var name: String { !identifier.isEmpty ? identifier : (!label.isEmpty ? label : "(\(type.rawValue))") }
@@ -105,7 +107,7 @@ class SweepCase: XCTestCase {
             let d = depth + ((s.elementType == .scrollView || s.elementType == .collectionView || s.elementType == .table) ? 1 : 0)
             out.append(Node(type: s.elementType, label: s.label, identifier: s.identifier,
                             value: (s.value as? String) ?? "\(s.value ?? "")", frame: s.frame,
-                            enabled: s.isEnabled, scrollDepth: d))
+                            enabled: s.isEnabled, selected: s.isSelected, scrollDepth: d))
             for c in s.children { walk(c, d) }
         }
         walk(snap, 0)
@@ -124,8 +126,11 @@ class SweepCase: XCTestCase {
     }
 
     private func labels(_ ns: [Node]) -> Set<String> {
-        Set(ns.filter { ($0.type == .staticText || $0.type == .button || $0.type == .switch) && !$0.label.isEmpty && !$0.identifier.hasPrefix("tab.") }
-            .map { "\($0.label)|\($0.value)" })
+        // Selection counts (a segment picked reads as a change); text that
+        // changes by itself ("Synced 4 sec ago") doesn't.
+        Set(ns.filter { ($0.type == .staticText || $0.type == .button || $0.type == .switch) && !$0.label.isEmpty && !$0.identifier.hasPrefix("tab.")
+                && !$0.label.contains("Synced") && !$0.label.contains("Syncing") }
+            .map { "\($0.label)|\($0.value)|\($0.selected ? "sel" : "")" })
     }
 
     private func jaccard(_ a: Set<String>, _ b: Set<String>) -> Double {
@@ -316,7 +321,8 @@ class SweepCase: XCTestCase {
 
         if before == after {
             presses.append(["label": n.name, "step": step, "result": "nothing"])
-            let quiet = Self.quietWork.contains(where: { n.name.lowercased().hasPrefix($0) })
+            // Also: pressing the option that's already chosen.
+            let quiet = n.selected || Self.quietWork.contains(where: { n.name.lowercased().hasPrefix($0) })
             if !quiet, n.type == .button || n.type == .cell || n.type == .link {
                 record("dead", "pressing “\(n.name)” changed nothing", at: step, nodes: [n], dedupe: n.name)
             }
