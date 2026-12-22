@@ -47,7 +47,7 @@ final class CacheManagerService: ObservableObject {
     /// Mirrors the path computed in `ArtistImageService.init`.
     private var artistImageCacheURL: URL? {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("ArtistImages", isDirectory: true)
+            .appendingPathComponent(ArtistImageService.cacheFolder, isDirectory: true)
     }
 
     /// Mirrors the path computed in `AudioEncoderService.init`.

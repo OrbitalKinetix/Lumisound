@@ -94,7 +94,10 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   launch. Fixed: flag on every launch, no terminate() in relaunch (launch() replaces a
   running copy), 45 s import settle before the first query when seeding and in the
   playback sweep.
-- [ ] App: Profile's pinned section label ("Listening") scrolls up under the status bar
+- [x] App: Profile's pinned section label ("Listening") scrolls up under the status bar
       and overlaps the clock (shots 72/73).
-- [ ] App: Neon Harbor shows a generic person picture where artists without a photo
-      show their initial — check what image the artist lookup returned.
+- [x] App: Neon Harbor shows a generic person picture where artists without a photo
+      show their initial — Deezer's "no photo" silhouette under a real image id; the
+      core now skips it (id + SHA-256), and the app's artist photo cache moved to
+      ArtistImages2 so cached silhouettes go.
+      Profile fix: the bar background comes back once scrolled 180 pt (past the banner).

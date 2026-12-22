@@ -26,14 +26,21 @@ final class ArtistImageService {
     private var noImageKeys: Set<String> = []
     private let noImageLock = NSLock()
 
+    /// Artist photos on disk, under Caches. Renamed from "ArtistImages" so
+    /// silhouettes cached before the core skipped them are fetched again.
+    static let cacheFolder = "ArtistImages2"
+
     private init() {
         memoryCache.countLimit = 100
         memoryCache.totalCostLimit = 40 * 1024 * 1024 // 40 MB
 
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-        let dir = (caches ?? FileManager.default.temporaryDirectory).appendingPathComponent("ArtistImages", isDirectory: true)
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        let dir = caches.appendingPathComponent(Self.cacheFolder, isDirectory: true)
         diskCacheURL = dir
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // The old folder may hold Deezer's grey "no photo" silhouette for
+        // artists that should show their initial (2026-12-22); start over.
+        try? FileManager.default.removeItem(at: caches.appendingPathComponent("ArtistImages", isDirectory: true))
 
         // Same as ArtworkService: drop decoded images on a memory warning or
         // when backgrounded; they reload from the disk cache.

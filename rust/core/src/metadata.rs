@@ -227,12 +227,35 @@ async fn bytes(url: &str) -> Option<Vec<u8>> {
     (b.len() > 200).then_some(b)
 }
 
+/// Deezer's "no photo" picture (a grey silhouette) for artists without one.
+/// Older entries point at `images/artist//`; newer ones at this image id.
+const DEEZER_PLACEHOLDER_IDS: [&str; 1] = ["324a07b61e1f36f612c006f52bd19b39"];
+/// SHA-256 of that silhouette at the sizes the search returns (1000, 500,
+/// 250, 56 px), in case it arrives under another id.
+const DEEZER_PLACEHOLDER_SHA256: [&str; 4] = [
+    "bd8dae144dc585a7eb090e2071fe386bbe0df6ebcc47ee0d96d5ec5c23274530",
+    "788f1c0dfecd70cff718aa3056fa41efa140b82d81d2dd83bdd4df4b97354165",
+    "0b38774db81d149453e75090a4602c520978314a2db3fc9b190df35cd58c4203",
+    "45783de2828b2c9d870849dc03eb00393e2458acea79a81b0b8e6843378a2c5f",
+];
+
+/// A Deezer artist picture URL that is a real photo, not the placeholder.
+fn deezer_picture_usable(url: &str) -> bool {
+    !url.is_empty() && !url.contains("artist//") && !DEEZER_PLACEHOLDER_IDS.iter().any(|id| url.contains(id))
+}
+
+fn is_placeholder_image(b: &[u8]) -> bool {
+    use sha2::Digest;
+    let h = hex::encode(sha2::Sha256::digest(b));
+    DEEZER_PLACEHOLDER_SHA256.contains(&h.as_str())
+}
+
 async fn deezer_artist(name: &str) -> Option<Vec<u8>> {
     let v = get(&format!("https://api.deezer.com/search/artist?q={}&limit=1", urlencoding::encode(name)), None).await?;
     let first = v["data"].as_array()?.first()?.clone();
     for k in ["picture_xl", "picture_big", "picture_medium"] {
-        if let Some(u) = first[k].as_str().filter(|u| !u.is_empty() && !u.contains("artist//")) {
-            if let Some(b) = bytes(u).await {
+        if let Some(u) = first[k].as_str().filter(|u| deezer_picture_usable(u)) {
+            if let Some(b) = bytes(u).await.filter(|b| !is_placeholder_image(b)) {
                 return Some(b);
             }
         }
@@ -293,6 +316,19 @@ pub async fn artist_image_fetch(artist: String) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deezer_placeholder_pictures_are_skipped() {
+        assert!(!deezer_picture_usable(""));
+        assert!(!deezer_picture_usable("https://cdn-images.dzcdn.net/images/artist//1000x1000-000000-80-0-0.jpg"));
+        assert!(!deezer_picture_usable(
+            "https://cdn-images.dzcdn.net/images/artist/324a07b61e1f36f612c006f52bd19b39/1000x1000-000000-80-0-0.jpg"
+        ));
+        assert!(deezer_picture_usable(
+            "https://cdn-images.dzcdn.net/images/artist/0a1b2c3d4e5f60718293a4b5c6d7e8f9/1000x1000-000000-80-0-0.jpg"
+        ));
+        assert!(!is_placeholder_image(b"a real photo"));
+    }
 
     #[test]
     fn misses_are_remembered_with_backoff_and_cleared_by_a_hit() {

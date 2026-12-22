@@ -399,3 +399,9 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
       revamp screenshot run's Profile tab showed "This profile isn't available": the
       unsigned simulator can't keep the token, every request went out without one).
       Tests: 4 in session::tests.
+
+## 2026-12-22 — metadata.rs: Deezer "no photo" silhouette
+- [x] Deezer returns a grey silhouette under image id 324a07b6… for artists without a
+      photo (seen for the demo artist "Neon Harbor"); `deezer_artist` now skips it by id
+      and by SHA-256 (1000/500/250/56 px) and falls through to MusicBrainz, else the app
+      shows the initial. Test: metadata::tests::deezer_placeholder_pictures_are_skipped.

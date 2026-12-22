@@ -31,6 +31,9 @@ struct PublicProfileView: View {
     @EnvironmentObject private var streaming: StreamingService
     @StateObject private var presenceService = PresenceService.shared
     @State private var section: ProfileSection = .showcase
+    /// Scrolled past the banner: the bar gets its background back so the
+    /// page doesn't run under the status bar (shots 72/73, 2026-12-22).
+    @State private var pastBanner = false
     @State private var showSendSong = false
     @State private var showShareCard = false
 
@@ -139,6 +142,11 @@ struct PublicProfileView: View {
                         .padding(.bottom, 140)
                     }
                     .scrollIndicators(.hidden)
+                    .onScrollGeometryChange(for: Bool.self) { geo in
+                        geo.contentOffset.y + geo.contentInsets.top > 180
+                    } action: { _, past in
+                        pastBanner = past
+                    }
                 }
                 .ignoresSafeArea(edges: .top)
             } else {
@@ -150,7 +158,7 @@ struct PublicProfileView: View {
         // right there on the page; the title used to sit on the avatar).
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbarBackground(pastBanner ? .visible : .hidden, for: .navigationBar)
         .task {
             await loadProfile()
             // Friend-request state only feeds `friendActionControl`, which is
