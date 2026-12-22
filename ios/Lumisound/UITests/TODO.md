@@ -146,3 +146,17 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
 - Changed: the playback check now starts on Now Playing (`-selected_tab 1`, screenshot
   mode's seeded paused track) and presses its Play; Home's Shuffle All is covered by the
   library sweep instead. Ends by pausing with Now Playing's own button.
+
+## Revamp run 51000845687 (2026-12-22, bc62fe5d) — first full Home set
+- Home 60–63 captured (retry pass): hero, quick actions, Made For You, Jump Back In,
+  Recently Played, On Repeat, Top Artists all render.
+- Profile showed the signed-out page: the test login hit "error sending request" at launch
+  (simulator network not up yet) and never retried. Fixed: signInTestAccount retries 5×.
+- Home showed Focus Flow / Late Night Drive twice ("Show all 16"): every fresh simulator
+  created the demo playlists before the test account's sync pulled its copies, then
+  pushed them (11 on the server). Fixed: seeding waits for sign-in + first sync; removed
+  the 9 extra copies from the test account (kept the oldest of each).
+- App: "Forgotten" mix with 0 songs showed as a card. Fixed: empty mixes are left off
+  (and the shelf hides if all are empty; re-checked when songs/favourites change).
+- Songs: some rows still had placeholder art in the scrolled shot: artwork still loading
+  on Intel (noise).

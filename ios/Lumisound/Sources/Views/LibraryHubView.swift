@@ -45,6 +45,9 @@ struct LibraryHubView: View {
     @Binding var selectedTab: LibraryTab
 
     @State private var shortcuts: [HubShortcut] = []
+    /// Mixes whose rules match nothing right now: left off the Mixes row
+    /// (a "0 songs" card read as broken). Filled in by each card.
+    @State private var emptyMixIDs: Set<String> = []
     @State private var recentlyAdded: [Song] = []
     @State private var mostPlayed: [Song] = []
     @State private var forgottenFavorites: [Song] = []
@@ -305,7 +308,7 @@ struct LibraryHubView: View {
         case .onThisDay:          return !onThisDayGroups.isEmpty
         case .speedDial:          return !shortcuts.isEmpty
         case .weeklyMix:          return !weeklyMixSongs.isEmpty
-        case .mixes:              return !smartPlaylistStore.playlists.isEmpty
+        case .mixes:              return smartPlaylistStore.playlists.contains { !emptyMixIDs.contains($0.id) }
         case .recentlyAdded:      return !recentlyAdded.isEmpty
         case .onRepeat:           return !mostPlayed.isEmpty
         case .recentlyPlayed:     return !recentlyPlayedCarouselSongs.isEmpty
@@ -555,13 +558,15 @@ struct LibraryHubView: View {
                 .padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 14) {
-                    ForEach(smartPlaylistStore.playlists) { mix in
+                    ForEach(smartPlaylistStore.playlists.filter { !emptyMixIDs.contains($0.id) }) { mix in
                         HubParallaxCard {
                             NavigationLink {
                                 SmartPlaylistDetailView(playlistID: mix.id)
                             } label: {
-                                HubMixCard(mix: mix)
-                                    .environmentObject(library)
+                                HubMixCard(mix: mix) { count in
+                                    if count == 0 { emptyMixIDs.insert(mix.id) } else { emptyMixIDs.remove(mix.id) }
+                                }
+                                .environmentObject(library)
                             }
                             .buttonStyle(PressableButtonStyle())
                         }
@@ -572,6 +577,9 @@ struct LibraryHubView: View {
                 .padding(.vertical, 4)
             }
         }
+        // New songs or favourites can fill a mix that was empty: look again.
+        .onChange(of: library.allSongs.count) { _, _ in emptyMixIDs = [] }
+        .onChange(of: library.favoriteSongIDs.count) { _, _ in emptyMixIDs = [] }
     }
 
     // MARK: Moods carousel
@@ -1881,6 +1889,8 @@ private struct HubSimilarListenersCarousel: View {
 
 private struct HubMixCard: View {
     let mix: SmartPlaylist
+    /// Reports how many songs the mix matched, once evaluated.
+    var onEvaluated: (Int) -> Void = { _ in }
     @EnvironmentObject private var library: LibraryManager
 
     // Snapshotted once per mix rather than re-evaluated (a full rule scan
@@ -1924,6 +1934,7 @@ private struct HubMixCard: View {
         .frame(width: 168, alignment: .leading)
         .task(id: mix.id) {
             songs = mix.evaluate(over: library.allSongs, favorites: library.favoriteSongIDs)
+            onEvaluated(songs.count)
         }
     }
 }

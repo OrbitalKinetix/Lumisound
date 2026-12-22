@@ -54,7 +54,13 @@ enum ScreenshotMode {
         // can't keep the token in the Keychain between launches, so a cached
         // account with no token signs in again.
         if account.isLoggedIn, account.token != nil { return }
-        await account.login(username: user, password: pass, deviceName: "UI sweep")
+        // The simulator's network isn't always up at launch ("error sending
+        // request" on the first login, 2026-12-22), so try a few times.
+        for attempt in 0..<5 {
+            await account.login(username: user, password: pass, deviceName: "UI sweep")
+            if account.isLoggedIn, account.token != nil { return }
+            try? await Task.sleep(nanoseconds: UInt64(3 + attempt * 3) * 1_000_000_000)
+        }
     }
 
     /// Waits for the initial Documents scan to settle, then seeds. Safe to
@@ -113,6 +119,19 @@ enum ScreenshotMode {
             library.persistence.saveFavorites(library.favoriteSongIDs)
         }
 
+        // Signed in as the test account: let its first sync bring the
+        // account's playlists down before adding the demo ones, or every
+        // fresh simulator uploaded another copy of each (16 on Home by
+        // 2026-12-22).
+        let env = ProcessInfo.processInfo.environment
+        if !(env["LUMI_TEST_USER"] ?? "").isEmpty, let account = AccountService.shared {
+            var sawSync = false
+            for _ in 0..<90 {   // up to 45 s
+                if account.isSyncing { sawSync = true }
+                if account.isLoggedIn, account.token != nil, sawSync, !account.isSyncing { break }
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
         let existingNames = Set(library.playlists.map(\.name))
         let demoPlaylists: [(name: String, songs: [Song])] = [
             ("Late Night Drive", Array(songs.prefix(8))),

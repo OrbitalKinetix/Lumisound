@@ -123,6 +123,7 @@ back to the commit titles, so write them here.
 - Artists without a photo show their initial again instead of a grey silhouette picture.
 - [iOS] The Folders layout menu and the Songs sort menu no longer show an empty row with only a checkmark; the chosen option is ticked in its own row.
 - [iOS] Folders in three columns no longer run into each other right after switching layout.
+- [iOS] Home's Mixes For You leaves out mixes that have no songs yet, instead of showing a "0 songs" card.
 - [iOS] Songs no longer opens empty when Lumisound starts on it while your library is still loading.
 - [iOS] EQ Studio and the basic Equalizer no longer play at the same time (they stacked). Turning EQ Studio off brings the basic one back.
 - [iOS] LumiBoost 2.0 and the Now Playing LumiBoost slider are one setting: they no longer keep two different amounts, and the hearing-dose limit holds back both.
