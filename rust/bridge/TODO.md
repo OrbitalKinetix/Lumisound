@@ -322,3 +322,10 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
       check `deno-jsc-cache` still caches after a yt-dlp-ejs major update (look for files in the cache dir).
 
 - 2026-12-18: the new device list and export/import routes live under `/user/sync2/devices*`, `/user/sync2/export` and `/user/sync2/import`. The older `/user/devices` (push tokens, playback transfer) and `/user/export` keep their routes and formats; axum panics at startup if two routes overlap.
+
+## Account routes accept X-Account-Token beside the app key (2026-12-22)
+- [x] `User` extractor: when the bearer is the shared app key (or missing), the session
+  comes from `X-Account-Token` (same JWT + live-session checks). Released apps' Rust core
+  sent key + header, so `/api/profile2/*` (profile listening stats) refused them. The app
+  side now sends the account token as the bearer too (core `bridge.rs`, 0595657f).
+  Docker tests: 65 passed. [x] Redeployed ios-bridge (user OK'd the server deploy).

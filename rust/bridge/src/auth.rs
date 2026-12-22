@@ -92,6 +92,21 @@ fn bearer(parts: &Parts) -> Option<&str> {
     parts.headers.get("authorization")?.to_str().ok()?.strip_prefix("Bearer ")
 }
 
+/// The session token for an account route: the bearer, or `X-Account-Token`
+/// when the bearer is the shared app key (or absent). The app's Rust core sent
+/// the key as the bearer with the account beside it, so `/api/profile2/*` read
+/// the key as a session and refused it (the profile stats were always "–").
+/// The token is checked exactly like a bearer one (signature, purpose, live
+/// session row) by the caller.
+fn account_token<'a>(parts: &'a Parts, api_key: &str) -> Option<&'a str> {
+    let b = bearer(parts);
+    let is_key = b.is_some_and(|b| !api_key.is_empty() && ct_eq(b, api_key));
+    if b.is_none() || is_key {
+        return parts.headers.get("x-account-token").and_then(|v| v.to_str().ok()).filter(|t| !t.is_empty());
+    }
+    b
+}
+
 impl AppState {
     /// Session row still live? Cached for 60s per token id, like the Python
     /// `_session_cache`, so revocation takes effect within a minute.
@@ -140,7 +155,7 @@ impl FromRequestParts<AppState> for User {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
-        let token = bearer(parts).ok_or_else(|| AppError::unauthorized("Authentication required"))?;
+        let token = account_token(parts, &state.cfg.api_key).ok_or_else(|| AppError::unauthorized("Authentication required"))?;
         let claims = state.keys.decode(token).ok_or_else(|| {
             tracing::warn!("JWT decode failed for token (invalid or expired)");
             AppError::unauthorized("Invalid or expired token")
@@ -414,5 +429,35 @@ mod test_admin_tests {
         assert!(!test_admin_may("POST", "/admin/api/trash/restore", me));
         assert!(!test_admin_may("POST", &format!("/admin/api/users/{me}/x/extra"), me));
         assert!(!test_admin_may("POST", &format!("/admin/api/users/{me}"), me));
+    }
+}
+
+#[cfg(test)]
+mod account_token_tests {
+    use super::account_token;
+    use axum::http::Request;
+
+    fn parts(headers: &[(&str, &str)]) -> axum::http::request::Parts {
+        let mut b = Request::builder().uri("/api/profile2/stats");
+        for (k, v) in headers {
+            b = b.header(*k, *v);
+        }
+        b.body(()).unwrap().into_parts().0
+    }
+
+    #[test]
+    fn account_header_counts_only_beside_the_app_key_or_alone() {
+        let p = parts(&[("authorization", "Bearer KEY"), ("x-account-token", "jwt")]);
+        assert_eq!(account_token(&p, "KEY"), Some("jwt"));
+        let p = parts(&[("x-account-token", "jwt")]);
+        assert_eq!(account_token(&p, "KEY"), Some("jwt"));
+        // A real bearer wins; the header can't override someone's own token.
+        let p = parts(&[("authorization", "Bearer mine"), ("x-account-token", "other")]);
+        assert_eq!(account_token(&p, "KEY"), Some("mine"));
+        // The key alone is not a session (it then fails as a JWT, as before).
+        let p = parts(&[("authorization", "Bearer KEY")]);
+        assert_eq!(account_token(&p, "KEY"), None);
+        let p = parts(&[("authorization", "Bearer KEY"), ("x-account-token", "jwt")]);
+        assert_eq!(account_token(&p, ""), Some("KEY"));
     }
 }
