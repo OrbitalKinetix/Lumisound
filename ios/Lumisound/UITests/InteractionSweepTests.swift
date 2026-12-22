@@ -531,12 +531,15 @@ class SweepCase: XCTestCase {
             finish()
             return
         }
+        // Where the page's own Log Out is, read before pressing: afterwards the
+        // same query can match the confirmation's Log Out instead.
+        let pageLogOutY = logOut.frame.midY
         logOut.tap()
         sleep(2)
         shot("log out dialog")
         check(nodes(), at: "log out dialog")
         let confirm = app.buttons.matching(NSPredicate(format: "label == 'Log Out'")).allElementsBoundByIndex
-            .last { $0.isHittable && abs($0.frame.midY - logOut.frame.midY) > 20 }
+            .last { $0.isHittable && abs($0.frame.midY - pageLogOutY) > 20 }
         guard let confirm else {
             record("back", "the Log Out confirmation has no Log Out", at: "confirm")
             finish()

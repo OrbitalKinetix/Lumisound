@@ -128,6 +128,7 @@ back to the commit titles, so write them here.
 - [iOS] VoiceOver reads Now Playing's Artwork / Lyrics switch by name and says which one is selected.
 - [iOS] Your listening on your profile shows "…" while its numbers load, and "–" only when they couldn't be loaded.
 - [iOS] Right after signing in, your profile's listening stats, guestbook and other social extras load straight away instead of only after something had been streamed.
+- [iOS] The Log Out confirmation now pops up from the Log Out button instead of pointing at the stats card.
 - [iOS] Songs no longer opens empty when Lumisound starts on it while your library is still loading.
 - [iOS] EQ Studio and the basic Equalizer no longer play at the same time (they stacked). Turning EQ Studio off brings the basic one back.
 - [iOS] LumiBoost 2.0 and the Now Playing LumiBoost slider are one setting: they no longer keep two different amounts, and the hearing-dose limit holds back both.

@@ -120,17 +120,6 @@ struct ClassicAccountView: View {
         .lumiSheet(isPresented: $showListenRoom) {
             if listenRooms.isInRoom { ListenRoomView() } else { ListenRoomEntryView() }
         }
-        .confirmationDialog("Log Out", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
-            Button("Log Out", role: .destructive) {
-                Task {
-                    await account.logout()
-                    dismiss()
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("You will be signed out on this device. Your data stays on the server.")
-        }
         .confirmationDialog("Unlink Discord", isPresented: $showDiscordUnlinkConfirm, titleVisibility: .visible) {
             Button("Unlink", role: .destructive) { Task { await discordVerification.unlink() } }
             Button("Cancel", role: .cancel) {}
@@ -691,6 +680,19 @@ struct ClassicAccountView: View {
                         .foregroundStyle(AppTheme.textPrimary)
                 }
                 .buttonStyle(.plain)
+                // On the button, so on iOS 26 the confirmation points at it
+                // (attached to the page it pointed at the stats card).
+                .confirmationDialog("Log Out", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
+                    Button("Log Out", role: .destructive) {
+                        Task {
+                            await account.logout()
+                            dismiss()
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("You will be signed out on this device. Your data stays on the server.")
+                }
                 NavigationLink(destination: DeleteAccountView()) {
                     Label("Delete Account", systemImage: "trash")
                         .font(.subheadline.weight(.semibold))

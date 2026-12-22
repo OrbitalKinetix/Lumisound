@@ -848,6 +848,18 @@ struct AccountView: View {
                             Spacer()
                         }
                     }
+                    // On the button, so on iOS 26 the confirmation points at it.
+                    .confirmationDialog("Log Out", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
+                        Button("Log Out", role: .destructive) {
+                            Task {
+                                await account.logout()
+                                dismiss()
+                            }
+                        }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("You will be signed out on this device. Your data stays on the server.")
+                    }
 
                     NavigationLink(destination: DeleteAccountView()) {
                         HStack {
@@ -875,17 +887,6 @@ struct AccountView: View {
             } else {
                 dismiss()
             }
-        }
-        .confirmationDialog("Log Out", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
-            Button("Log Out", role: .destructive) {
-                Task {
-                    await account.logout()
-                    dismiss()
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("You will be signed out on this device. Your data stays on the server.")
         }
         .confirmationDialog("Unlink Discord", isPresented: $showDiscordUnlinkConfirm, titleVisibility: .visible) {
             Button("Unlink", role: .destructive) {

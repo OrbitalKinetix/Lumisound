@@ -286,3 +286,18 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   guestbook, …) went out with no session → Unauthorized → nothing. Fixed: the session is
   pushed at launch and whenever the sign-in token changes (cleared on sign-out).
   Type-checked + run against the bindings on Linux. [ ] Recheck the numbers on Profile.
+
+## Tabs sweep 51047129172 (2026-12-22, 15329bdc)
+- Lumi Pure / True-peak: no finding now (pressed twice) — fine.
+- Profile Week/Year/All "dead" + "–": the core-session bug fixed in 7d95c85c.
+- Sign out: reached Account → Security → Log Out and the confirmation showed, but the
+  sweep re-read the page button after tapping (matched the dialog's Log Out) and ruled
+  it out. Sweep now keeps the page button's position from before the tap.
+- App: on iOS 26 the confirmation is a popover and it pointed at the stats card (dialog
+  was attached to the whole page). Now attached to the Log Out button (both account
+  pages).
+- Queue: "Big Sky Radio" under the bar overlaps/dead: the Earlier row scrolled under the
+  soft-edge nav bar, not pressable there. Noise.
+- Playing "Prism Bloom" dead: the lyrics press before it hides the chip. Noise.
+- Cloud SoundCloud / "(75)", Settings "Join the server" / overlap: noise as before.
+- Toolbox / Sound Options: Intel query timeouts before any press.
