@@ -328,3 +328,17 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   (no system-engine graph built). Wait raised to 20 s.
 - Library sweep: refused by GitHub 4× (Intel capacity: 3 jobs at a time); started again
   once the playback run freed a Mac (51099711874).
+
+## Revamp run 51077168952 (2026-12-22, 07afaa59)
+- Profile listening tiles still "–" after the core-session fix. Real cause: the Rust core
+  sent the shared app key as `Authorization: Bearer` + the account in `X-Account-Token`;
+  `/api/profile2/*` (bridge `User` extractor) reads only the bearer, so it answered
+  "Invalid or expired token". Same request with the account token as bearer returned
+  plays 157 / 8 artists. Fixed in rust/core/src/bridge.rs `headers()` (account token is
+  the bearer when signed in; key-only routes accept it too). [ ] Recheck Profile shots.
+- Server-side option (not done, needs a bridge deploy = user's call): let the `User`
+  extractor accept `X-Account-Token` when the bearer is the app key, so already
+  released builds get stats too.
+- Home: passed on retry (first try "Failed to get screenshot: Timed out"). Songs: snapshot
+  timeouts both tries (Intel CI; old shots fine). Artists: passed, then "failed to
+  terminate" on the retry pass (Intel). Folders + Profile pass. Screens look right.

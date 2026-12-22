@@ -116,6 +116,7 @@ back to the commit titles, so write them here.
 - [RPC] "Update available" notices now link to the download on the Xenus apps site, and keep working when the GitHub repository is private.
 
 ### Fixed
+- Your profile's listening stats (minutes, plays, artists, days) show your numbers again instead of "–".
 - [iOS] Fixed a rare crash right at launch while the system audio engine was being set up; it's now only set up when something actually plays through it.
 - [iOS] Choice pickers (like Your ears in Advanced Sound) now respond to a tap anywhere on an option, not just on its text.
 - [iOS] Signing in no longer gets undone a moment later by an older request that was still finishing ("Your session expired" right after logging in).

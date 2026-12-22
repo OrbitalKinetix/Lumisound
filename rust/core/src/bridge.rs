@@ -43,8 +43,14 @@ fn session() -> Option<Session> {
 
 fn headers(s: &Session, json: bool) -> Vec<HttpHeader> {
     let mut h = Vec::new();
-    if !s.api_key.is_empty() {
-        h.push(HttpHeader { name: "Authorization".into(), value: format!("Bearer {}", s.api_key) });
+    // The account's own token is the bearer when signed in: routes that take
+    // an account (`/api/profile2/*` ...) read only `Authorization`, and the
+    // shared app key there was refused as "Invalid or expired token" (the
+    // profile's listening stats were always "–"). Routes that take the key
+    // accept the session the same way.
+    let bearer = if s.token.is_empty() { &s.api_key } else { &s.token };
+    if !bearer.is_empty() {
+        h.push(HttpHeader { name: "Authorization".into(), value: format!("Bearer {bearer}") });
     }
     h.push(HttpHeader { name: "X-Account-Token".into(), value: s.token.clone() });
     // Account devices (sign out remotely, new-device alerts): sync2.rs.
@@ -277,6 +283,20 @@ pub async fn blend_profile_for_stream(path: String, source_key: String) -> Optio
 
 #[cfg(test)]
 mod tests {
+    fn auth(s: &Session) -> Option<String> {
+        headers(s, false).into_iter().find(|h| h.name == "Authorization").map(|h| h.value)
+    }
+
+    #[test]
+    fn signed_in_requests_carry_the_account_token_as_bearer() {
+        let mut s = Session { base: "https://b".into(), api_key: "key".into(), token: "tok".into() };
+        assert_eq!(auth(&s).as_deref(), Some("Bearer tok"));
+        s.token.clear();
+        assert_eq!(auth(&s).as_deref(), Some("Bearer key"));
+        s.api_key.clear();
+        assert_eq!(auth(&s), None);
+    }
+
     use super::*;
 
     #[test]
