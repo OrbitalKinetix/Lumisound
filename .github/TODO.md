@@ -57,3 +57,9 @@
 ## Added (2026-12-22)
 - `screenshots-ios` `tests: sweep-playback`: playback + Live Activity check (see
   ios/Lumisound/UITests/TODO.md); part of `sweep-all`.
+
+## 2026-12-22 — arm capacity
+- GitHub annotated the arm jobs: "Due to capacity constraints, jobs targeting macOS arm64
+  runners may experience longer queue times" and they were never acquired (73 min).
+  Intel simulators can't keep up with the app (one accessibility snapshot of Home ~58 s).
+  Added `macos-26` as a pool choice (separate arm image pool) to try instead.

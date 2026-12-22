@@ -42,11 +42,11 @@ on:
         type: choice
         options: [ dark, light ]
       pool:
-        description: 'Mac pool (auto = by attempt: macos-latest, then macos-15, then Intel)'
+        description: 'Mac pool (auto = by attempt: macos-latest, then macos-15, then Intel; macos-26 is a separate arm pool for when the others are full)'
         required: false
         default: 'auto'
         type: choice
-        options: [ auto, macos-latest, macos-15, macos-15-intel ]
+        options: [ auto, macos-latest, macos-26, macos-15, macos-15-intel ]
 
 permissions:
   # Pushes the images to the `screenshots` branch.
