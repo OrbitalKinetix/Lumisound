@@ -47,6 +47,8 @@ class SweepCase: XCTestCase {
     private static let pressTypes: Set<XCUIElement.ElementType> = [.button, .cell, .link, .switch]
     /// Playback transport: changes what's playing where it is.
     private static let inPlace = ["forward.fill", "backward.fill", "repeat", "shuffle", "next track", "previous track"]
+    /// Refresh/rescan: with nothing new on disk or the server, nothing visible changes.
+    private static let quietWork = ["arrow.clockwise", "refresh"]
 
     override func setUp() {
         continueAfterFailure = true
@@ -314,7 +316,8 @@ class SweepCase: XCTestCase {
 
         if before == after {
             presses.append(["label": n.name, "step": step, "result": "nothing"])
-            if n.type == .button || n.type == .cell || n.type == .link {
+            let quiet = Self.quietWork.contains(where: { n.name.lowercased().hasPrefix($0) })
+            if !quiet, n.type == .button || n.type == .cell || n.type == .link {
                 record("dead", "pressing “\(n.name)” changed nothing", at: step, nodes: [n], dedupe: n.name)
             }
             return
@@ -344,6 +347,17 @@ class SweepCase: XCTestCase {
         // shifts, so it reads like a new screen); nothing to go back from.
         if Self.inPlace.contains(where: { n.name.lowercased().hasPrefix($0) }) {
             presses.append(["label": n.name, "step": step, "result": "changed in place"])
+            return
+        }
+        // A Library tab chip switches the page (no Back by design): press the
+        // chip of the page this sweep is on to return.
+        if n.name.hasPrefix("libraryTab."),
+           let i = launchArgs.firstIndex(of: "-LumisoundScreenshotLibraryTab"), i + 1 < launchArgs.count {
+            let home = app.buttons["libraryTab.\(launchArgs[i + 1])"].firstMatch
+            if home.waitForExistence(timeout: 3) { home.tap(); sleep(2) }
+            let backOK = jaccard(before, labels(nodes())) >= 0.5
+            presses.append(["label": n.name, "step": step, "result": backOK ? "switched tab and back" : "switched tab"])
+            if !backOK { relaunch() }
             return
         }
         let how = comeBack(to: before)

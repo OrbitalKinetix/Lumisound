@@ -306,8 +306,7 @@ struct SongsTab: View {
                         Button {
                             withAnimation(LumiMotion.fade(0.2)) { sortOrderRaw = order.rawValue }
                         } label: {
-                            Label(order.label, systemImage: order.icon)
-                            if sortOrder == order { Image(systemName: "checkmark") }
+                            Label(order.label, systemImage: sortOrder == order ? "checkmark" : order.icon)
                         }
                     }
                 } label: {

@@ -101,3 +101,17 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
       core now skips it (id + SHA-256), and the app's artist photo cache moved to
       ArtistImages2 so cached silhouettes go.
       Profile fix: the bar background comes back once scrolled 180 pt (past the banner).
+
+## Library sweep 50962854048 (2026-12-22, e57500bb) — still slow, two real bugs
+- Home/Songs: "Failed to terminate" in start() (app.launch() replacing a stuck copy);
+  Folders/Playlists: query timeouts. Intel remains the bottleneck.
+- Real: Folders layout menu showed a blank "✓" row (button label had a Label plus a
+  separate checkmark Image; LumiMenu made it its own row). Same in Songs' sort menu.
+  Fixed: one Label whose icon is the checkmark when chosen.
+- Real: three-column folder tiles ran together. The tile bitmap carries a 20 pt shadow
+  margin; right after a layout change the old-size bitmap showed with an unscaled
+  margin. Fixed: margin scaled to the side it was drawn for; the decorative image is
+  hidden from accessibility so its shadow doesn't widen the link frame (the sweep's
+  16% overlap).
+- Noise, sweep taught: refresh (arrow.clockwise) changing nothing; Library tab chips
+  (libraryTab.*) switch pages without Back, the sweep now returns via its own chip.

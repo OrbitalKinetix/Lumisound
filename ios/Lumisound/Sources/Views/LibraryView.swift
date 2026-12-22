@@ -357,8 +357,9 @@ struct LibraryView: View {
                             Button {
                                 folderColumns = cols
                             } label: {
-                                Label(label, systemImage: icon)
-                                if folderColumns == cols { Image(systemName: "checkmark") }
+                                // One label: a second view here became its own
+                                // empty "✓" row in LumiMenu.
+                                Label(label, systemImage: folderColumns == cols ? "checkmark" : icon)
                             }
                         }
                     } label: {

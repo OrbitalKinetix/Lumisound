@@ -136,6 +136,10 @@ private struct FolderGridCell: View {
     /// The finished tile from `FolderMosaicService` (collage or custom cover,
     /// corners, badge and shadow in one bitmap).
     @State private var tile: UIImage? = nil
+    /// The side `tile` was drawn for. After a layout change the old bitmap
+    /// shows until the new one lands; its shadow margin is scaled with it
+    /// so the art stays inside its column instead of running into the next.
+    @State private var tileDrawnSide: CGFloat = 0
     // Observed so a cover change made elsewhere (LocalFolderDetailView)
     // re-renders this tile — see `FolderCoverArtService.changeCount`.
     @ObservedObject private var coverService = FolderCoverArtService.shared
@@ -155,17 +159,23 @@ private struct FolderGridCell: View {
         VStack(alignment: .leading, spacing: 6) {
             // One static image per tile; the memory-cache read keeps a tile
             // that scrolls back into view from flashing its placeholder.
-            let image = tile ?? FolderMosaicService.shared.cached(mosaicKey)
+            let hit = FolderMosaicService.shared.cached(mosaicKey)
+            let image = hit ?? tile
+            let drawnSide = hit != nil ? side : tileDrawnSide
             Color.clear
                 .frame(maxWidth: .infinity)
                 .aspectRatio(1, contentMode: .fit)
                 .overlay {
                     if let image {
-                        // The bitmap carries `Style.gridTile.margin` of shadow on each side.
+                        // The bitmap carries `Style.gridTile.margin` of shadow on
+                        // each side, at the side it was drawn for.
                         Image(uiImage: image)
                             .resizable()
-                            .padding(-FolderMosaicService.Style.gridTile.margin)
+                            .padding(-FolderMosaicService.Style.gridTile.margin * side / max(drawnSide, 1))
                             .transition(.opacity)
+                            // Decoration: the shadow runs past the tile and
+                            // would widen the link's frame into its neighbours.
+                            .accessibilityHidden(true)
                     } else {
                         RoundedRectangle(cornerRadius: FolderMosaicService.Style.gridTile.cornerRadius, style: .continuous)
                             .fill(AppTheme.surface)
@@ -176,6 +186,7 @@ private struct FolderGridCell: View {
                     let key = mosaicKey
                     if let hit = FolderMosaicService.shared.cached(key) {
                         tile = hit
+                        tileDrawnSide = side
                         return
                     }
                     let cover = await FolderCoverArtService.shared.cover(for: folder.dirURL)
@@ -185,7 +196,7 @@ private struct FolderGridCell: View {
                         sidePoints: side, scale: displayScale
                     )
                     guard !Task.isCancelled, let made else { return }
-                    withAnimation(LumiMotion.glide(0.22)) { tile = made }
+                    withAnimation(LumiMotion.glide(0.22)) { tile = made; tileDrawnSide = side }
                 }
 
             VStack(alignment: .leading, spacing: 2) {
