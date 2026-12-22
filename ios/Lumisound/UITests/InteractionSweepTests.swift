@@ -305,9 +305,15 @@ class SweepCase: XCTestCase {
         let after = labels(afterNodes)
 
         if n.type == .switch {
-            let now = afterNodes.first { $0.type == .switch && abs($0.frame.midY - n.frame.midY) < 8 && $0.label == n.label }
-            guard let now, now.value != n.value else {
-                record("toggle", "the switch “\(n.name)” didn't change", at: step, nodes: [n])
+            var flipped = afterNodes.first { $0.type == .switch && abs($0.frame.midY - n.frame.midY) < 8 && $0.label == n.label }
+            if flipped == nil || flipped?.value == n.value {
+                // Once more before calling it: the first press on a page that
+                // just opened is sometimes lost while it settles on CI.
+                tap(n); sleep(2)
+                flipped = nodes().first { $0.type == .switch && abs($0.frame.midY - n.frame.midY) < 8 && $0.label == n.label }
+            }
+            guard let now = flipped, now.value != n.value else {
+                record("toggle", "the switch “\(n.name)” didn't change (pressed twice)", at: step, nodes: [n])
                 return
             }
             tap(n)
@@ -515,6 +521,9 @@ class SweepCase: XCTestCase {
         }
         start()
         openStep("settings.account")  // the card with your name at the top of Settings
+        // Log Out sits in the Account page's Security section.
+        let security = app.buttons.matching(NSPredicate(format: "label ==[c] 'Security'")).firstMatch
+        if security.waitForExistence(timeout: 10) { security.tap(); sleep(2) }
         let logOut = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Log Out'")).firstMatch
         for _ in 0..<8 where !(logOut.exists && logOut.isHittable) { app.swipeUp(); sleep(1) }
         guard logOut.exists, logOut.isHittable else {

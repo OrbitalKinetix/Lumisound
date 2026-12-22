@@ -192,3 +192,26 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   [ ] Recheck the island and Lock Screen on the next playback run.
 - "back in the app" shot was still blurred (privacy blur while returning): shot taken
   too early; recheck.
+
+## Tabs sweep 51000835681 (2026-12-22, bc62fe5d) — triage
+- Account showed "Session expired. Please sign in again." while signed in: REAL. A
+  request sent before a new sign-in got a 401; the session correctly stayed, but the
+  error still landed in the Library sync row. Fixed: core `unauthorized_retry_with_current`
+  + the request is sent once more with the current token.
+- Lumi Pure / True-peak "didn't change": the first presses on the page just opened, the
+  next two switches flipped and back fine. Sweep now presses a switch twice before
+  reporting. [ ] Recheck.
+- Playing "photo.fill" dead: pressing the mode already shown. App fix: the Artwork /
+  Lyrics buttons now have names and the selected trait (VoiceOver), so the sweep skips it.
+- Playing "Artwork style: Prism Bloom" dead: noise (lyrics mode, pressed before it, hides
+  the chip).
+- Profile "Week/Month/Year/All overlaps –": accessibility frames of the stat dashes; the
+  screenshot shows no overlap. Noise. (Stats read "–" for the month: test account has no
+  plays logged this month on the server yet.)
+- Settings "Settings overlaps 20 members": content scrolled under the iOS 26 soft edge
+  of the bar. Noise. "Join the server" opened Safari (left the app): not dead.
+- Cloud "SoundCloud" dead: switched to SoundCloud whose trending is empty like YouTube's
+  (same text). Noise.
+- Sign out "couldn't reach Log Out": Log Out lives in Account → Security. Sweep now opens
+  Security first.
+- Toolbox / Sound Options tests hit the Intel query timeout before pressing anything.

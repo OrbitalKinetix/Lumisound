@@ -41,9 +41,34 @@ pub fn unauthorized_ends_session(
     }
 }
 
+/// Whether a request that got a 401 should be sent once more with the token
+/// held now: it went out with another (older, or none) and a session has
+/// started since, so the 401 says nothing about that session. Without this
+/// the caller showed "Session expired" while still signed in.
+#[uniffi::export]
+pub fn unauthorized_retry_with_current(sent_token: Option<String>, current_token: Option<String>) -> bool {
+    let sent = sent_token.filter(|t| !t.is_empty());
+    match current_token.filter(|t| !t.is_empty()) {
+        Some(current) => sent.as_deref() != Some(current.as_str()),
+        None => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retries_only_when_a_newer_token_is_held() {
+        let t = |s: &str| Some(s.to_string());
+        assert!(unauthorized_retry_with_current(t("old"), t("new")));
+        assert!(unauthorized_retry_with_current(None, t("new")));
+        assert!(unauthorized_retry_with_current(t(""), t("new")));
+        assert!(!unauthorized_retry_with_current(t("same"), t("same")));
+        assert!(!unauthorized_retry_with_current(t("old"), None));
+        assert!(!unauthorized_retry_with_current(t("old"), t("")));
+        assert!(!unauthorized_retry_with_current(None, None));
+    }
 
     fn t(s: &str) -> Option<String> {
         Some(s.to_string())

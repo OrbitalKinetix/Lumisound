@@ -128,6 +128,12 @@ extension AccountService {
                                            sentToken: sentToken, currentToken: token,
                                            credentialsReadable: UIApplication.shared.isProtectedDataAvailable) {
                     handleUnauthorized()
+                } else if unauthorizedRetryWithCurrent(sentToken: sentToken, currentToken: token) {
+                    // Sent before the sign-in that's current now: once more
+                    // with its token (the server turned this one away, so
+                    // nothing was applied twice).
+                    return try await _makeRequest(path, method: method, bodyData: bodyData,
+                                                  timeout: timeout, maxAttempts: maxAttempts)
                 }
                 throw AccountError(statusCode: 401, message: "Session expired. Please sign in again.")
             case let .Http(status, message):

@@ -101,6 +101,9 @@ extension NowPlayingView {
                         }
                 }
                 .buttonStyle(.plain)
+                // Read as "Artwork, selected" rather than the symbol's name.
+                .accessibilityLabel(mode.label)
+                .accessibilityAddTraits(displayMode == mode ? .isSelected : [])
             }
         }
         .padding(3)
