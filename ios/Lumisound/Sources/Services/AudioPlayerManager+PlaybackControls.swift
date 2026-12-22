@@ -404,10 +404,12 @@ extension AudioPlayerManager {
     func skipToPrevious() {
         guard !queue.isEmpty else { return }
         if position > 4 {
+            appLog("Skip previous: restart \"\(currentSong?.displayName ?? "?")\" from \(Int(position))s", category: "audio")
             seek(to: 0)
             return
         }
         currentIndex = max(currentIndex - 1, 0)
+        appLog("Skip previous → \"\(queue[currentIndex].displayName)\"", category: "audio")
         currentSong = queue[currentIndex]
         gaplessScheduled = false
         pendingNextIndex = nil

@@ -265,3 +265,15 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   overlap (accessibility frames incl. the expand chevron; page 2/3 tiles scrolled under
   the pinned header). Noise.
 - Songs "shuffle changed nothing": [ ] still to recheck (select mode left on).
+
+## Playback run 51047400254 (2026-12-22, 88af45ce) — signed build
+- "Sign to Run Locally" build worked (no fallback); "App Group unavailable" is gone and the
+  Live Activity now lived 3+ minutes (started 12:34:03, dismissed_by_system 12:37:26 once
+  the app was in the background).
+- Dynamic Island expanded shows an EMPTY black island; no compact pill on the Home Screen;
+  no card on the Lock Screen. No crash report for LumisoundWidget (the workflow collects
+  Lumisound*). The extension doesn't draw on the Intel simulator. [ ] Confirm on a device;
+  if it draws there, mark the island/Lock Screen checks informational on Intel CI.
+- Previous: "no change (7s -> 7s)"; the app logs nothing for Previous, so the restart and
+  a dead press look the same here. Added "Skip previous" log lines (restart / back) to
+  settle it next run. [ ] Recheck in the app log.
