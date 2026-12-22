@@ -313,3 +313,9 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   remain (extension draws nothing on the Intel simulator; asked the user about devices).
 - Library: Home/Playlists/Songs hit the Intel query timeouts; Folders 16% frame overlap
   is noise (as before).
+
+## Live Activity on CI (decided 2026-12-22)
+- The user confirmed the Live Activity shows on the Lock Screen of their iPhone (they have
+  no Dynamic Island device). On CI's Intel simulator it starts but is never drawn, so the
+  playback check now writes "not drawn" to the report's `notes` instead of a finding. If a
+  card does show, the Next / Pause / resume checks on it still count as findings.
