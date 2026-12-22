@@ -227,3 +227,14 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
 - Previous double tap: faster than the restart lands (position still > 4 s), so it
   restarted twice; the app never logged a Previous. Now one press, passing if it goes
   back a track or restarts the current one (position lower than just before).
+
+## Toolbox run 51027630249 (2026-12-22, 0c5b991b) — first full set, passed
+- All 21 tool screens captured (30 shots). Toolbox, Download Center, Saved Queues,
+  Vault, Tag Editor, Flow Sort, Playlist History, Party, Tracklist, Offload, Radar,
+  EQ Studio, LumiBoost 2.0, Engine, Download Settings, Close friends, Sync Center: fine.
+- Lumisound Audio (conversion) and Sound Options: the first shot was Now Playing (sheet
+  not up yet after 5 s; the scrolled shot shows them). Wait raised to 10 s.
+- Filter Library still "Reading your library…" at the shot: slow on Intel (noise).
+- Explore "Couldn't load": charts come straight from YouTube Music on the device; GitHub's
+  data-centre Macs are likely refused. Not a revamp screen. [ ] Check on a device; a
+  "Try again" button on that empty state would help.

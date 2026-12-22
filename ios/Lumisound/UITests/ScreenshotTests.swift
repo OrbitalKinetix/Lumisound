@@ -273,8 +273,10 @@ final class ScreenshotTests: XCTestCase {
             app.launchArguments = ["-LumisoundScreenshotMode", "-LumisoundCalmMotion", "-selected_tab", "1", "-LumisoundScreenshotTool", page]
             app.launch()
             continueWithoutAccount()
-            // The sheet opens 1.5 s after the launch screen goes.
-            sleep(5)
+            // The sheet opens 1.5 s after the launch screen goes; heavier
+            // pages (Lumisound Audio, Sound Options) took longer than 5 s on
+            // Intel CI and were shot before they showed.
+            sleep(10)
             snap("\(50 + i)-tool-\(page)")
             if ["toolbox", "conversion", "downloads", "eqstudio", "boost2", "engine", "dlsettings", "soundoptions", "synccenter"].contains(page) {
                 app.swipeUp()
