@@ -246,3 +246,22 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
 - Profile "Your listening" showed "–": the server has the numbers (97 plays this month),
   the card loads when scrolled into view and the shot came 2 s later. Card now shows "…"
   while loading (so a failure is distinguishable) and the shot waits 10 s. [ ] Recheck.
+
+## Library sweep 51033442473 (2026-12-22, a189235d) — one REAL crash
+- CRASH (open): EXC_BAD_ACCESS 7 s after a launch (11:40:20), main thread:
+  AudioPlayerManager.init → configureEqualizer → AVAudioUnitEQFilterParameters
+  setFilterType → AUInterfaceBaseV3::SetParameter (null parameter tree, AUAudioUnitV2Bridge).
+  1 crash in ~10 runs today (none in the other 8). All engine observers are main-queue, so
+  no race found in our code; may be an Intel-simulator AU bug. Not fixed: needs a look
+  at device crash reports before changing launch audio setup. [ ] Investigate; option:
+  build the legacy AVAudioEngine graph (EQ included) only when it is first used, since
+  playback goes through the Rust engine.
+- After that crash the app was back without screenshot mode (Lumen edition, its welcome
+  sheet and the account prompt): the 37 Home "overlap" findings and "Sheet Grabber, no
+  way back" are all that sheet. Noise from the crash.
+- Home Quick Access showed Late Night Drive / Focus Flow twice: copies made at 10:09 by
+  runs still on the old seeding code; removed again (server has one of each).
+- Folders "overlap" 16% between tiles and with the chip bar: the screenshots show no
+  overlap (accessibility frames incl. the expand chevron; page 2/3 tiles scrolled under
+  the pinned header). Noise.
+- Songs "shuffle changed nothing": [ ] still to recheck (select mode left on).
