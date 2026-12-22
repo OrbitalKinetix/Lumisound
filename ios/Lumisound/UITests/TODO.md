@@ -215,3 +215,15 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
 - Sign out "couldn't reach Log Out": Log Out lives in Account → Security. Sweep now opens
   Security first.
 - Toolbox / Sound Options tests hit the Intel query timeout before pressing anything.
+
+## Playback run 51033773274 (2026-12-22, a5779cd8) — rerun with ad-hoc signing
+- Ad-hoc signing worked (app + widget + share extension signed with the App Group), but
+  the app still logged "App Group folder unavailable" and the system dismissed every Live
+  Activity (dismissed_by_system 2): the simulator grants only entitlements linked into the
+  binary at build time. Workflow now builds "Sign to Run Locally" (CODE_SIGN_IDENTITY=-)
+  and falls back to unsigned if that fails. [ ] Recheck island + Lock Screen.
+- Island/Lock Screen also looked for the whole Now Playing label ("…, Lumisound Audio
+  Engine, MP3"): now only the title.
+- Previous double tap: faster than the restart lands (position still > 4 s), so it
+  restarted twice; the app never logged a Previous. Now one press, passing if it goes
+  back a track or restarts the current one (position lower than just before).

@@ -192,13 +192,24 @@ jobs:
         working-directory: ios
         run: |
           set -o pipefail
-          xcodebuild build-for-testing \
-            -project Lumisound.xcodeproj \
-            -scheme LumisoundScreenshots \
-            -configuration Debug \
-            -destination "generic/platform=iOS Simulator" \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/build.log" | grep -E "error:|warning: .*ScreenshotMode|BUILD|TEST BUILD" || true
+          build() {
+            xcodebuild build-for-testing \
+              -project Lumisound.xcodeproj \
+              -scheme LumisoundScreenshots \
+              -configuration Debug \
+              -destination "generic/platform=iOS Simulator" \
+              -derivedDataPath build \
+              "$@" 2>&1 | tee "$RUNNER_TEMP/build.log" | grep -E "error:|warning: .*ScreenshotMode|BUILD|TEST BUILD" || true
+          }
+          # "Sign to Run Locally": the simulator only grants entitlements Xcode
+          # links into the binary, so an unsigned build had no App Group and
+          # the system dismissed every Live Activity. Falls back to unsigned.
+          build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGNING_REQUIRED=NO
+          if ! grep -q "TEST BUILD SUCCEEDED" "$RUNNER_TEMP/build.log"; then
+            echo "::warning::Locally signed simulator build failed; building unsigned (no App Group, so no Live Activity)."
+            grep -E "error:" "$RUNNER_TEMP/build.log" | sort -u | head -20
+            build CODE_SIGNING_ALLOWED=NO
+          fi
           if ! grep -q "TEST BUILD SUCCEEDED" "$RUNNER_TEMP/build.log"; then
             grep -E "error:" -A3 "$RUNNER_TEMP/build.log" | head -80
             tail -60 "$RUNNER_TEMP/build.log"

@@ -653,13 +653,20 @@ extension SweepCase {
         let afterNext = nowTitle()
         presses.append(["label": "Next", "step": "skip", "result": "\(before) -> \(afterNext)"])
         if afterNext == before { record("playback", "Next didn't change the track", at: "skip") }
-        // Previous restarts a track that's past its first seconds, so press
-        // twice, as one double tap: two separate taps are seconds apart on
-        // CI (each re-reads the screen), long enough to restart it again.
-        el("np.previous").doubleTap(); sleep(3)
+        // Previous restarts a track that's past its first 4 s and goes back
+        // only before that. Taps are seconds apart on CI and a double tap is
+        // faster than the restart lands, so either outcome is a pass:
+        // back a track, or the same track from (near) the start.
+        let beforePrev = position() ?? -1
+        el("np.previous").tap(); sleep(2)
         let afterPrev = nowTitle()
-        presses.append(["label": "Previous ×2", "step": "skip", "result": afterPrev])
-        if afterPrev == afterNext { record("playback", "Previous didn't go back a track", at: "skip") }
+        let prevPos = position() ?? -1
+        let wentBack = afterPrev != afterNext
+        // Earlier in the track than just before the press (reads take seconds here).
+        let restarted = !wentBack && prevPos >= 0 && beforePrev >= 0 && prevPos < beforePrev
+        presses.append(["label": "Previous", "step": "skip",
+                        "result": wentBack ? "back to \(afterPrev)" : restarted ? "restarted (\(beforePrev)s -> \(prevPos)s)" : "no change (\(beforePrev)s -> \(prevPos)s)"])
+        if !wentBack && !restarted { record("playback", "Previous neither went back nor restarted the track (\(prevPos)s)", at: "skip") }
         shot("after skips")
 
         // 4. Shuffle and repeat: on, then back to how they were.
@@ -687,7 +694,9 @@ extension SweepCase {
         }
 
         // 6. The Live Activity: Dynamic Island, then the Lock Screen and its buttons.
-        let song = nowTitle()
+        // Just the title: Now Playing's label also carries the artist, engine
+        // and format, which the Live Activity doesn't show.
+        let song = title(prefix: nowTitle())
         XCUIDevice.shared.press(.home)
         sleep(3)
         shot("home screen, Dynamic Island")
