@@ -234,7 +234,7 @@ jobs:
             albums)  ONLY_TESTING="LumisoundUITests/ScreenshotTests/testCaptureAlbumAndNowPlayingScreens" ;;
             library) ONLY_TESTING="LumisoundUITests/ScreenshotTests/testCaptureLibraryAndQueueScreens" ;;
             toolbox) ONLY_TESTING="LumisoundUITests/ScreenshotTests/testCaptureToolboxScreens" ;;
-            revamp)  ONLY_TESTING="LumisoundUITests/ScreenshotTests/testCaptureRevampScreens" ;;
+            revamp)  ONLY_TESTING="LumisoundUITests/ScreenshotTests/testRevamp1Home -only-testing:LumisoundUITests/ScreenshotTests/testRevamp2Songs -only-testing:LumisoundUITests/ScreenshotTests/testRevamp3Artists -only-testing:LumisoundUITests/ScreenshotTests/testRevamp4Folders -only-testing:LumisoundUITests/ScreenshotTests/testRevamp5Profile" ;;
             sweep-library) ONLY_TESTING="LumisoundUITests/SweepLibraryTests" ;;
             sweep-tabs)    ONLY_TESTING="LumisoundUITests/SweepTabsTests" ;;
             sweep-all)     ONLY_TESTING="LumisoundUITests/SweepLibraryTests -only-testing:LumisoundUITests/SweepTabsTests" ;;

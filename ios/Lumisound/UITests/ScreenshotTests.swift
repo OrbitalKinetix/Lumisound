@@ -69,16 +69,27 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
-    /// The screens redone on 2026-12-21: Home (hero, quick actions, shortcuts),
-    /// Songs and Artists (header cards, A–Z, top artists), the Profile tab, and
-    /// the centred quick menu on Library. Workflow input `tests: revamp`.
-    func testCaptureRevampScreens() {
-        // Signed in as the test account (when the workflow passes it), so the
-        // Profile shots show a real profile; ScreenshotMode signs it in.
+    // The screens redone on 2026-12-21: Home (hero, quick actions, shortcuts),
+    // Songs and Artists (header cards, A–Z, top artists), the Profile tab, and
+    // the centred quick menu on Library. Workflow input `tests: revamp`.
+    //
+    // One test per screen: on a slow simulator one accessibility query can
+    // time out ("Failed to get matching snapshots"), which ends that test
+    // whatever continueAfterFailure says; this way it costs one screen, not
+    // every shot after it. Tests run in name order, so Home seeds the library
+    // the others reuse.
+
+    /// Signed in as the test account (when the workflow passes it), so the
+    /// Profile shots show a real profile; ScreenshotMode signs it in.
+    private func useTestAccount() {
         let env = ProcessInfo.processInfo.environment
         for key in ["LUMI_TEST_USER", "LUMI_TEST_PASSWORD"] {
             if let v = env[key], !v.isEmpty { app.launchEnvironment[key] = v }
         }
+    }
+
+    func testRevamp1Home() {
+        useTestAccount()
         seedDemoLibrary()
         relaunch(libraryTab: "Home")
         sleep(3)
@@ -88,7 +99,10 @@ final class ScreenshotTests: XCTestCase {
             sleep(3)
             snap("6\(i)-home-\(i + 1)")
         }
+    }
 
+    func testRevamp2Songs() {
+        useTestAccount()
         relaunch(libraryTab: "Songs")
         sleep(3)
         snap("64-songs")
@@ -105,7 +119,10 @@ final class ScreenshotTests: XCTestCase {
             let list = app.buttons.matching(NSPredicate(format: "label == %@", "List")).firstMatch
             if list.exists, list.isHittable { list.tap(); sleep(1) }
         }
+    }
 
+    func testRevamp3Artists() {
+        useTestAccount()
         relaunch(libraryTab: "Artists")
         sleep(3)
         snap("67-artists")
@@ -115,11 +132,17 @@ final class ScreenshotTests: XCTestCase {
         app.swipeUp()
         sleep(2)
         snap("69-artists-scrolled-2")
+    }
 
+    func testRevamp4Folders() {
+        useTestAccount()
         relaunch(libraryTab: "Folders")
         sleep(2)
         snap("70-folders-quick-menu")
+    }
 
+    func testRevamp5Profile() {
+        useTestAccount()
         relaunch(libraryTab: nil, mainTab: 5)
         sleep(4)
         snap("71-profile")
