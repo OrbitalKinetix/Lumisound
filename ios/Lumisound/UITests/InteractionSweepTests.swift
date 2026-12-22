@@ -625,7 +625,7 @@ extension SweepCase {
             finish(); return
         }
         if npPP.label == "Play" { npPP.tap() }
-        let started = waitUntil(10) { npPP.label == "Pause" }
+        let started = waitUntil(20) { npPP.label == "Pause" }  // main-thread stalls of 1-2 s on Intel CI
         presses.append(["label": "Play", "step": "start", "result": started ? "playing" : "not playing"])
         if !started { record("playback", "Play didn't start playback", at: "start") }
         let first = nowTitle()

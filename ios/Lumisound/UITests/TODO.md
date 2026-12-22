@@ -319,3 +319,12 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   no Dynamic Island device). On CI's Intel simulator it starts but is never drawn, so the
   playback check now writes "not drawn" to the report's `notes` instead of a finding. If a
   card does show, the Next / Pause / resume checks on it still count as findings.
+
+## Playback run 51079735811 (2026-12-22, 413c84b2) — passed
+- Live Activity now reported as two notes (not drawn on the CI simulator), no findings.
+- Previous: restarted (55s -> 5s). Next, Pause, shuffle, repeat, seek-to-end all fine.
+- "Play didn't start playback": it did (position 19s -> 79s); the Pause label came after
+  the 10 s wait during 1-2 s main-thread stalls. Only the Lumisound engine loaded tracks
+  (no system-engine graph built). Wait raised to 20 s.
+- Library sweep: refused by GitHub 4× (Intel capacity: 3 jobs at a time); started again
+  once the playback run freed a Mac (51099711874).
