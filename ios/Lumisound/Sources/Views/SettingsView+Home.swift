@@ -178,6 +178,7 @@ extension SettingsView {
                                            detail: tileDetail(page), badge: tileBadge(page))
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityIdentifier("settings.room.\(page.rawValue)")
                             }
                         }
                         Text("Lumisound \(updater.currentVersion)")
@@ -308,6 +309,7 @@ extension SettingsView {
                 .background(LKCardBackground(tint: AppTheme.dynamicAccent))
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.account")
         } else {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Sign in to sync playlists, favorites and listening history across devices.")

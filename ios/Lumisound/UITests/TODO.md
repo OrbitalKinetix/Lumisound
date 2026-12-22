@@ -13,3 +13,20 @@
   simulator one query timed out on Songs ("Failed to get matching snapshots"), which ends
   the test regardless of continueAfterFailure and lost every later shot. Home seeds the
   library; the rest reuse it (tests run in name order). All sign in as the test account.
+
+## Sweep run 50902622114 (2026-12-22, Intel, signed in) — triage and fixes
+41 findings over 7 screens; Home, Songs, Artists, Albums, Folders, Playlists, Playing and
+Settings never wrote a report (slow Intel simulator: a UI query timeout ends a test).
+- Fixed in the sweep: reports are now rewritten after every shot (`complete: false` until
+  the end, shown as "stopped early"); file names drop `:` etc. (the artifact upload failed on
+  "Now: Speaker"); switches are pressed at the control, not the row centre (all 6 "toggle
+  didn't change"); no overlap check while a menu is open; skip/previous/repeat/shuffle count
+  as in-place; no "back" after a destructive item (Clear Queue, Trash); iOS's "Close list"
+  isn't a menu item; Sign Out opens `settings.account`; Toolbox opens by launch argument.
+- Fixed in the app: `LKSegmented` segments take taps over the whole segment (`contentShape`);
+  Settings room tiles and the account card got identifiers.
+- Recheck next run: "Your ears" Smaller/Larger head and the EQ Studio row read as dead
+  (both near the bottom of page 2); "Settings" title over the community card when scrolled
+  (iOS 26 scroll-edge effect, likely fine); YT Music/SoundCloud chips identical when empty.
+- Segment pickers the sweep changes aren't set back (8D Pro was left on 8 bars); harmless on
+  the fresh simulator each run, but worth restoring the first option later.

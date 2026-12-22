@@ -35,13 +35,15 @@ class SweepCase: XCTestCase {
     private var shapeCount: [String: Int] = [:]
     private var shotCount = 0
 
-    private static let destructive = ["delete", "remove", "log out", "sign out", "erase", "reset", "clear", "unfollow", "block", "report"]
+    private static let destructive = ["delete", "remove", "trash", "log out", "sign out", "erase", "reset", "clear", "unfollow", "block", "report"]
     private static let errorWords = ["couldn't load", "could not load", "something went wrong", "failed to", "error:"]
     private static let dismissLabels = ["Done", "Cancel", "Close", "Back", "Not Now", "OK", "Dismiss"]
     /// Never pressed in the walk: Log Out has its own last test, and deleting the test
     /// account would break every later run.
     private static let neverPress = ["delete account", "delete my account", "log out", "sign out"]
     private static let pressTypes: Set<XCUIElement.ElementType> = [.button, .cell, .link, .switch]
+    /// Playback transport: changes what's playing where it is.
+    private static let inPlace = ["forward.fill", "backward.fill", "repeat", "shuffle", "next track", "previous track"]
 
     override func setUp() {
         continueAfterFailure = true
@@ -137,10 +139,33 @@ class SweepCase: XCTestCase {
         if let dir = ProcessInfo.processInfo.environment["SWEEP_DIR"], !dir.isEmpty {
             let folder = URL(fileURLWithPath: dir, isDirectory: true)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let file = a.name!.replacingOccurrences(of: "/", with: "-")
-            try? s.pngRepresentation.write(to: folder.appendingPathComponent("\(file).png"))
+            try? s.pngRepresentation.write(to: folder.appendingPathComponent("\(Self.fileSafe(a.name!)).png"))
         }
         shotCount += 1
+        _ = writeReport(complete: false)
+    }
+
+    /// File names come from on-screen labels; GitHub artifacts refuse `:` and
+    /// friends (a run's upload failed on "Now: Speaker"), so keep it plain.
+    static func fileSafe(_ name: String) -> String {
+        let bad = CharacterSet(charactersIn: "/\\:*?\"<>|\r\n\t")
+        let cleaned = name.unicodeScalars.map { bad.contains($0) ? "-" : String($0) }.joined()
+        return String(cleaned.prefix(120))
+    }
+
+    /// The report so far, rewritten after every finding: a test that a slow
+    /// simulator ends early (a UI query timing out ends it outright) still
+    /// leaves what it found. `complete` is set by `finish()`.
+    private func writeReport(complete: Bool) -> Data? {
+        let report: [String: Any] = ["screen": screen, "signedIn": signedIn, "findings": findings,
+                                     "presses": presses, "complete": complete]
+        guard let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) else { return nil }
+        if let dir = ProcessInfo.processInfo.environment["SWEEP_DIR"], !dir.isEmpty {
+            let folder = URL(fileURLWithPath: dir, isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? data.write(to: folder.appendingPathComponent("\(screen) sweep.json"))
+        }
+        return data
     }
 
     private func record(_ kind: String, _ message: String, at step: String, nodes extra: [Node] = [], dedupe: String? = nil) {
@@ -152,6 +177,7 @@ class SweepCase: XCTestCase {
         findings.append(["kind": kind, "message": message, "step": step,
                          "shot": String(format: "%@ %03d %@", screen, shotCount - 1, shotName),
                          "nodes": extra.map(\.json)])
+        _ = writeReport(complete: false)
         if kind == "crash" || kind == "back" || kind == "error" {
             XCTFail("\(screen): \(message) (\(step))")
         }
@@ -196,8 +222,12 @@ class SweepCase: XCTestCase {
     // MARK: - Pressing
 
     private func tap(_ n: Node) {
+        // A SwiftUI Toggle with a label is one switch element as wide as its
+        // row, and its label doesn't flip it: press the control at the
+        // trailing edge, as a finger would (the centre read as "didn't change").
+        let x = n.type == .switch ? max(n.frame.midX, n.frame.maxX - 28) : n.frame.midX
         app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: n.frame.midX, dy: n.frame.midY)).tap()
+            .withOffset(CGVector(dx: x, dy: n.frame.midY)).tap()
     }
 
     private func tap(_ p: CGPoint) {
@@ -290,12 +320,15 @@ class SweepCase: XCTestCase {
         let fresh = after.subtracting(before)
         let overlay = jaccard(before, after) >= 0.35
         shot("\(overlay ? "menu" : "opened") \(n.name.prefix(40))")
-        check(afterNodes, at: "\(step), after pressing \(n.name)")
+        // A menu covers the screen under it by design: overlap is only
+        // checked on whole screens (the Cloud/Friends menus read as overlaps).
+        if !overlay { check(afterNodes, at: "\(step), after pressing \(n.name)") }
 
         if overlay, (1...14).contains(fresh.count) {
             let items = afterNodes.filter { ($0.type == .button || $0.type == .menuItem) && fresh.contains("\($0.label)|\($0.value)") && $0.enabled }
             if !items.isEmpty, items.count == fresh.count || items.count >= 2 {
-                walkMenu(of: n, items: items.map(\.label), before: before, at: step)
+                // "Close list" is iOS's own dismiss element on an open menu.
+                walkMenu(of: n, items: items.map(\.label).filter { $0 != "Close list" }, before: before, at: step)
                 return
             }
             // Changed in place (a label, a chip, a counter): press again to undo when it reads like a toggle.
@@ -304,6 +337,12 @@ class SweepCase: XCTestCase {
             return
         }
 
+        // Skip, previous and repeat change the queue in place (the whole list
+        // shifts, so it reads like a new screen); nothing to go back from.
+        if Self.inPlace.contains(where: { n.name.lowercased().hasPrefix($0) }) {
+            presses.append(["label": n.name, "step": step, "result": "changed in place"])
+            return
+        }
         let how = comeBack(to: before)
         presses.append(["label": n.name, "step": step, "result": how.map { "opened, back by \($0)" } ?? "opened, no way back"])
         if how == nil {
@@ -349,7 +388,11 @@ class SweepCase: XCTestCase {
                 presses.append(["label": what, "step": step, "result": jaccard(before, labels(ns)) >= 0.5 ? "applied" : "opened"])
             }
             if comeBack(to: before) == nil {
-                record("back", "nothing brought \(screen) back after “\(what)”", at: step, dedupe: what)
+                // Clear Queue and the like remove what was there: the screen
+                // can't look the same again, and that's not a lost Back.
+                if !isDestructive(item) {
+                    record("back", "nothing brought \(screen) back after “\(what)”", at: step, dedupe: what)
+                }
                 relaunch()
             }
         }
@@ -427,17 +470,11 @@ class SweepCase: XCTestCase {
     }
 
     private func finish() {
-        let report: [String: Any] = ["screen": screen, "signedIn": signedIn, "findings": findings, "presses": presses]
-        if let data = try? JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]) {
+        if let data = writeReport(complete: true) {
             let a = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
             a.name = "\(screen) sweep.json"
             a.lifetime = .keepAlways
             add(a)
-            if let dir = ProcessInfo.processInfo.environment["SWEEP_DIR"], !dir.isEmpty {
-                let folder = URL(fileURLWithPath: dir, isDirectory: true)
-                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try? data.write(to: folder.appendingPathComponent("\(screen) sweep.json"))
-            }
         }
         app.terminate()
     }
@@ -454,7 +491,7 @@ class SweepCase: XCTestCase {
             return
         }
         start()
-        openStep("Account")
+        openStep("settings.account")  // the card with your name at the top of Settings
         let logOut = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Log Out'")).firstMatch
         for _ in 0..<8 where !(logOut.exists && logOut.isHittable) { app.swipeUp(); sleep(1) }
         guard logOut.exists, logOut.isHittable else {
@@ -508,7 +545,8 @@ final class SweepTabsTests: SweepCase {
     func testProfile() { sweep("profile", args: ["-selected_tab", "5"], pages: 6) }
     func testSettings() { sweep("settings", args: ["-selected_tab", "6"], pages: 6) }
     func testSoundOptions() { sweep("advanced sound", args: ["-selected_tab", "0", "-LumisoundScreenshotTool", "soundoptions"], pages: 6) }
-    func testToolbox() { sweep("toolbox", args: ["-selected_tab", "6"], pages: 6, open: ["Toolbox"]) }
+    // Opened straight (as Advanced Sound is): it lives under Settings › Library.
+    func testToolbox() { sweep("toolbox", args: ["-selected_tab", "0", "-LumisoundScreenshotTool", "toolbox"], pages: 6) }
     /// Tests run in name order: this one is last on purpose.
     func testZzSignOutLast() { sweepSignOut() }
 }

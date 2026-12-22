@@ -508,6 +508,9 @@ struct LKSegmented<Value: Hashable>: View {
                         .background {
                             if on { Capsule().fill(tint) }
                         }
+                        // The whole segment, not just its text: an unselected
+                        // one has no background, so its padding didn't take taps.
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? .isSelected : [])

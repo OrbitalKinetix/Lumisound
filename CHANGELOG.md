@@ -115,6 +115,7 @@ back to the commit titles, so write them here.
 - [RPC] "Update available" notices now link to the download on the Xenus apps site, and keep working when the GitHub repository is private.
 
 ### Fixed
+- [iOS] Choice pickers (like Your ears in Advanced Sound) now respond to a tap anywhere on an option, not just on its text.
 - [iOS] Signing in no longer gets undone a moment later by an older request that was still finishing ("Your session expired" right after logging in).
 - [iOS] Songs no longer opens empty when Lumisound starts on it while your library is still loading.
 - [iOS] EQ Studio and the basic Equalizer no longer play at the same time (they stacked). Turning EQ Studio off brings the basic one back.

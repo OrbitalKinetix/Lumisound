@@ -338,7 +338,10 @@ jobs:
               r = json.load(open(f))
               fs = r.get("findings", [])
               total += len(fs)
-              print(f"### {r['screen']} — {len(fs)} finding(s), {len(r.get('presses', []))} presses, signed in: {r.get('signedIn')}")
+              # Reports are rewritten as the sweep goes; `complete` false means
+              # the test ended early (often a UI query timing out).
+              stopped = "" if r.get("complete", True) else " — **stopped early**"
+              print(f"### {r['screen']} — {len(fs)} finding(s), {len(r.get('presses', []))} presses, signed in: {r.get('signedIn')}{stopped}")
               for x in fs:
                   print(f"- **{x['kind']}** {x['message']} _({x['step']})_")
               print()
