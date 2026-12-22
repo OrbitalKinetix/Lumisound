@@ -56,3 +56,17 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   `LumiMotion.fps` to 2 under screenshot mode; the playback check also waits for
   Shuffle All to be hittable (cover gone) before tapping.
 - [ ] Rerun sweep-playback and check the Dynamic Island / Lock Screen shots.
+
+## Revamp run 50935392399 (2026-12-22) — Profile "isn't available"
+- Songs, Artists, Folders shots look right (quick menu centred at the top). Home and the
+  first Songs attempt timed out on queries (calm-motion fix above should cover them).
+- Profile showed "This profile isn't available.": the app's own logs (ios_app_logs) had
+  every request for the test account failing "Session expired" with no bridge-side
+  rejections. Cause: unsigned simulator builds can't write the Keychain, so the token
+  vanished, the cached account still looked signed in, and `signInTestAccount` skipped
+  because `isLoggedIn` was true. Fixed: in-memory token fallback in KeychainTokenStore,
+  core ends a tokenless session on 401, and the test signs in again when the token is
+  missing.
+- Parallel runs share the test account; signing in doesn't revoke other sessions
+  (checked the bridge), so concurrent runs are fine.
+- [ ] Rerun revamp screenshots and check Home + Profile.

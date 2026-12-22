@@ -118,6 +118,7 @@ back to the commit titles, so write them here.
 ### Fixed
 - [iOS] Choice pickers (like Your ears in Advanced Sound) now respond to a tap anywhere on an option, not just on its text.
 - [iOS] Signing in no longer gets undone a moment later by an older request that was still finishing ("Your session expired" right after logging in).
+- [iOS] If your saved sign-in can't be read, Lumisound no longer looks signed in while your profile, friends and sync quietly fail ("This profile isn't available"); it asks you to sign in again. A sign-in the device can't save now still lasts until you close the app.
 - [iOS] Songs no longer opens empty when Lumisound starts on it while your library is still loading.
 - [iOS] EQ Studio and the basic Equalizer no longer play at the same time (they stacked). Turning EQ Studio off brings the basic one back.
 - [iOS] LumiBoost 2.0 and the Now Playing LumiBoost slider are one setting: they no longer keep two different amounts, and the hearing-dose limit holds back both.

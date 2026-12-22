@@ -49,7 +49,11 @@ enum ScreenshotMode {
     static func signInTestAccount(_ account: AccountService) async {
         let env = ProcessInfo.processInfo.environment
         guard isActive, let user = env["LUMI_TEST_USER"], let pass = env["LUMI_TEST_PASSWORD"],
-              !user.isEmpty, !pass.isEmpty, !account.isLoggedIn else { return }
+              !user.isEmpty, !pass.isEmpty else { return }
+        // Signed in with a usable token already. An unsigned simulator build
+        // can't keep the token in the Keychain between launches, so a cached
+        // account with no token signs in again.
+        if account.isLoggedIn, account.token != nil { return }
         await account.login(username: user, password: pass, deviceName: "UI sweep")
     }
 

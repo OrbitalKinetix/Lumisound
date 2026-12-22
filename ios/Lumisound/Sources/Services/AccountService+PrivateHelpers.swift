@@ -125,7 +125,8 @@ extension AccountService {
                 // request sent before a new sign-in must not end that session
                 // (rules in the core's session.rs).
                 if unauthorizedEndsSession(loggedIn: isLoggedIn, path: path,
-                                           sentToken: sentToken, currentToken: token) {
+                                           sentToken: sentToken, currentToken: token,
+                                           credentialsReadable: UIApplication.shared.isProtectedDataAvailable) {
                     handleUnauthorized()
                 }
                 throw AccountError(statusCode: 401, message: "Session expired. Please sign in again.")

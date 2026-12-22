@@ -392,3 +392,10 @@ Full history and decisions: [`RUST-PORT.md`](../../RUST-PORT.md).
   one still in use. A request sent signed out or with an older token used to wipe a
   fresh login (UI simulator: "Login success" then "JWT expired or invalid"). Used by
   `AccountService._makeRequest` and `refreshMe`. 3 tests.
+
+## 2026-12-22 — session.rs: signed in with no token
+- [x] `unauthorized_ends_session` gains `credentials_readable`: a 401 with no token sent
+      and none held ends the session while the Keychain is readable (found when the
+      revamp screenshot run's Profile tab showed "This profile isn't available": the
+      unsigned simulator can't keep the token, every request went out without one).
+      Tests: 4 in session::tests.

@@ -186,7 +186,8 @@ extension AccountService {
         } catch let err as AccountError where err.statusCode == 401 {
             // Not when a newer sign-in replaced the token meanwhile.
             guard unauthorizedEndsSession(loggedIn: isLoggedIn, path: "/auth/me",
-                                          sentToken: sentToken, currentToken: token) else { return }
+                                          sentToken: sentToken, currentToken: token,
+                                          credentialsReadable: UIApplication.shared.isProtectedDataAvailable) else { return }
             appWarn("refreshMe: session expired, clearing", category: "account")
             clearSession()
         } catch {

@@ -42,6 +42,20 @@ import Security
 enum KeychainTokenStore {
     private static let service = "com.lumisound.ios.account"
 
+    /// What this launch last wrote, for when the Keychain refuses the write
+    /// (an unsigned simulator build has no Keychain access): the session
+    /// then lasts until the app quits instead of vanishing at once.
+    private static let memoryLock = NSLock()
+    nonisolated(unsafe) private static var memory: [String: String] = [:]
+    private static func remember(_ value: String?, account: String) {
+        memoryLock.lock(); defer { memoryLock.unlock() }
+        memory[account] = value
+    }
+    private static func remembered(_ account: String) -> String? {
+        memoryLock.lock(); defer { memoryLock.unlock() }
+        return memory[account]
+    }
+
     private static func baseQuery(account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
@@ -57,12 +71,13 @@ enum KeychainTokenStore {
 
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else { return nil }
+        guard status == errSecSuccess, let data = result as? Data else { return remembered(account) }
         return String(data: data, encoding: .utf8)
     }
 
     static func set(_ value: String, account: String) {
         guard let data = value.data(using: .utf8) else { return }
+        remember(value, account: account)
 
         // Delete-then-add rather than update-in-place: SecItemUpdate only
         // touches kSecValueData, not kSecAttrAccessible, so an item written
@@ -83,6 +98,7 @@ enum KeychainTokenStore {
     }
 
     static func delete(account: String) {
+        remember(nil, account: account)
         SecItemDelete(baseQuery(account: account) as CFDictionary)
     }
 }
