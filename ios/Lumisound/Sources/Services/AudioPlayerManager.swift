@@ -657,8 +657,12 @@ final class AudioPlayerManager: ObservableObject {
     init() {
         Self.shared = self
         configureAudioSession()
-        configureEngine()
-        configureEqualizer()
+        // The system-engine graph (players, EQ, effects) is built the first
+        // time something plays through it (`ensureLegacyGraph`), not here:
+        // building it reaches the audio server, and at launch on a busy
+        // device that RPC timed out and aborted the app (2026-12-22 CI
+        // crash reports, twice: AURemoteIO::Initialize, AVAudioUnitEQ).
+        // Most playback goes through the Rust engine and never needs it.
         configureRemoteCommands()
         restorePlaybackState()
         // Live Activity: adopt or end cards an earlier run left (2026-12-06).

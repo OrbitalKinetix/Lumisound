@@ -256,6 +256,16 @@ extension AudioPlayerManager {
         }
     }
 
+    /// Builds the system-engine graph on first use and applies the current
+    /// EQ/effects to it (`configureEqualizer()` resets every band). Called
+    /// before anything schedules on, starts or taps the system engine.
+    func ensureLegacyGraph() {
+        guard !isEngineConfigured else { return }
+        configureEngine()
+        configureEqualizer()
+        applyAudioSettings()
+    }
+
     func configureEngine() {
         guard !isEngineConfigured else { return }
         engine.attach(primaryNode)

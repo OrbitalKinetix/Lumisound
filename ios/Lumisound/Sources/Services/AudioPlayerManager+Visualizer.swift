@@ -13,6 +13,7 @@ extension AudioPlayerManager {
 
     func startVisualizerTap(handler: @escaping (AVAudioPCMBuffer) -> Void) {
         guard !visualizerTapInstalled else { return }
+        ensureLegacyGraph()
         visualizerTapInstalled = true
         // The spectrum uses a 2048-point FFT, but processing every 2048-frame
         // callback creates a main-actor update roughly 40 times per second.

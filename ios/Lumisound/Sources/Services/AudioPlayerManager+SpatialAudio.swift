@@ -211,6 +211,7 @@ extension AudioPlayerManager {
         // choke point rather than in each individual caller.
         idleTeardownTimer?.invalidate()
         idleTeardownTimer = nil
+        ensureLegacyGraph()
         guard !engine.isRunning else { return }
         if let lastFailure = lastEngineStartFailureAt,
            Date().timeIntervalSince(lastFailure) < Self.engineStartFailureCooldown {

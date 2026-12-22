@@ -255,7 +255,7 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   no race found in our code; may be an Intel-simulator AU bug. Not fixed: needs a look
   at device crash reports before changing launch audio setup. [ ] Investigate; option:
   build the legacy AVAudioEngine graph (EQ included) only when it is first used, since
-  playback goes through the Rust engine.
+  playback goes through the Rust engine. [x] Done after the 2nd crash (below).
 - After that crash the app was back without screenshot mode (Lumen edition, its welcome
   sheet and the account prompt): the 37 Home "overlap" findings and "Sheet Grabber, no
   way back" are all that sheet. Noise from the crash.
@@ -301,3 +301,15 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
 - Playing "Prism Bloom" dead: the lyrics press before it hides the chip. Noise.
 - Cloud SoundCloud / "(75)", Settings "Join the server" / overlap: noise as before.
 - Toolbox / Sound Options: Intel query timeouts before any press.
+
+## Library sweep 51057285009 + playback 51060857259 (2026-12-22)
+- 2nd launch crash: SIGABRT, AudioPlayerManager.init → configureEngine →
+  engine.mainMixerNode → AURemoteIO::Initialize → _ReportRPCTimeout (audio server RPC
+  timed out). Same place as the first (both in building the system-engine graph in init).
+  Fixed: the graph is built on first use (`ensureLegacyGraph()` before system-engine
+  scheduling, engine start and the visualizer tap; applies EQ/effects after building).
+  [ ] Recheck: no crash; a system-engine track (stream / non-Rust file) still plays with EQ.
+- Playback: Previous now passes ("restarted 11s -> 7s"). Only the Live Activity checks
+  remain (extension draws nothing on the Intel simulator; asked the user about devices).
+- Library: Home/Playlists/Songs hit the Intel query timeouts; Folders 16% frame overlap
+  is noise (as before).

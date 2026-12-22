@@ -380,6 +380,7 @@ extension AudioPlayerManager {
             return
         }
         do {
+            ensureLegacyGraph()
             let node = activeNode
             // Increment generation before stopping so the old completion is invalidated.
             let gen = scheduleGeneration &+ 1
@@ -546,6 +547,7 @@ extension AudioPlayerManager {
         }
 
         do {
+            ensureLegacyGraph()
             let node = activeNode
             let gen  = scheduleGeneration &+ 1
             scheduleGeneration = gen
@@ -709,6 +711,7 @@ extension AudioPlayerManager {
             }
 
             // From here on this is identical to the local-file path in scheduleCurrent.
+            ensureLegacyGraph()
             let node = activeNode
             // Increment generation before stopping so the old completion is invalidated.
             let gen = scheduleGeneration &+ 1
