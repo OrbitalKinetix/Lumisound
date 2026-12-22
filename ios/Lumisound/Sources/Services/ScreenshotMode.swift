@@ -17,6 +17,12 @@ enum ScreenshotMode {
     static let launchArgument = "-LumisoundScreenshotMode"
     static let isActive = ProcessInfo.processInfo.arguments.contains(launchArgument)
 
+    /// `-LumisoundCalmMotion` (UI tests only, with screenshot mode): looping
+    /// animations tick at 2 fps instead of 60 (see `LumiMotion.fps`). CI's
+    /// Intel simulators render in software, and 60 fps loops kept the main
+    /// thread too busy to answer XCUITest queries, which then timed out.
+    static let calmMotion = isActive && ProcessInfo.processInfo.arguments.contains("-LumisoundCalmMotion")
+
     /// `-LumisoundScreenshotLibraryTab Albums` opens Library on that tab
     /// (a `LibraryTab` raw value). The screenshot test relaunches with this
     /// instead of tapping through the library's horizontally scrolling tab

@@ -24,9 +24,10 @@ import SwiftUI
 // keep blurs, shadows and blends in static layers).
 enum LumiMotion {
     /// Frames per second for every animation in the app.
-    static let fps: Double = 60
+    /// (2 under UI tests' `-LumisoundCalmMotion`, see `ScreenshotMode.calmMotion`.)
+    static let fps: Double = ScreenshotMode.calmMotion ? 2 : 60
     /// TimelineView minimum interval (one 60 fps frame).
-    static let frame: Double = 1.0 / 60.0
+    static let frame: Double = 1.0 / fps
     /// For CADisplayLink.
     static let displayRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
 

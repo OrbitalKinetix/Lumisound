@@ -46,3 +46,13 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
 - Unknowns until its first run: whether the unsigned simulator build shows the Live
   Activity at all (App Group container is NOT_CODESIGNED there), and whether Springboard
   exposes the card's text and buttons to XCUITest.
+
+## Playback run 50940502715 (2026-12-22) — timed out before playing
+- Failed at the first query (Home's Shuffle All): "Timed out while evaluating UI query".
+  The shot shows the "Loading Your Library" cover with its animated backdrop still up.
+  Intel simulators render in software; 60 fps TimelineView loops kept the main thread
+  too busy to answer queries (likely also why earlier Home/Songs runs stopped early).
+- Fix: `-LumisoundCalmMotion` (passed by both the sweep and the screenshot tests) drops
+  `LumiMotion.fps` to 2 under screenshot mode; the playback check also waits for
+  Shuffle All to be hittable (cover gone) before tapping.
+- [ ] Rerun sweep-playback and check the Dynamic Island / Lock Screen shots.

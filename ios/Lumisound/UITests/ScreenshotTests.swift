@@ -14,7 +14,7 @@ final class ScreenshotTests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = true
-        app.launchArguments += ["-LumisoundScreenshotMode"]
+        app.launchArguments += ["-LumisoundScreenshotMode", "-LumisoundCalmMotion"]
     }
 
     func testCaptureScreens() {

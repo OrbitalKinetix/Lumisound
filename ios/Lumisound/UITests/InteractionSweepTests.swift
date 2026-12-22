@@ -61,7 +61,7 @@ class SweepCase: XCTestCase {
 
     private func start() {
         app = XCUIApplication()
-        app.launchArguments = ["-LumisoundScreenshotMode"] + launchArgs
+        app.launchArguments = ["-LumisoundScreenshotMode", "-LumisoundCalmMotion"] + launchArgs
         let env = ProcessInfo.processInfo.environment
         for key in ["LUMI_TEST_USER", "LUMI_TEST_PASSWORD"] {
             if let v = env[key], !v.isEmpty { app.launchEnvironment[key] = v }
@@ -580,7 +580,8 @@ extension SweepCase {
 
         // 1. Start: Shuffle All on Home.
         let shuffleAll = el("home.shuffleAll")
-        guard shuffleAll.waitForExistence(timeout: 20) else {
+        // The "Loading Your Library" cover can still be up for a few seconds.
+        guard shuffleAll.waitForExistence(timeout: 20), waitUntil(15, { shuffleAll.isHittable }) else {
             record("playback", "Home has no Shuffle All to start playback", at: "start")
             finish(); return
         }
