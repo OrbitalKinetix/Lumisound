@@ -342,3 +342,18 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
 - Home: passed on retry (first try "Failed to get screenshot: Timed out"). Songs: snapshot
   timeouts both tries (Intel CI; old shots fine). Artists: passed, then "failed to
   terminate" on the retry pass (Intel). Folders + Profile pass. Screens look right.
+
+## Tabs sweep 51073195506 (2026-12-22, 07afaa59) — 3 h, no new app bugs
+- Sign out: passed end to end (Account → Security → Log Out → confirm).
+- Profile "Week/Month/Year/All overlaps –": the tiles were still "–" (stats refused, fixed
+  in 0595657f); nothing overlaps in the shot. [ ] Recheck once the tiles show numbers.
+- Queue row 1 "back"/"dead" + page-2 overlaps: pressing an Up Next row plays it (queue
+  reorders), and rows scroll under the pinned "Up Next" header. Noise.
+- Settings "Join the server" opened Safari (◂ Safari in the next shot): not dead. Title
+  over the scrolled Discord card: soft-edge nav bar. Noise.
+- Cloud SoundCloud: chip switches, both sources' trending is empty. Noise (as before).
+- Playing page 2: AirPlay (no route picker in the simulator) noise; A–B Repeat expands
+  below the visible area. [ ] Save (playlist menu) and Customize (sheet) showed nothing
+  right after the Share sheet closed: new this run, likely a presentation still closing
+  on the slow Intel sim. Recheck next tabs run before treating as a bug.
+- Toolbox / Sound Options: Intel snapshot timeouts again before any press.
