@@ -140,3 +140,9 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   out; recheck.
 - macos-26 (arm) also not acquired: all arm pools full. Holding Intel dispatches until
   the Nyxframe session's release build is done (agreed 2026-12-22 ~07:00 UTC).
+
+## Playback run 51000840499 (2026-12-22, bc62fe5d) — Home still too slow
+- Same timeout at the first Home query (one accessibility snapshot of Home ~60 s on Intel).
+- Changed: the playback check now starts on Now Playing (`-selected_tab 1`, screenshot
+  mode's seeded paused track) and presses its Play; Home's Shuffle All is covered by the
+  library sweep instead. Ends by pausing with Now Playing's own button.

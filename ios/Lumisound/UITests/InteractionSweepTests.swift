@@ -594,32 +594,30 @@ extension SweepCase {
     /// off and playback is paused at the end.
     func sweepPlayback() {
         screen = "playback"
-        launchArgs = ["-selected_tab", "0", "-LumisoundScreenshotLibraryTab", "Home"]
+        // Starts on Now Playing (screenshot mode leaves a paused track there):
+        // Home's accessibility tree was too slow to read on CI's Intel
+        // simulators (one snapshot ~60 s), so every Home query timed out.
+        launchArgs = ["-selected_tab", "1"]
         start()
         // A fresh simulator imports the demo files on this first launch; a
         // query sent meanwhile can time out (CI renders in software).
         sleep(45)
-        shot("home")
+        shot("now playing, paused")
 
-        // 1. Start: Shuffle All on Home.
-        let shuffleAll = el("home.shuffleAll")
-        // The "Loading Your Library" cover can still be up for a few seconds.
-        guard shuffleAll.waitForExistence(timeout: 20), waitUntil(15, { shuffleAll.isHittable }) else {
-            record("playback", "Home has no Shuffle All to start playback", at: "start")
+        // 1. Start: Play on Now Playing.
+        let npPP = el("np.playPause")
+        guard npPP.waitForExistence(timeout: 30) else {
+            record("playback", "Now Playing has no Play button", at: "start")
             finish(); return
         }
-        shuffleAll.tap()
-        let pp = el("mini.playPause")
-        let started = waitUntil(10) { pp.exists && pp.label == "Pause" }
-        presses.append(["label": "Shuffle All", "step": "start", "result": started ? "playing" : "not playing"])
-        if !started { record("playback", "Shuffle All didn't start playback", at: "start") }
+        if npPP.label == "Play" { npPP.tap() }
+        let started = waitUntil(10) { npPP.label == "Pause" }
+        presses.append(["label": "Play", "step": "start", "result": started ? "playing" : "not playing"])
+        if !started { record("playback", "Play didn't start playback", at: "start") }
         let first = nowTitle()
         shot("playing \(first)")
 
         // 2. Now Playing: the position moves while playing and stops while paused.
-        let playingTab = el("tab.1")
-        if playingTab.waitForExistence(timeout: 5) { playingTab.tap(); sleep(3) }
-        shot("now playing")
         if let a = position() {
             sleep(5)
             let b = position() ?? a
@@ -628,8 +626,7 @@ extension SweepCase {
         } else {
             record("playback", "Now Playing shows no position", at: "playing")
         }
-        let npPP = el("np.playPause")
-        if npPP.waitForExistence(timeout: 5) {
+        if npPP.exists {
             npPP.tap(); sleep(2)
             let paused = npPP.label == "Play"
             let a = position() ?? 0
@@ -731,10 +728,11 @@ extension SweepCase {
             record("crash", "Lumisound wasn't running after the Lock Screen", at: "return"); finish(); return
         }
         shot("back in the app")
-        let mini = el("mini.playPause")
-        if mini.waitForExistence(timeout: 5), mini.label == "Pause" {
+        // Still on Now Playing (its own Play/Pause; the mini player hides there).
+        let pp = el("np.playPause")
+        if pp.waitForExistence(timeout: 5), pp.label == "Pause" {
             if onLock { record("live", "the app kept playing after Pause on the Lock Screen", at: "return") }
-            mini.tap(); sleep(1)
+            pp.tap(); sleep(1)
         }
         finish()
     }
