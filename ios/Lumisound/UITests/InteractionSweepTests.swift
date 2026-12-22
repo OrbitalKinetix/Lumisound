@@ -329,6 +329,17 @@ class SweepCase: XCTestCase {
             return
         }
 
+        // A Library tab chip switches the page (no Back by design): press the
+        // chip of the page this sweep is on to return.
+        if n.name.hasPrefix("libraryTab."),
+           let i = launchArgs.firstIndex(of: "-LumisoundScreenshotLibraryTab"), i + 1 < launchArgs.count {
+            let home = app.buttons["libraryTab.\(launchArgs[i + 1])"].firstMatch
+            if home.waitForExistence(timeout: 3) { home.tap(); sleep(2) }
+            let backOK = jaccard(before, labels(nodes())) >= 0.5
+            presses.append(["label": n.name, "step": step, "result": backOK ? "switched tab and back" : "switched tab"])
+            if !backOK { relaunch() }
+            return
+        }
         let fresh = after.subtracting(before)
         let overlay = jaccard(before, after) >= 0.35
         shot("\(overlay ? "menu" : "opened") \(n.name.prefix(40))")
@@ -353,17 +364,6 @@ class SweepCase: XCTestCase {
         // shifts, so it reads like a new screen); nothing to go back from.
         if Self.inPlace.contains(where: { n.name.lowercased().hasPrefix($0) }) {
             presses.append(["label": n.name, "step": step, "result": "changed in place"])
-            return
-        }
-        // A Library tab chip switches the page (no Back by design): press the
-        // chip of the page this sweep is on to return.
-        if n.name.hasPrefix("libraryTab."),
-           let i = launchArgs.firstIndex(of: "-LumisoundScreenshotLibraryTab"), i + 1 < launchArgs.count {
-            let home = app.buttons["libraryTab.\(launchArgs[i + 1])"].firstMatch
-            if home.waitForExistence(timeout: 3) { home.tap(); sleep(2) }
-            let backOK = jaccard(before, labels(nodes())) >= 0.5
-            presses.append(["label": n.name, "step": step, "result": backOK ? "switched tab and back" : "switched tab"])
-            if !backOK { relaunch() }
             return
         }
         let how = comeBack(to: before)

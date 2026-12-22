@@ -160,3 +160,17 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   (and the shelf hides if all are empty; re-checked when songs/favourites change).
 - Songs: some rows still had placeholder art in the scrolled shot: artwork still loading
   on Intel (noise).
+
+## Library sweep 51000830591 (2026-12-22, bc62fe5d) — triage
+- Albums/Artists/Folders: no findings before stopping (Songs test hit the query timeout
+  after 21 min). Home: no presses (Home's tree too slow on Intel).
+- Playlists, 8 "dead": noise. A tab-chip press scrolled the chip row and the page ended
+  on Moods; the sweep kept pressing Playlists-page nodes that were no longer there.
+  [x] Sweep: Library tab chips are now handled before menu detection (they were read as
+      menus, so the return-to-own-tab step never ran).
+- Songs "shuffle changed nothing": the earlier checkmark.circle press left Songs in
+  select mode (read as a menu, not undone). [ ] Recheck; undo select mode after.
+- Seen in passing (not a revamp screen): Moods shows "Analyzing…" twice (header pill
+  and row) while mood analysis runs.
+- Revamp screenshots rerun 51020054096 was never acquired (Intel capacity too, with only
+  4 Lumisound jobs running); redispatched as 51025543765.
