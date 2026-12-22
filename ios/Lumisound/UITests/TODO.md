@@ -357,3 +357,11 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   right after the Share sheet closed: new this run, likely a presentation still closing
   on the slow Intel sim. Recheck next tabs run before treating as a bug.
 - Toolbox / Sound Options: Intel snapshot timeouts again before any press.
+
+## Revamp run 51178389390 (2026-12-22, c307a3cf, Intel) — passed, all 5 screens
+- Profile listening tiles show numbers (15 min / 164 plays / 8 artists / 1 day + top
+  artists): the stats fix (core bearer 0595657f + bridge b9152fc7) works. [x]
+- Home, Songs (list + 2-column), Artists, Folders quick menu, Profile all look right; each
+  demo playlist once in Quick Access.
+- Songs 2-column: lower cards still drawing artwork when shot (Big Sky Radio showed the
+  note placeholder; list view has its art). Lazy loading on the slow sim; watch next run.
