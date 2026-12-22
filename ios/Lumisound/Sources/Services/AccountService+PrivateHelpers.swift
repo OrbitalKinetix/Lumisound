@@ -66,6 +66,7 @@ extension AccountService {
         httpCacheClear()
         cloudMetadataReset()
         bridgeSessionSet(baseUrl: "", apiKey: "", accountToken: nil)
+        StreamingService.coreSession = ""
         syncInventoryReset()
         skipSyncReset()
         avatarImage = nil

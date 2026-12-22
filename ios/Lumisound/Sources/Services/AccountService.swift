@@ -92,6 +92,8 @@ final class AccountService: ObservableObject {
             // through this setter without going through the migration
             // above first.
             UserDefaults.standard.removeObject(forKey: Self.tokenKey)
+            // The core's own bridge calls follow the new sign-in at once.
+            StreamingService.shared?.syncCoreSession()
         }
     }
 

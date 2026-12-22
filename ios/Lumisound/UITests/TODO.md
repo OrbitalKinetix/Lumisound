@@ -277,3 +277,12 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
 - Previous: "no change (7s -> 7s)"; the app logs nothing for Previous, so the restart and
   a dead press look the same here. Added "Skip previous" log lines (restart / back) to
   settle it next run. [ ] Recheck in the app log.
+
+## Revamp run 51051126343 (2026-12-22, 076e0581) — REAL: core had no session
+- Home, Songs (from the first attempt), Artists, Folders, Profile all captured and fine.
+- Profile "Your listening" now showed "–" (= finished, failed) after 10 s: the core's
+  bridge session (base, key, account token) was only handed over while StreamingService
+  built a request, so after a fresh sign-in every core-side social call (stats,
+  guestbook, …) went out with no session → Unauthorized → nothing. Fixed: the session is
+  pushed at launch and whenever the sign-in token changes (cleared on sign-out).
+  Type-checked + run against the bindings on Linux. [ ] Recheck the numbers on Profile.

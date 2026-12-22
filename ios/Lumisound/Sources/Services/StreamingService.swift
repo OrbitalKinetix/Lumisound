@@ -220,6 +220,7 @@ final class StreamingService: ObservableObject {
 
     init() {
         Self.shared = self
+        syncCoreSession()
     }
 
     // MARK: Persisted settings

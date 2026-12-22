@@ -29,14 +29,23 @@ extension StreamingService {
         if let accountToken, !accountToken.isEmpty {
             request.setValue(accountToken, forHTTPHeaderField: "X-Account-Token")
         }
-        // Core-side bridge calls (prefetch, retry queue, shared blend
-        // profiles) use the same session.
+        syncCoreSession()
+        return request
+    }
+
+    /// Hands the core the bridge session its own calls use (profile stats,
+    /// guestbook, prefetch, retry queue, shared blend profiles). Also called
+    /// at launch and whenever the sign-in changes: it used to happen only
+    /// while building a streaming request, so right after signing in the
+    /// core had no session and those calls failed until something streamed.
+    func syncCoreSession() {
+        let base = bridgeURL.trimmingCharacters(in: .init(charactersIn: "/"))
+        let accountToken = AccountService.shared?.token
         let session = "\(base)|\(apiKey)|\(accountToken ?? "")"
         if Self.coreSession != session {
             Self.coreSession = session
             bridgeSessionSet(baseUrl: base, apiKey: apiKey, accountToken: accountToken)
         }
-        return request
     }
 
     /// Last session handed to the core (`bridgeSessionSet`).
