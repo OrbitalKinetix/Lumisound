@@ -34,7 +34,7 @@ on:
         required: false
         default: 'all'
         type: choice
-        options: [ all, main, revamp, folders, albums, library, toolbox, sweep-library, sweep-tabs, sweep-all ]
+        options: [ all, main, revamp, folders, albums, library, toolbox, sweep-library, sweep-tabs, sweep-playback, sweep-all ]
       appearance:
         description: 'System appearance'
         required: false
@@ -237,7 +237,10 @@ jobs:
             revamp)  ONLY_TESTING="LumisoundUITests/ScreenshotTests/testRevamp1Home -only-testing:LumisoundUITests/ScreenshotTests/testRevamp2Songs -only-testing:LumisoundUITests/ScreenshotTests/testRevamp3Artists -only-testing:LumisoundUITests/ScreenshotTests/testRevamp4Folders -only-testing:LumisoundUITests/ScreenshotTests/testRevamp5Profile" ;;
             sweep-library) ONLY_TESTING="LumisoundUITests/SweepLibraryTests" ;;
             sweep-tabs)    ONLY_TESTING="LumisoundUITests/SweepTabsTests" ;;
-            sweep-all)     ONLY_TESTING="LumisoundUITests/SweepLibraryTests -only-testing:LumisoundUITests/SweepTabsTests" ;;
+            # Plays the demo tracks; checks the player and the Live Activity
+            # (Lock Screen, Dynamic Island, its buttons).
+            sweep-playback) ONLY_TESTING="LumisoundUITests/SweepPlaybackTests" ;;
+            sweep-all)     ONLY_TESTING="LumisoundUITests/SweepLibraryTests -only-testing:LumisoundUITests/SweepPlaybackTests -only-testing:LumisoundUITests/SweepTabsTests" ;;
             *)       ONLY_TESTING="LumisoundUITests/ScreenshotTests" ;;
           esac
 

@@ -87,6 +87,7 @@ back to the commit titles, so write them here.
 - [RPC] Works with Serein and other third-party Discord apps, including Flatpak installs.
 
 ### Changed
+- [iOS] VoiceOver reads the Now Playing position ("1:12 of 3:41") and moves it 15 seconds with a swipe; the mini player's song reads as one item, and its buttons say Play, Pause and Next.
 - [iOS] Home is redone: one card at the top with the greeting, today's count and what's playing (with play/pause), a 2×2 grid of Shuffle All, Surprise Me, Hum to Search and Name That Tune, Quick Access as a compact grid that shows 8 shortcuts with Show all, and new section headers and filter bar.
 - [iOS] Songs is redone: a header card with your song count, total time, Shuffle and Play, a sort chip and a List / 2 / 3 column switch, and cleaner letter headings.
 - [iOS] Artists is redone: a header card with a random-artist button, sort and layout, a spotlight for your #1 artist with the rest of your top 10 beside it, and flat rows.

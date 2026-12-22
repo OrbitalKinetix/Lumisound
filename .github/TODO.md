@@ -53,3 +53,7 @@
 ## Open
 - `macos-26-intel` exists too, but it isn't clear whether it's a standard (free) label
   or a larger runner; not used until checked.
+
+## Added (2026-12-22)
+- `screenshots-ios` `tests: sweep-playback`: playback + Live Activity check (see
+  ios/Lumisound/UITests/TODO.md); part of `sweep-all`.

@@ -88,6 +88,7 @@ extension NowPlayingView {
         }
         .buttonStyle(PressableButtonStyle())
         .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+        .accessibilityIdentifier("np.playPause")
     }
 
     /// Resolves one `TransportControl` case to its concrete button.
@@ -103,6 +104,7 @@ extension NowPlayingView {
                 selectHaptic.selectionChanged()
                 player.toggleShuffle()
             }
+            .accessibilityIdentifier("np.shuffle")
         case .previous:
             transportSkipButton(
                 systemName: "backward.fill",
@@ -111,6 +113,7 @@ extension NowPlayingView {
                 skipHaptic.impactOccurred()
                 player.skipToPrevious()
             }
+            .accessibilityIdentifier("np.previous")
         case .playPause:
             playPauseButton
         case .next:
@@ -121,6 +124,7 @@ extension NowPlayingView {
                 skipHaptic.impactOccurred()
                 player.userSkipToNext()
             }
+            .accessibilityIdentifier("np.next")
         case .repeatControl:
             transportToggle(
                 systemName: repeatIcon,
@@ -130,6 +134,7 @@ extension NowPlayingView {
                 selectHaptic.selectionChanged()
                 player.cycleRepeatMode()
             }
+            .accessibilityIdentifier("np.repeat")
         }
     }
 

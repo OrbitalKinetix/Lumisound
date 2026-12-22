@@ -143,6 +143,9 @@ struct MiniPlayerBar: View {
                 .frame(height: 14)
             }
         }
+        // One element "Title, Artist" for VoiceOver and the playback check.
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("mini.title")
     }
 
     private var controls: some View {
@@ -200,6 +203,8 @@ struct MiniPlayerBar: View {
             }
             .buttonStyle(PressableButtonStyle())
             .animation(LumiMotion.snap, value: player.isPlaying)
+            .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+            .accessibilityIdentifier("mini.playPause")
 
             // Skip Next
             Button {
@@ -211,6 +216,8 @@ struct MiniPlayerBar: View {
                     .foregroundStyle(AppTheme.textPrimary)
             }
             .buttonStyle(PressableButtonStyle())
+            .accessibilityLabel("Next")
+            .accessibilityIdentifier("mini.next")
         }
         .onAppear {
             playHaptic.prepare()

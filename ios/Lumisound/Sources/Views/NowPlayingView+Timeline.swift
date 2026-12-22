@@ -60,6 +60,27 @@ private struct NowPlayingScrubber: View {
     let seekHaptic: UIImpactFeedbackGenerator
 
     var body: some View {
+        scrubber
+            // Every style reads the same to VoiceOver (and the playback
+            // check): "Playback position, 1:12 of 3:41", swipe up/down to
+            // move 15 seconds.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Playback position")
+            .accessibilityValue("\(Self.clock(progress.position)) of \(Self.clock(progress.duration))")
+            .accessibilityAdjustableAction { direction in
+                let step: TimeInterval = direction == .increment ? 15 : -15
+                player.seek(to: min(max(0, progress.position + step), max(0, progress.duration - 1)))
+            }
+            .accessibilityIdentifier("np.scrubber")
+    }
+
+    private static func clock(_ t: TimeInterval) -> String {
+        let s = max(0, Int(t.isFinite ? t : 0))
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    @ViewBuilder
+    private var scrubber: some View {
         let onSeek: (TimeInterval) -> Void = { seekHaptic.impactOccurred(); player.seek(to: $0) }
         switch seekerStyle {
         case .waveform:

@@ -10,6 +10,9 @@ import XCTest
 ///   toggle   a switch that didn't flip, or didn't flip back when pressed again
 ///   overlap  two pieces of text / buttons drawn over each other
 ///   cutoff   text that runs off the side of the screen (not inside a sideways shelf)
+///   playback a track didn't start, advance, pause, skip, seek or move on at its end
+///   live     the Live Activity is missing, stale, or its buttons don't work
+///            (Lock Screen and Dynamic Island; the "playback" screen, SweepPlaybackTests)
 /// Every finding has a screenshot; every screen also gets one per page and one of
 /// each new screen a press opened. Findings and what each press did are attached as
 /// "<screen> sweep.json" and written to SWEEP_DIR when set.
@@ -527,6 +530,201 @@ class SweepCase: XCTestCase {
 }
 
 /// Home and the library's main lists (the revamped screens first).
+// MARK: - Playback and the Live Activity
+
+extension SweepCase {
+    private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+
+    private func el(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    /// The playing song's title: Now Playing's when it's on screen, else the
+    /// mini player's ("Title, Artist", one combined element).
+    private func nowTitle() -> String {
+        let np = el("np.title")
+        if np.exists { return np.label }
+        let t = el("mini.title")
+        return t.waitForExistence(timeout: 3) ? title(prefix: t.label) : ""
+    }
+
+    /// Seconds into the track, from the scrubber's "1:12 of 3:41".
+    private func position() -> Int? {
+        let s = el("np.scrubber")
+        guard s.waitForExistence(timeout: 3), let v = s.value as? String,
+              let clock = v.components(separatedBy: " of ").first else { return nil }
+        let p = clock.split(separator: ":").compactMap { Int($0) }
+        return p.count == 2 ? p[0] * 60 + p[1] : nil
+    }
+
+    private func waitUntil(_ seconds: Int, _ ok: () -> Bool) -> Bool {
+        for _ in 0..<seconds { if ok() { return true }; sleep(1) }
+        return ok()
+    }
+
+    /// Any Springboard text (Lock Screen card, expanded Dynamic Island) holding `text`.
+    private func springboardShows(_ text: String) -> Bool {
+        guard !text.isEmpty else { return false }
+        return springboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch.waitForExistence(timeout: 6)
+    }
+
+    /// Plays the demo library and checks the player, then the Live Activity on the
+    /// Lock Screen and in the Dynamic Island, including its buttons. Toggles go back
+    /// off and playback is paused at the end.
+    func sweepPlayback() {
+        screen = "playback"
+        launchArgs = ["-selected_tab", "0", "-LumisoundScreenshotLibraryTab", "Home"]
+        start()
+        shot("home")
+
+        // 1. Start: Shuffle All on Home.
+        let shuffleAll = el("home.shuffleAll")
+        guard shuffleAll.waitForExistence(timeout: 20) else {
+            record("playback", "Home has no Shuffle All to start playback", at: "start")
+            finish(); return
+        }
+        shuffleAll.tap()
+        let pp = el("mini.playPause")
+        let started = waitUntil(10) { pp.exists && pp.label == "Pause" }
+        presses.append(["label": "Shuffle All", "step": "start", "result": started ? "playing" : "not playing"])
+        if !started { record("playback", "Shuffle All didn't start playback", at: "start") }
+        let first = nowTitle()
+        shot("playing \(first)")
+
+        // 2. Now Playing: the position moves while playing and stops while paused.
+        let playingTab = el("tab.1")
+        if playingTab.waitForExistence(timeout: 5) { playingTab.tap(); sleep(3) }
+        shot("now playing")
+        if let a = position() {
+            sleep(5)
+            let b = position() ?? a
+            presses.append(["label": "position", "step": "playing", "result": "\(a)s -> \(b)s"])
+            if b <= a { record("playback", "the position didn't move while playing (\(a)s, then \(b)s)", at: "playing") }
+        } else {
+            record("playback", "Now Playing shows no position", at: "playing")
+        }
+        let npPP = el("np.playPause")
+        if npPP.waitForExistence(timeout: 5) {
+            npPP.tap(); sleep(2)
+            let paused = npPP.label == "Play"
+            let a = position() ?? 0
+            sleep(4)
+            let b = position() ?? 0
+            presses.append(["label": "Pause", "step": "playing", "result": paused && a == b ? "paused" : "still moving (\(a)s -> \(b)s)"])
+            if !paused || b != a { record("playback", "Pause didn't stop the track (\(a)s, then \(b)s)", at: "pause") }
+            npPP.tap(); sleep(2)
+            if npPP.label != "Pause" { record("playback", "Play didn't resume", at: "pause") }
+        }
+
+        // 3. Next and Previous.
+        let before = nowTitle()
+        el("np.next").tap(); sleep(3)
+        let afterNext = nowTitle()
+        presses.append(["label": "Next", "step": "skip", "result": "\(before) -> \(afterNext)"])
+        if afterNext == before { record("playback", "Next didn't change the track", at: "skip") }
+        // Previous restarts a track that's past its first seconds, so press twice.
+        el("np.previous").tap(); sleep(1); el("np.previous").tap(); sleep(3)
+        let afterPrev = nowTitle()
+        presses.append(["label": "Previous ×2", "step": "skip", "result": afterPrev])
+        if afterPrev == afterNext { record("playback", "Previous didn't go back a track", at: "skip") }
+        shot("after skips")
+
+        // 4. Shuffle and repeat: on, then back to how they were.
+        for (id, presses_) in [("np.shuffle", 2), ("np.repeat", 3)] {
+            let b = el(id)
+            guard b.waitForExistence(timeout: 3) else { continue }
+            let was = b.value as? String ?? ""
+            for _ in 0..<presses_ { b.tap(); sleep(1) }
+            let now = b.value as? String ?? ""
+            presses.append(["label": id, "step": "modes", "result": "pressed \(presses_)×, back to \(was == now ? "start" : now)"])
+        }
+
+        // 5. Seek to the last seconds: the next track must follow on its own.
+        let scrub = el("np.scrubber")
+        if scrub.waitForExistence(timeout: 3) {
+            let start_ = nowTitle()
+            scrub.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: scrub.coordinate(withNormalizedOffset: CGVector(dx: 0.995, dy: 0.5)))
+            sleep(1)
+            let near = position()
+            shot("seeked near the end")
+            let moved = waitUntil(25) { nowTitle() != start_ }
+            presses.append(["label": "seek to end", "step": "seek", "result": moved ? "next track followed" : "stuck at \(near.map(String.init) ?? "?")s"])
+            if !moved { record("playback", "after seeking to the end, the next track didn't start", at: "seek") }
+        }
+
+        // 6. The Live Activity: Dynamic Island, then the Lock Screen and its buttons.
+        let song = nowTitle()
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        shot("home screen, Dynamic Island")
+        // Long-press the island to expand it.
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.0)).withOffset(CGVector(dx: 0, dy: 20))
+            .press(forDuration: 1.2)
+        sleep(2)
+        shot("Dynamic Island expanded")
+        let island = springboardShows(song)
+        presses.append(["label": "Dynamic Island", "step": "live", "result": island ? "shows \(song)" : "no title"])
+        if !island { record("live", "the expanded Dynamic Island doesn't show “\(song)”", at: "island") }
+        XCUIDevice.shared.press(.home)
+        sleep(1)
+
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        sleep(2)
+        XCUIDevice.shared.press(.home)   // wakes to the Lock Screen
+        sleep(3)
+        shot("Lock Screen")
+        let onLock = springboardShows(song)
+        presses.append(["label": "Lock Screen", "step": "live", "result": onLock ? "shows \(song)" : "no card"])
+        if !onLock {
+            record("live", "the Lock Screen shows no Live Activity for “\(song)”", at: "lock screen")
+        } else {
+            // Its buttons drive the app: Next track, then Pause.
+            let next = springboard.buttons["Next track"].firstMatch
+            if next.waitForExistence(timeout: 4) {
+                next.tap()
+                let changed = waitUntil(10) { !springboardShows(song) }
+                shot("Lock Screen after Next track")
+                presses.append(["label": "Live Activity › Next track", "step": "live", "result": changed ? "card moved on" : "card unchanged"])
+                if !changed { record("live", "Next track on the Lock Screen didn't change the card", at: "lock screen") }
+            } else {
+                record("live", "the Lock Screen card has no Next track button", at: "lock screen")
+            }
+            let pause = springboard.buttons["Pause"].firstMatch
+            if pause.waitForExistence(timeout: 4) {
+                pause.tap()
+                let shown = springboard.buttons["Play"].firstMatch.waitForExistence(timeout: 8)
+                presses.append(["label": "Live Activity › Pause", "step": "live", "result": shown ? "card shows Play" : "card still shows Pause"])
+                if !shown { record("live", "Pause on the Lock Screen didn't update the card", at: "lock screen") }
+            }
+        }
+
+        // 7. Back in the app: it agrees with what the card did.
+        app.activate()
+        sleep(3)
+        if app.state != .runningForeground {
+            record("crash", "Lumisound wasn't running after the Lock Screen", at: "return"); finish(); return
+        }
+        shot("back in the app")
+        let mini = el("mini.playPause")
+        if mini.waitForExistence(timeout: 5), mini.label == "Pause" {
+            if onLock { record("live", "the app kept playing after Pause on the Lock Screen", at: "return") }
+            mini.tap(); sleep(1)
+        }
+        finish()
+    }
+
+    /// The title part of "Title, Artist".
+    private func title(prefix s: String) -> String {
+        s.components(separatedBy: ", ").first ?? s
+    }
+}
+
+final class SweepPlaybackTests: SweepCase {
+    func testPlaybackAndLiveActivity() { sweepPlayback() }
+}
+
 final class SweepLibraryTests: SweepCase {
     func testHome() { sweep("home", args: ["-selected_tab", "0", "-LumisoundScreenshotLibraryTab", "Home"], pages: 8) }
     func testSongs() { sweep("songs", args: ["-selected_tab", "0", "-LumisoundScreenshotLibraryTab", "Songs"], pages: 4) }

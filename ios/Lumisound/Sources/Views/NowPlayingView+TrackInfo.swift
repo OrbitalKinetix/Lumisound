@@ -68,6 +68,7 @@ extension NowPlayingView {
                         .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
                         .contentTransition(.opacity)
+                        .accessibilityIdentifier("np.title")
                     MarqueeText(
                         text: player.currentSong?.artistName ?? "Choose a song from the Library",
                         font: screenStyle.artistFont,

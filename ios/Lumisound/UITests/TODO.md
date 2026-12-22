@@ -30,3 +30,19 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   (iOS 26 scroll-edge effect, likely fine); YT Music/SoundCloud chips identical when empty.
 - Segment pickers the sweep changes aren't set back (8D Pro was left on 8 bars); harmless on
   the fresh simulator each run, but worth restoring the first option later.
+
+## Added (2026-12-22) — playback and Live Activity check (`SweepPlaybackTests`)
+- Workflow input `tests: sweep-playback` (also in `sweep-all`). Plays the demo library from
+  Home's Shuffle All, then checks: playback starts; the position moves while playing and
+  stops while paused; Play resumes; Next and Previous change the track; shuffle and repeat
+  go round and back; seeking to the last second moves on to the next track by itself.
+- Live Activity: Home screen (Dynamic Island, long-pressed to expand: must show the title),
+  then the Lock Screen (card must show the title; its Next track button must move the card
+  on; Pause must turn into Play), then back in the app, which must have paused too.
+  Findings `playback` and `live`; screenshots of the island and the Lock Screen.
+- App hooks it uses: `mini.title`, `mini.playPause`, `mini.next`, `np.title`,
+  `np.playPause`, `np.previous`, `np.next`, `np.shuffle`, `np.repeat`, `np.scrubber`
+  (value "m:ss of m:ss", adjustable ±15 s for VoiceOver).
+- Unknowns until its first run: whether the unsigned simulator build shows the Live
+  Activity at all (App Group container is NOT_CODESIGNED there), and whether Springboard
+  exposes the card's text and buttons to XCUITest.
