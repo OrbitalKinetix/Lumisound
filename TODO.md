@@ -1,0 +1,14 @@
+
+## Mac runner retry + release when green (2026-12-22)
+- GitHub's Mac runners refused every job from ~15:45 UTC on 2026-12-22 ("not acquired").
+  `.github/workflows/mac-runner-retry.yml` (free Linux job) keeps each test set of iOS
+  Screenshots queued on every Mac pool, cancels the extra copies once one starts, requeues
+  refused ones, and re-dispatches itself before the 6 h limit (gives up after 48 h).
+- Review gate: it can merge + release ONLY with `release_when_green=true`, which the user
+  asked for on 2026-12-22 for revamp-library-profile-2026-12-21 ("if everything comes back
+  green, push a release out automatically"). Green = the newest run of every test set
+  (revamp, sweep-library, sweep-tabs, sweep-playback) passed on the branch's current commit.
+  Then: merge into main, Build iOS IPA (release=true → tag + Release iOS IPA), Auto release
+  (ports). Anything else: nothing ships; review in a Claude session. Default is false.
+- [ ] After an automatic release: download the IPA from the release and check signing +
+  App Group entitlements (codesign) and the AltStore source, as the global rules ask.

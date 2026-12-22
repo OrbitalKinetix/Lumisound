@@ -1,4 +1,7 @@
 name: iOS Screenshots
+# The test set and pool are in the run's name: mac-runner-retry.yml finds its
+# runs by it.
+run-name: iOS Screenshots (${{ inputs.tests || 'all' }} on ${{ inputs.pool || 'auto' }})
 
 # Builds the app for the simulator, loads a generated demo library into it,
 # and runs Lumisound/UITests/ScreenshotTests.swift, which taps through the

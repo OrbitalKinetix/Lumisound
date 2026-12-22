@@ -1,0 +1,210 @@
+name: Mac runner retry
+run-name: Mac runner retry (${{ inputs.tests || 'revamp,sweep-library,sweep-tabs,sweep-playback' }})
+
+# GitHub's macOS runners were often unavailable in Dec 2026: an iOS Screenshots
+# run waits 15 min, then fails with "The job was not acquired by Runner of type
+# hosted even after multiple attempts". This job (on a free Linux runner) keeps
+# each test set trying until it really runs:
+#   - a test set with no run waiting gets one on every pool in `pools` at once
+#     (screenshots-ios.yml has one concurrency group per test set and pool);
+#   - when one starts on a Mac, the copies still waiting on other pools are
+#     cancelled;
+#   - a run that was never given a Mac is queued again on its pool;
+#   - a run that ran (passed or failed) ends that test set: its results wait
+#     for review in a Claude session (review gate in the global CLAUDE.md).
+# At most `max_waiting` Mac runs are in flight at once (the free plan runs 5
+# macOS jobs at a time). Before the 6 h job limit it dispatches itself again
+# with the test sets still open, until `give_up_hours` after it first started.
+# Releasing: off unless `release_when_green` is true. The user asked for it on
+# revamp-library-profile-2026-12-21 (2026-12-22, standing in for the review OK
+# while no Claude session is around): when the latest run of EVERY test set in
+# `all_tests` passed, on the branch's current commit, the branch is merged into
+# main and released the usual way (Build iOS IPA with release=true, which tags
+# the next version and starts Release iOS IPA; then Auto release for the tvOS
+# and watchOS ports). Any failed test set, or a newer commit, and nothing ships:
+# the results wait for review in a Claude session instead.
+#
+# Start it: push a change to this file on a branch, or
+#   gh workflow run mac-runner-retry.yml --ref <branch> -f tests=revamp,sweep-library
+# Stop it: cancel its run (and the queued iOS Screenshots runs).
+
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/workflows/mac-runner-retry.yml']
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: 'Test sets, comma-separated, in priority order'
+        required: false
+        default: 'revamp,sweep-library,sweep-tabs,sweep-playback'
+      pools:
+        description: 'Mac pools to race, comma-separated'
+        required: false
+        default: 'macos-15-intel,macos-latest,macos-26,macos-15'
+      devices:
+        required: false
+        default: 'iPhone 17 Pro Max'
+      max_waiting:
+        description: 'Most Mac runs queued or running at once'
+        required: false
+        default: '5'
+      give_up_hours:
+        required: false
+        default: '48'
+      release_when_green:
+        description: 'Merge + release when every test set passed (only with the user OK)'
+        required: false
+        default: 'false'
+      all_tests:
+        description: 'Test sets that must all pass before a release (defaults to tests)'
+        required: false
+        default: ''
+      started:
+        description: 'Set by the job when it dispatches itself again'
+        required: false
+        default: ''
+
+permissions:
+  actions: write
+  contents: write
+
+concurrency:
+  group: mac-runner-retry-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+      REF: ${{ github.ref_name }}
+      TESTS_IN: ${{ inputs.tests || 'revamp,sweep-library,sweep-tabs,sweep-playback' }}
+      POOLS_IN: ${{ inputs.pools || 'macos-15-intel,macos-latest,macos-26,macos-15' }}
+      DEVICES: ${{ inputs.devices || 'iPhone 17 Pro Max' }}
+      MAX_WAITING: ${{ inputs.max_waiting || '5' }}
+      GIVE_UP_HOURS: ${{ inputs.give_up_hours || '48' }}
+      STARTED: ${{ inputs.started }}
+      RELEASE_WHEN_GREEN: ${{ inputs.release_when_green || 'false' }}
+      ALL_TESTS_IN: ${{ inputs.all_tests || inputs.tests || 'revamp,sweep-library,sweep-tabs,sweep-playback' }}
+    steps:
+      - name: Keep the screenshot runs trying every Mac pool
+        run: |
+          set -uo pipefail
+          [ -n "$STARTED" ] || STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          loop_end=$(( $(date +%s) + 335 * 60 ))
+          give_up=$(( $(date -d "$STARTED" +%s) + GIVE_UP_HOURS * 3600 ))
+          IFS=, read -ra TESTS <<< "$TESTS_IN"
+          IFS=, read -ra POOLS <<< "$POOLS_IN"
+          IFS=, read -ra ALL_TESTS <<< "$ALL_TESTS_IN"
+          declare -A DONE=()
+          log() { echo "$(date -u +%H:%M:%S) $*"; }
+
+          # id <tab> status <tab> conclusion <tab> run name <tab> commit, for
+          # this branch's iOS Screenshots runs since STARTED (newest first).
+          list_runs() {
+            gh api -X GET "repos/$R/actions/workflows/screenshots-ios.yml/runs" \
+              -f branch="$REF" -f created=">=$STARTED" -f per_page=100 \
+              -q '.workflow_runs[] | [.id, .status, (.conclusion // ""), .display_title, .head_sha] | @tsv'
+          }
+          # Whether a run's job was ever given a runner.
+          got_runner() {
+            local n
+            n=$(gh api "repos/$R/actions/runs/$1/jobs" -q '[.jobs[] | select((.runner_name // "") != "" or (.steps | length) > 0)] | length' 2>/dev/null || echo 0)
+            [ "${n:-0}" -gt 0 ]
+          }
+          dispatch() {
+            log "dispatch $1 on $2"
+            gh workflow run screenshots-ios.yml -R "$R" --ref "$REF" \
+              -f tests="$1" -f devices="$DEVICES" -f pool="$2" || log "dispatch failed: $1 on $2"
+          }
+
+          while :; do
+            RUNS=$(list_runs || true)
+            inflight=$(printf '%s\n' "$RUNS" | awk -F'\t' 'NF && $2 != "completed"' | wc -l)
+            open=0
+            for t in "${TESTS[@]}"; do
+              [ -n "${DONE[$t]:-}" ] && continue
+              mine=$(printf '%s\n' "$RUNS" | awk -F'\t' -v k="($t on " 'NF && index($4, k)')
+              # Finished after really running: this test set is done.
+              while IFS=$'\t' read -r id st concl title sha; do
+                [ -z "$id" ] && continue
+                if [ "$st" = completed ] && [ "$concl" != cancelled ] && got_runner "$id"; then
+                  DONE[$t]="$id ($concl)"; log "$t: run $id ran ($concl)"; break
+                fi
+              done <<< "$mine"
+              [ -n "${DONE[$t]:-}" ] && continue
+              open=$((open + 1))
+              running=$(printf '%s\n' "$mine" | awk -F'\t' 'NF && $2 == "in_progress" {print $1}')
+              started=""
+              for id in $running; do got_runner "$id" && { started=$id; break; }; done
+              if [ -n "$started" ]; then
+                # On a Mac: cancel the copies still waiting on other pools.
+                printf '%s\n' "$mine" | awk -F'\t' -v s="$started" 'NF && $2 != "completed" && $1 != s {print $1}' |
+                  while read -r id; do log "$t: running as $started, cancel $id"; gh run cancel "$id" -R "$R" >/dev/null 2>&1 || true; done
+                continue
+              fi
+              # Waiting: make sure each pool has one queued copy.
+              for p in "${POOLS[@]}"; do
+                waiting=$(printf '%s\n' "$mine" | awk -F'\t' -v k="($t on $p)" 'NF && $2 != "completed" && index($4, k)' | wc -l)
+                if [ "$waiting" -eq 0 ] && [ "$inflight" -lt "$MAX_WAITING" ]; then
+                  dispatch "$t" "$p"; inflight=$((inflight + 1))
+                fi
+              done
+            done
+            if [ "$open" -eq 0 ]; then log "every test set ran"; break; fi
+            now=$(date +%s)
+            if [ "$now" -ge "$give_up" ]; then log "giving up after $GIVE_UP_HOURS h"; break; fi
+            if [ "$now" -ge "$loop_end" ]; then
+              left=$(for t in "${TESTS[@]}"; do [ -z "${DONE[$t]:-}" ] && printf '%s,' "$t"; done); left=${left%,}
+              log "job time nearly up; continuing in a new run with: $left"
+              gh workflow run mac-runner-retry.yml -R "$R" --ref "$REF" -f tests="$left" -f pools="$POOLS_IN" \
+                -f devices="$DEVICES" -f max_waiting="$MAX_WAITING" -f give_up_hours="$GIVE_UP_HOURS" -f started="$STARTED" \
+                -f release_when_green="$RELEASE_WHEN_GREEN" -f all_tests="$ALL_TESTS_IN"
+              exit 0
+            fi
+            sleep 90
+          done
+
+          {
+            echo "### Mac runner retry ($REF, since $STARTED)"
+            for t in "${TESTS[@]}"; do echo "- $t: ${DONE[$t]:-still open}"; done
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$open" -eq 0 ] || exit 0
+
+          # Green = the newest run that really ran, for every test set in
+          # ALL_TESTS, passed on the branch's current commit.
+          head=$(gh api "repos/$R/commits/$REF" -q .sha)
+          RUNS=$(list_runs || true)
+          green=1
+          for t in "${ALL_TESTS[@]}"; do
+            res=""
+            while IFS=$'\t' read -r id st concl title sha; do
+              [ -z "$id" ] && continue
+              [ "$st" = completed ] && [ "$concl" != cancelled ] && got_runner "$id" && { res="$concl $sha $id"; break; }
+            done <<< "$(printf '%s\n' "$RUNS" | awk -F'\t' -v k="($t on " 'NF && index($4, k)')"
+            read -r concl sha id <<< "$res"
+            if [ "${concl:-}" != success ] || [ "${sha:-}" != "$head" ]; then
+              green=0; log "not green: $t -> ${res:-no run since $STARTED} (branch is at $head)"
+            else
+              log "green: $t (run $id)"
+            fi
+          done
+          echo "- green: $green, release_when_green: $RELEASE_WHEN_GREEN" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$green" != 1 ] || [ "$RELEASE_WHEN_GREEN" != true ]; then
+            log "not releasing; results wait for review in a Claude session"; exit 0
+          fi
+
+          log "every test set passed: merging $REF into main and releasing"
+          code=$(gh api -X POST "repos/$R/merges" -f base=main -f head="$REF" \
+            -f commit_message="Merge $REF (simulator + screenshot runs all passed; released automatically as the user asked)" \
+            --silent -i 2>/dev/null | awk 'NR==1 {print $2}')
+          case "$code" in
+            201|204) log "merged ($code)" ;;
+            *) log "merge failed (HTTP $code): nothing released"; echo "- merge failed (HTTP $code)" >> "$GITHUB_STEP_SUMMARY"; exit 1 ;;
+          esac
+          gh workflow run build-ios.yml -R "$R" --ref main -f configuration=Release -f release=true
+          gh workflow run auto-release.yml -R "$R" --ref main -f what=ports
+          echo "- merged into main; started Build iOS IPA (release) and Auto release (ports)" >> "$GITHUB_STEP_SUMMARY"
