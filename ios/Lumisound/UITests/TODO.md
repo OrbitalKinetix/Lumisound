@@ -174,3 +174,8 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   and row) while mood analysis runs.
 - Revamp screenshots rerun 51020054096 was never acquired (Intel capacity too, with only
   4 Lumisound jobs running); redispatched as 51025543765.
+
+## Toolbox run 51008504258 (2026-12-22, bc62fe5d) — failed before any shot
+- Both tries timed out reading Home (seeding waited on Home's "Recently Added").
+  Changed: seeding launches on Now Playing and waits for its Play button (the seeded
+  paused track); each tool sheet opens over Now Playing instead of Home.

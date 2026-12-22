@@ -268,7 +268,9 @@ final class ScreenshotTests: XCTestCase {
         for (i, page) in pages.enumerated() {
             app.terminate()
             sleep(2)
-            app.launchArguments = ["-LumisoundScreenshotMode", "-LumisoundCalmMotion", "-selected_tab", "0", "-LumisoundScreenshotTool", page]
+            // Tools open as a sheet over any tab; Now Playing underneath keeps
+            // the tree small enough to read on CI.
+            app.launchArguments = ["-LumisoundScreenshotMode", "-LumisoundCalmMotion", "-selected_tab", "1", "-LumisoundScreenshotTool", page]
             app.launch()
             continueWithoutAccount()
             // The sheet opens 1.5 s after the launch screen goes.
@@ -286,17 +288,19 @@ final class ScreenshotTests: XCTestCase {
     /// history, favorites and playlists. Seeding is idempotent, so every
     /// test can start with this.
     private func seedDemoLibrary() {
+        // Seeds on the Now Playing tab: seeding runs whatever the tab, and
+        // Home's accessibility tree is so big that on CI's Intel Macs one
+        // read of it takes about a minute and queries time out.
+        app.launchArguments = ["-LumisoundScreenshotMode", "-LumisoundCalmMotion", "-selected_tab", "1"]
         app.launch()
         continueWithoutAccount()
         // The first launch imports the demo files (reading their artwork);
-        // on CI's software-rendered simulators a query sent meanwhile can
-        // time out and end the test, so let the import run first.
+        // let the import run before sending any query.
         sleep(45)
-        waitFor(app.staticTexts["Recently Added"], timeout: 120, what: "demo library scan")
-        // The Home hero's now-playing strip appears once seeding has loaded a
-        // track, which is its last step. Closing the app before that loses
-        // the seed data (and once seemed to break the next launch).
-        waitFor(app.descendants(matching: .any).matching(identifier: "home.nowStrip").firstMatch, timeout: 60, what: "seeding to finish")
+        // Now Playing gets its Play button once seeding has loaded a track,
+        // which is its last step. Closing the app before that loses the
+        // seed data (and once seemed to break the next launch).
+        waitFor(app.descendants(matching: .any).matching(identifier: "np.playPause").firstMatch, timeout: 180, what: "seeding to finish")
         sleep(4) // the playback snapshot is written on a background task
         app.terminate()
         sleep(3)
