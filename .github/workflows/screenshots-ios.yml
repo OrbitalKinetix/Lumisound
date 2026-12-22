@@ -56,8 +56,10 @@ permissions:
 # both finish (a cancelled "before" run is how this setting was found).
 concurrency:
   # Per test set: a sweep and a screenshot run publish to different branches,
-  # so neither has to wait for the other's Mac.
-  group: screenshots-${{ github.ref }}-${{ github.event.inputs.tests || 'all' }}
+  # so neither has to wait for the other's Mac. The pool is part of the group
+  # so one test set can wait on several pools at once when Macs are scarce
+  # (cancel the others once one starts).
+  group: screenshots-${{ github.ref }}-${{ github.event.inputs.tests || 'all' }}-${{ github.event.inputs.pool || 'auto' }}
   cancel-in-progress: false
 
 jobs:
