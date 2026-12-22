@@ -644,8 +644,10 @@ extension SweepCase {
         let afterNext = nowTitle()
         presses.append(["label": "Next", "step": "skip", "result": "\(before) -> \(afterNext)"])
         if afterNext == before { record("playback", "Next didn't change the track", at: "skip") }
-        // Previous restarts a track that's past its first seconds, so press twice.
-        el("np.previous").tap(); sleep(1); el("np.previous").tap(); sleep(3)
+        // Previous restarts a track that's past its first seconds, so press
+        // twice, as one double tap: two separate taps are seconds apart on
+        // CI (each re-reads the screen), long enough to restart it again.
+        el("np.previous").doubleTap(); sleep(3)
         let afterPrev = nowTitle()
         presses.append(["label": "Previous ×2", "step": "skip", "result": afterPrev])
         if afterPrev == afterNext { record("playback", "Previous didn't go back a track", at: "skip") }

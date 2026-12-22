@@ -179,3 +179,16 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
 - Both tries timed out reading Home (seeding waited on Home's "Recently Added").
   Changed: seeding launches on Now Playing and waits for its Play button (the seeded
   paused track); each tool sheet opens over Now Playing instead of Home.
+
+## Playback run 51014025320 (2026-12-22, 31fee182) — first pass, 3 findings
+- Play, position moving, Pause/Play, Next, seek near the end and auto-advance all
+  worked (After Hours → Big Sky Radio → Blue Room).
+- "Previous didn't go back": noise. The two taps landed seconds apart on Intel, so the
+  second restarted the track again. Now one double tap.
+- Dynamic Island / Lock Screen showed no Live Activity: the app started it (event log:
+  live_activity_started) and the system dismissed it within seconds, every time. The CI
+  app is unsigned and Intel's linker doesn't ad-hoc sign, so the widget extension can't
+  load. Workflow now ad-hoc signs the built app + extensions (App Group) before testing.
+  [ ] Recheck the island and Lock Screen on the next playback run.
+- "back in the app" shot was still blurred (privacy blur while returning): shot taken
+  too early; recheck.

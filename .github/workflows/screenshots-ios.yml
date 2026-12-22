@@ -205,6 +205,19 @@ jobs:
             exit 1
           fi
 
+
+      # The build is unsigned and Intel's linker doesn't ad-hoc sign the way
+      # arm64's does, so the widget extension never loaded and the system
+      # dismissed every Live Activity at once (2026-12-22 playback run).
+      # Ad-hoc sign the app and its extensions with the App Group, like the
+      # release IPA. Warns instead of failing: screenshots still matter.
+      - name: Ad-hoc sign the simulator app
+        working-directory: ios
+        run: |
+          APP=$(find build/Build/Products -maxdepth 2 -name "Lumisound.app" -type d | head -1)
+          [ -n "$APP" ] || { echo "::warning::no Lumisound.app to sign"; exit 0; }
+          sh scripts/adhoc-sign.sh "$APP" scripts/adhoc/AppGroup.adhoc.entitlements \
+            || echo "::warning::ad-hoc signing the simulator app failed; Live Activity checks may fail"
       - name: Capture screenshots
         working-directory: ios
         env:
