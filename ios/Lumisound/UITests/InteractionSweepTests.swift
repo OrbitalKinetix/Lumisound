@@ -576,6 +576,9 @@ extension SweepCase {
         screen = "playback"
         launchArgs = ["-selected_tab", "0", "-LumisoundScreenshotLibraryTab", "Home"]
         start()
+        // A fresh simulator imports the demo files on this first launch; a
+        // query sent meanwhile can time out (CI renders in software).
+        sleep(45)
         shot("home")
 
         // 1. Start: Shuffle All on Home.

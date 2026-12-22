@@ -70,3 +70,31 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
 - Parallel runs share the test account; signing in doesn't revoke other sessions
   (checked the bridge), so concurrent runs are fine.
 - [ ] Rerun revamp screenshots and check Home + Profile.
+
+## Playback rerun 50951910474 (2026-12-22, Intel, calm motion) — app connection lost
+- Calm motion worked: Home rendered and settled (shot 000). Then "Wait for app to idle"
+  ran 80 s and XCTest lost the connection to the app (no crash report written).
+- App logs for the test account: 4 fps, main thread stalls (1.5 s, earlier 49 s) while
+  the first import read artwork out of all 24 demo files and seeded history. Intel simulators
+  render in software and are too slow for this; the arm pools have been refusing jobs.
+- Trying the arm pool again (run 50967378338, macos-latest).
+- [ ] If arm keeps refusing: give the sweep a longer settle wait after launch (the
+      artwork read is real first-import work the screenshots need, so it stays).
+- Library sweep 50939291787 (old commit, before calm motion and the token fix): every
+  screen timed out on its first query, no findings. Tabs sweep 50939303961 cancelled for
+  the same reason; both redispatched on e57500bb (50962854048, 50962857961).
+
+## Revamp rerun 50956170281 (2026-12-22, e57500bb) — Profile fixed
+- Profile now shows the test account's real profile (showcase, listening, wall): the
+  token fix works. Artists shots fine.
+- Arm run 50967378338 never got a runner (cancelled after 73 min): arm pools still down.
+- Home: seeding query timed out again. Songs/Folders: "Failed to terminate
+  com.lumisound.ios:0" in relaunch(). And relaunch()/Favorites/tool launches replaced the
+  launch arguments without `-LumisoundCalmMotion`, so calm motion only covered the first
+  launch. Fixed: flag on every launch, no terminate() in relaunch (launch() replaces a
+  running copy), 45 s import settle before the first query when seeding and in the
+  playback sweep.
+- [ ] App: Profile's pinned section label ("Listening") scrolls up under the status bar
+      and overlaps the clock (shots 72/73).
+- [ ] App: Neon Harbor shows a generic person picture where artists without a photo
+      show their initial — check what image the artist lookup returned.

@@ -226,7 +226,7 @@ final class ScreenshotTests: XCTestCase {
 
         app.terminate()
         sleep(2)
-        app.launchArguments = ["-LumisoundScreenshotMode", "-selected_tab", "0", "-LumisoundScreenshotLibraryTab", "Favorites"]
+        app.launchArguments = ["-LumisoundScreenshotMode", "-LumisoundCalmMotion", "-selected_tab", "0", "-LumisoundScreenshotLibraryTab", "Favorites"]
         app.launch()
         sleep(1)
         snap("40-launch")
@@ -268,7 +268,7 @@ final class ScreenshotTests: XCTestCase {
         for (i, page) in pages.enumerated() {
             app.terminate()
             sleep(2)
-            app.launchArguments = ["-LumisoundScreenshotMode", "-selected_tab", "0", "-LumisoundScreenshotTool", page]
+            app.launchArguments = ["-LumisoundScreenshotMode", "-LumisoundCalmMotion", "-selected_tab", "0", "-LumisoundScreenshotTool", page]
             app.launch()
             continueWithoutAccount()
             // The sheet opens 1.5 s after the launch screen goes.
@@ -288,6 +288,10 @@ final class ScreenshotTests: XCTestCase {
     private func seedDemoLibrary() {
         app.launch()
         continueWithoutAccount()
+        // The first launch imports the demo files (reading their artwork);
+        // on CI's software-rendered simulators a query sent meanwhile can
+        // time out and end the test, so let the import run first.
+        sleep(45)
         waitFor(app.staticTexts["Recently Added"], timeout: 120, what: "demo library scan")
         // The Home hero's now-playing strip appears once seeding has loaded a
         // track, which is its last step. Closing the app before that loses
@@ -301,9 +305,10 @@ final class ScreenshotTests: XCTestCase {
     /// Relaunches on the Library tab (`-selected_tab 0` overrides the saved
     /// main tab for this launch), optionally opening a specific library tab.
     private func relaunch(libraryTab: String?, mainTab: Int = 0) {
-        app.terminate()
-        sleep(2)
-        app.launchArguments = ["-LumisoundScreenshotMode", "-selected_tab", "\(mainTab)"]
+        // No terminate() first: launch() replaces a running copy itself, and
+        // terminating one this test didn't start failed ("Failed to terminate
+        // com.lumisound.ios:0") and ended the test.
+        app.launchArguments = ["-LumisoundScreenshotMode", "-LumisoundCalmMotion", "-selected_tab", "\(mainTab)"]
         if let libraryTab {
             app.launchArguments += ["-LumisoundScreenshotLibraryTab", libraryTab]
         }
