@@ -438,6 +438,20 @@ class SweepCase: XCTestCase {
         return true
     }
 
+    /// A row or card scrolled partly under a pinned control (the Library chip
+    /// row, the search field): where the sweep would tap it is that control,
+    /// so the press hit the control instead (2026-12-23: a half-hidden song
+    /// tile opened Genres and the sweep reported a lost Back). A finger can't
+    /// press the hidden part either, so it's skipped until it scrolls clear.
+    /// Buttons inside the element itself (a card's play button) don't count.
+    private func covered(_ n: Node, in ns: [Node]) -> Bool {
+        let p = CGPoint(x: n.frame.midX, y: n.frame.midY)
+        return ns.contains { m in
+            m.enabled && Self.pressTypes.contains(m.type) && m.frame != n.frame
+                && m.frame.contains(p) && !n.frame.contains(m.frame) && !m.frame.contains(n.frame)
+        }
+    }
+
     // MARK: - The sweep
 
     /// Walks a screen page by page: every pressable thing on the page, then a swipe up.
@@ -461,7 +475,7 @@ class SweepCase: XCTestCase {
             if page > 0 && pageLabels == lastPage { break }
             lastPage = pageLabels
 
-            let todo = ns.filter { pressable($0, in: area) }.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+            let todo = ns.filter { pressable($0, in: area) && !covered($0, in: ns) }.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
             for n in todo {
                 let key = "\(n.type.rawValue)|\(n.identifier)|\(n.label)"
                 guard !pressed.contains(key) else { continue }

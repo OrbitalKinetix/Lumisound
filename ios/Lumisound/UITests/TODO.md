@@ -374,3 +374,13 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   `clearsFloatingTabBar()` on the Library and folder selection bars. [ ] Recheck.
 - Songs "shuffle changed nothing" in select mode: it did shuffle (the playing highlight
   left After Hours); noise.
+
+## Round on 8ee7336f (2026-12-23, Intel)
+- Revamp 51211707273: Home/Songs/Artists/Profile passed, Folders snapshot timeout (passed
+  the round before); rerun on the same commit.
+- Library sweep 51211721024: select-mode bar now above the tab bar (fix confirmed in the
+  shot). Songs completed: 23 findings, all noise: rows/tiles scrolled under the pinned
+  header (overlaps), Big Sky Radio did play, the 3-column switch changes in place. The
+  run's failure ("nothing brought songs back") came from tapping a tile half-hidden
+  under the chip row: the tap opened Genres. Sweep now skips elements whose tap point is
+  covered by another control (`covered`). No crash.
