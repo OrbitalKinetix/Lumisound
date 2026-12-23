@@ -209,6 +209,7 @@ struct LibraryView: View {
                         }
                     )
                     .environmentObject(library)
+                    .clearsFloatingTabBar()
                 } else {
                     MiniPlayerBar()
                 }

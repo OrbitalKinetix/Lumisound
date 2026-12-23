@@ -257,3 +257,13 @@ private struct MiniPlayerProgressBar: View {
         .frame(height: 3)
     }
 }
+
+extension View {
+    /// The bottom room `MiniPlayerBar` keeps for the floating `CustomTabBar`.
+    /// For bars that take the mini player's place in a bottom inset (the
+    /// select-mode action bars): without it they sat behind the tab bar
+    /// (2026-12-22 library sweep). Lumen has no floating tab bar there.
+    func clearsFloatingTabBar() -> some View {
+        padding(.bottom, InterfaceEdition.isLumen ? 0 : CustomTabBar.totalHeight)
+    }
+}

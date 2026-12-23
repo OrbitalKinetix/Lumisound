@@ -354,6 +354,7 @@ struct LocalFolderDetailView: View {
                     }
                 )
                 .environmentObject(library)
+                .clearsFloatingTabBar()
             } else {
                 MiniPlayerBar()
             }

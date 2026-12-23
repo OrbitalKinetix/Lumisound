@@ -365,3 +365,12 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   demo playlist once in Quick Access.
 - Songs 2-column: lower cards still drawing artwork when shot (Big Sky Radio showed the
   note placeholder; list view has its art). Lazy loading on the slow sim; watch next run.
+
+## Library sweep 51178410981 (2026-12-22, c307a3cf, Intel)
+- No crash (the launch fix holds). Home "failed to get launch progress", Playlists and
+  Songs snapshot timeouts: Intel simulator. Albums/Artists incomplete for the same reason.
+- Real: in select mode the "N selected" action bar sat behind the floating tab bar (the
+  tab-bar room is kept by MiniPlayerBar, which select mode swaps out). Fixed with
+  `clearsFloatingTabBar()` on the Library and folder selection bars. [ ] Recheck.
+- Songs "shuffle changed nothing" in select mode: it did shuffle (the playing highlight
+  left After Hours); noise.
