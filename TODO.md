@@ -12,3 +12,6 @@
   (ports). Anything else: nothing ships; review in a Claude session. Default is false.
 - [ ] After an automatic release: download the IPA from the release and check signing +
   App Group entitlements (codesign) and the AltStore source, as the global rules ask.
+- 2026-12-23: retry job slowed at the Nyxframe session's request (98 dispatches in 6 h only
+  competed for the org's few Macs): Intel pool only, at most 2 waiting runs, a test set is
+  requeued at most every 20 min (`requeue_minutes`).

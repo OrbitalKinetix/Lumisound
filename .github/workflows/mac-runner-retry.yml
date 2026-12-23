@@ -12,8 +12,11 @@ run-name: Mac runner retry (${{ inputs.tests || 'revamp,sweep-library,sweep-tabs
 #   - a run that was never given a Mac is queued again on its pool;
 #   - a run that ran (passed or failed) ends that test set: its results wait
 #     for review in a Claude session (review gate in the global CLAUDE.md).
-# At most `max_waiting` Mac runs are in flight at once (the free plan runs 5
-# macOS jobs at a time). Before the 6 h job limit it dispatches itself again
+# At most `max_waiting` Mac runs are in flight at once, and a test set is
+# queued again on a pool at most every `requeue_minutes` (default 20): Macs
+# were scarce for every repo in the org, and requeueing every 90 s on four
+# pools (98 dispatches in 6 h) only competed with Nyxframe without getting a
+# Mac sooner (asked by the Nyxframe session, 2026-12-23). Before the 6 h job limit it dispatches itself again
 # with the test sets still open, until `give_up_hours` after it first started.
 # Releasing: off unless `release_when_green` is true. The user asked for it on
 # revamp-library-profile-2026-12-21 (2026-12-22, standing in for the review OK
@@ -41,14 +44,18 @@ on:
       pools:
         description: 'Mac pools to race, comma-separated'
         required: false
-        default: 'macos-15-intel,macos-latest,macos-26,macos-15'
+        default: 'macos-15-intel'
       devices:
         required: false
         default: 'iPhone 17 Pro Max'
       max_waiting:
         description: 'Most Mac runs queued or running at once'
         required: false
-        default: '5'
+        default: '2'
+      requeue_minutes:
+        description: 'Least time between two dispatches of one test set on one pool'
+        required: false
+        default: '20'
       give_up_hours:
         required: false
         default: '48'
@@ -82,9 +89,10 @@ jobs:
       R: ${{ github.repository }}
       REF: ${{ github.ref_name }}
       TESTS_IN: ${{ inputs.tests || 'revamp,sweep-library,sweep-tabs,sweep-playback' }}
-      POOLS_IN: ${{ inputs.pools || 'macos-15-intel,macos-latest,macos-26,macos-15' }}
+      POOLS_IN: ${{ inputs.pools || 'macos-15-intel' }}
       DEVICES: ${{ inputs.devices || 'iPhone 17 Pro Max' }}
-      MAX_WAITING: ${{ inputs.max_waiting || '5' }}
+      MAX_WAITING: ${{ inputs.max_waiting || '2' }}
+      REQUEUE_MINUTES: ${{ inputs.requeue_minutes || '20' }}
       GIVE_UP_HOURS: ${{ inputs.give_up_hours || '48' }}
       STARTED: ${{ inputs.started }}
       RELEASE_WHEN_GREEN: ${{ inputs.release_when_green || 'false' }}
@@ -100,6 +108,7 @@ jobs:
           IFS=, read -ra POOLS <<< "$POOLS_IN"
           IFS=, read -ra ALL_TESTS <<< "$ALL_TESTS_IN"
           declare -A DONE=()
+          declare -A LAST=()   # test set|pool -> epoch of its last dispatch
           log() { echo "$(date -u +%H:%M:%S) $*"; }
 
           # id <tab> status <tab> conclusion <tab> run name <tab> commit, for
@@ -149,8 +158,9 @@ jobs:
               # Waiting: make sure each pool has one queued copy.
               for p in "${POOLS[@]}"; do
                 waiting=$(printf '%s\n' "$mine" | awk -F'\t' -v k="($t on $p)" 'NF && $2 != "completed" && index($4, k)' | wc -l)
-                if [ "$waiting" -eq 0 ] && [ "$inflight" -lt "$MAX_WAITING" ]; then
-                  dispatch "$t" "$p"; inflight=$((inflight + 1))
+                since=$(( $(date +%s) - ${LAST[$t|$p]:-0} ))
+                if [ "$waiting" -eq 0 ] && [ "$inflight" -lt "$MAX_WAITING" ] && [ "$since" -ge $((REQUEUE_MINUTES * 60)) ]; then
+                  dispatch "$t" "$p"; inflight=$((inflight + 1)); LAST[$t|$p]=$(date +%s)
                 fi
               done
             done
@@ -161,7 +171,8 @@ jobs:
               left=$(for t in "${TESTS[@]}"; do [ -z "${DONE[$t]:-}" ] && printf '%s,' "$t"; done); left=${left%,}
               log "job time nearly up; continuing in a new run with: $left"
               gh workflow run mac-runner-retry.yml -R "$R" --ref "$REF" -f tests="$left" -f pools="$POOLS_IN" \
-                -f devices="$DEVICES" -f max_waiting="$MAX_WAITING" -f give_up_hours="$GIVE_UP_HOURS" -f started="$STARTED" \
+                -f devices="$DEVICES" -f max_waiting="$MAX_WAITING" -f requeue_minutes="$REQUEUE_MINUTES" \
+                -f give_up_hours="$GIVE_UP_HOURS" -f started="$STARTED" \
                 -f release_when_green="$RELEASE_WHEN_GREEN" -f all_tests="$ALL_TESTS_IN"
               exit 0
             fi
