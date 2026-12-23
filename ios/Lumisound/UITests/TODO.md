@@ -384,3 +384,13 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   run's failure ("nothing brought songs back") came from tapping a tile half-hidden
   under the chip row: the tap opened Genres. Sweep now skips elements whose tap point is
   covered by another control (`covered`). No crash.
+- Playback 51223507192: passed, 0 findings (Live Activity notes only).
+- Tabs 51221998472: sign out passed; Toolbox + Sound Options snapshot timeouts (Intel).
+  Profile tiles show 16 min / 209 plays / 8 / 2 days; "Week overlaps 16" not visible in
+  the shot (noise). Cloud: YouTube trending loaded; overlaps = rows under the pinned
+  header, row presses start playback (noise). Queue/Settings/AirPlay/A–B: noise as before.
+- [ ] OPEN (3rd run in a row, same order): Listen Together → its Close tapped ("back") →
+  Share press showed Listen Together still open → Save (playlist menu) and Customize
+  (sheet) did nothing. Possibly the Listen Together sheet doesn't close on its first
+  Close, blocking the next presentations. Check on a device: open Listen Together, Close,
+  then Save / Customize on Now Playing.
