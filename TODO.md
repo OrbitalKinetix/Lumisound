@@ -15,3 +15,7 @@
 - 2026-12-23: retry job slowed at the Nyxframe session's request (98 dispatches in 6 h only
   competed for the org's few Macs): Intel pool only, at most 2 waiting runs, a test set is
   requeued at most every 20 min (`requeue_minutes`).
+- 2026-12-24: sessions closed. Retry job 51626465420 (release_when_green, 7 days) runs on its
+  own; if it releases, a later session still has to: verify the IPA's signatures/App Groups,
+  check the AltStore source, and set the repo back to private (after checking hosthub).
+  Open: Intel snapshot timeouts (Toolbox, Sound Options) can keep it from ever being green.
