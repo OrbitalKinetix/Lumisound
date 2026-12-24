@@ -394,3 +394,23 @@ Settings never wrote a report (slow Intel simulator: a UI query timeout ends a t
   (sheet) did nothing. Possibly the Listen Together sheet doesn't close on its first
   Close, blocking the next presentations. Check on a device: open Listen Together, Close,
   then Save / Customize on Now Playing.
+
+## Round on 5bfe8753 (2026-12-24, Intel; first Mac in ~23 h)
+- Tabs 51498553100: sign out passed; Toolbox + Sound Options snapshot timeouts again, and
+  Cloud / Now Playing / Advanced Sound stopped early on the same timeouts. 14 findings,
+  all noise:
+  - Profile "Week/Month/Year/All overlaps 18/222/8/3": frames read mid-animation, the
+    shot shows the chips and tiles apart (stats 18 min / 222 plays / 8 / 3 days).
+  - Queue: a row press plays that song (the list changes), rows under the pinned
+    "Up Next" header (overlaps). Settings: "Join the server" opened Safari (the shot shows
+    "◀ Safari"); the inline title over the scrolled Discord card.
+  - Advanced Sound "Remember per output didn't change": pressing "Turn on" (Follow each
+    track's note) removed the note and moved the switch up 35 pt, so the sweep pressed
+    its old spot. Now Playing "Artwork style changed nothing": the lyrics button before it
+    swaps the artwork (and its pill) out. Sweep fix: each control is looked up again just
+    before its press and skipped if it has gone (`pressAndReturn`). Type-checked on Linux
+    against XCTest stubs.
+- Listen Together (OPEN item above): this time Close shut it ("opened, back by back") and
+  the next press (sleep timer) opened fine. Still worth the device check.
+- Test builds show "Lumisound 1.9.0.37" (project.yml); release-ios.yml stamps the real
+  version, so not an app issue.

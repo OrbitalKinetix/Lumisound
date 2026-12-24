@@ -292,9 +292,21 @@ class SweepCase: XCTestCase {
         return nil
     }
 
-    private func pressAndReturn(_ n: Node, at step: String) {
+    private func pressAndReturn(_ listed: Node, at step: String) {
         let beforeNodes = nodes()
         let before = labels(beforeNodes)
+        // The page can change between listing it and this press (a note under
+        // a switch goes away, lyrics take the artwork's place): press the
+        // control where it is now, and skip it if it's gone, rather than
+        // pressing where it used to be and calling that a dead press.
+        let same = beforeNodes.filter {
+            $0.type == listed.type && $0.identifier == listed.identifier && $0.label == listed.label && $0.enabled
+        }
+        guard let n = same.min(by: { abs($0.frame.midY - listed.frame.midY) < abs($1.frame.midY - listed.frame.midY) }),
+              pressable(n, in: contentArea(beforeNodes)) else {
+            presses.append(["label": listed.name, "step": step, "result": "gone from the page before its turn"])
+            return
+        }
         tap(n)
         sleep(2)
         guard app.state == .runningForeground else {
