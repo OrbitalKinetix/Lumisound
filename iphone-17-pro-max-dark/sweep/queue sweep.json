@@ -1,0 +1,43 @@
+{
+  "complete" : false,
+  "findings" : [
+
+  ],
+  "notes" : [
+
+  ],
+  "presses" : [
+    {
+      "label" : "Edit",
+      "result" : "changed in place",
+      "step" : "page 1"
+    },
+    {
+      "label" : "ellipsis.circle",
+      "result" : "changed in place",
+      "step" : "page 1"
+    },
+    {
+      "label" : "(75)",
+      "result" : "opened, back by already",
+      "step" : "page 1"
+    },
+    {
+      "label" : "play.fill",
+      "result" : "changed in place",
+      "step" : "page 1"
+    },
+    {
+      "label" : "backward.fill",
+      "result" : "changed in place",
+      "step" : "page 1"
+    },
+    {
+      "label" : "forward.fill",
+      "result" : "changed in place",
+      "step" : "page 1"
+    }
+  ],
+  "screen" : "queue",
+  "signedIn" : true
+}

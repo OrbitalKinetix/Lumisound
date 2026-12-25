@@ -1,0 +1,131 @@
+{
+  "complete" : true,
+  "findings" : [
+    {
+      "kind" : "dead",
+      "message" : "pressing “Join the server” changed nothing",
+      "nodes" : [
+        {
+          "frame" : [
+            34,
+            581,
+            372,
+            46
+          ],
+          "id" : "",
+          "label" : "Join the server",
+          "type" : 9
+        }
+      ],
+      "shot" : "settings 004 dead 1",
+      "step" : "page 1"
+    },
+    {
+      "kind" : "overlap",
+      "message" : "“Settings” overlaps “20 members” (61%)",
+      "nodes" : [
+        {
+          "frame" : [
+            186,
+            73,
+            66,
+            20
+          ],
+          "id" : "",
+          "label" : "Settings",
+          "type" : 48
+        },
+        {
+          "frame" : [
+            144,
+            73,
+            90,
+            18
+          ],
+          "id" : "",
+          "label" : "20 members",
+          "type" : 48
+        }
+      ],
+      "shot" : "settings 007 overlap 2",
+      "step" : "page 2"
+    }
+  ],
+  "notes" : [
+
+  ],
+  "presses" : [
+    {
+      "label" : "settings.account",
+      "result" : "gone from the page before its turn",
+      "step" : "page 1"
+    },
+    {
+      "label" : "Crossfade",
+      "result" : "changed in place",
+      "step" : "page 1"
+    },
+    {
+      "label" : "Spatial",
+      "result" : "changed in place",
+      "step" : "page 1"
+    },
+    {
+      "label" : "Gapless",
+      "result" : "changed in place",
+      "step" : "page 1"
+    },
+    {
+      "label" : "Join the server",
+      "result" : "nothing",
+      "step" : "page 1"
+    },
+    {
+      "label" : "settings.room.sound",
+      "result" : "gone from the page before its turn",
+      "step" : "page 1"
+    },
+    {
+      "label" : "settings.room.library",
+      "result" : "opened, back by back",
+      "step" : "page 1"
+    },
+    {
+      "label" : "settings.room.sound",
+      "result" : "opened, back by back",
+      "step" : "page 2"
+    },
+    {
+      "label" : "settings.room.downloads",
+      "result" : "opened, back by back",
+      "step" : "page 2"
+    },
+    {
+      "label" : "settings.room.look",
+      "result" : "opened, back by back",
+      "step" : "page 2"
+    },
+    {
+      "label" : "settings.room.notifications",
+      "result" : "opened, back by back",
+      "step" : "page 2"
+    },
+    {
+      "label" : "settings.room.sleep",
+      "result" : "opened, back by back",
+      "step" : "page 2"
+    },
+    {
+      "label" : "settings.room.discord",
+      "result" : "opened, back by back",
+      "step" : "page 2"
+    },
+    {
+      "label" : "settings.room.devices",
+      "result" : "opened, back by back",
+      "step" : "page 2"
+    }
+  ],
+  "screen" : "settings",
+  "signedIn" : true
+}

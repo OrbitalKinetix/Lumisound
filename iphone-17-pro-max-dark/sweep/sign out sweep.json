@@ -1,0 +1,18 @@
+{
+  "complete" : true,
+  "findings" : [
+
+  ],
+  "notes" : [
+
+  ],
+  "presses" : [
+    {
+      "label" : "Log Out › Log Out",
+      "result" : "logged out",
+      "step" : "confirm"
+    }
+  ],
+  "screen" : "sign out",
+  "signedIn" : true
+}

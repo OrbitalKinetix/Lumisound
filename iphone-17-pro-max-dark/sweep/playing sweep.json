@@ -1,0 +1,83 @@
+{
+  "complete" : false,
+  "findings" : [
+
+  ],
+  "notes" : [
+
+  ],
+  "presses" : [
+    {
+      "label" : "ellipsis",
+      "result" : "opened, back by already",
+      "step" : "page 1"
+    },
+    {
+      "label" : "PLAYING FROM, Your Library",
+      "result" : "opened, back by already",
+      "step" : "page 1"
+    },
+    {
+      "label" : "photo.fill",
+      "result" : "nothing",
+      "step" : "page 1"
+    },
+    {
+      "label" : "quote.bubble.fill",
+      "result" : "changed in place",
+      "step" : "page 1"
+    },
+    {
+      "label" : "Artwork style: Prism Bloom",
+      "result" : "gone from the page before its turn",
+      "step" : "page 1"
+    },
+    {
+      "label" : "np.title",
+      "result" : "opened, back by Done",
+      "step" : "page 1"
+    },
+    {
+      "label" : "heart.fill",
+      "result" : "destructive: pressed, any confirmation cancelled",
+      "step" : "page 1"
+    },
+    {
+      "label" : "heart.fill",
+      "result" : "changed in place",
+      "step" : "page 1"
+    },
+    {
+      "label" : "np.playPause",
+      "result" : "changed in place",
+      "step" : "page 1"
+    },
+    {
+      "label" : "np.previous",
+      "result" : "changed in place",
+      "step" : "page 1"
+    },
+    {
+      "label" : "np.next",
+      "result" : "changed in place",
+      "step" : "page 1"
+    },
+    {
+      "label" : "np.shuffle",
+      "result" : "changed in place",
+      "step" : "page 1"
+    },
+    {
+      "label" : "np.repeat",
+      "result" : "changed in place",
+      "step" : "page 1"
+    },
+    {
+      "label" : "np.playPause",
+      "result" : "changed in place",
+      "step" : "page 2"
+    }
+  ],
+  "screen" : "playing",
+  "signedIn" : true
+}

@@ -1,0 +1,41 @@
+{
+  "complete" : false,
+  "findings" : [
+    {
+      "kind" : "toggle",
+      "message" : "the switch “Lumi Pure, No effects at all (EQ, Bass Boost, Reverb, Night Mode, 8D and Spatial pause), and wired\/USB outputs play at the file's own sample rate.” didn't change (pressed twice)",
+      "nodes" : [
+        {
+          "frame" : [
+            30,
+            230,
+            380,
+            66
+          ],
+          "id" : "",
+          "label" : "Lumi Pure, No effects at all (EQ, Bass Boost, Reverb, Night Mode, 8D and Spatial",
+          "type" : 40
+        }
+      ],
+      "shot" : "advanced sound 001 toggle 1",
+      "step" : "page 1"
+    }
+  ],
+  "notes" : [
+
+  ],
+  "presses" : [
+    {
+      "label" : "True-peak limiter, Catches the peaks between samples, and leaves 1 dB of room on Bluetooth\/AirPlay so their re-encode doesn't distort.",
+      "result" : "switched and back",
+      "step" : "page 1"
+    },
+    {
+      "label" : "Loudness contour, Gives back the bass and treble your ears lose when the volume is low.",
+      "result" : "switched and back",
+      "step" : "page 1"
+    }
+  ],
+  "screen" : "advanced sound",
+  "signedIn" : true
+}
